@@ -13,6 +13,11 @@ void timerhandler(void) { ++timer_callbacks; ++legacy_callbacks; }
 void ld_game_timer_tick(void) { ++timer_callbacks; ++live_callbacks; }
 void ld_audio_poll(void) {}
 void ld_game_reset_mouse(void) {}
+void ld_pump_events(void) { ld_clock_poll(); }
+void ld_sleep(unsigned milliseconds) { Sleep(milliseconds); ld_pump_events(); }
+void ld_platform_shutdown(void) { ld_timer_stop(); }
+void ld_fatal(const char *message) { fprintf(stderr, "%s\n", message); exit(3); }
+extern void SDL_SetMainReady(void);
 
 static void check(int condition, const char *message)
 {
@@ -46,6 +51,7 @@ int main(void)
 {
     char asset[4096], proof[4096];
     int fd; char value; FILE *file;
+    SDL_SetMainReady();
     check(timerInitCounter() == 0, "shared counter initialization failed");
     _mkdir("obj/lameduke/path-test");
     _mkdir("obj/lameduke/path-test/assets");

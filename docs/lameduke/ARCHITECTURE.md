@@ -20,9 +20,10 @@ bootstrap; the review supersedes their earlier proposed feature ordering.
   functions are never substituted. Both v5 wall-neighbor pairs survive.
 * `source/lameduke/include/pragmas.h` and `engine/primitives.c` replace the
   Watcom register intrinsics and `A.ASM` raster kernels with C equivalents.
-* `source/lameduke/platform` supplies native Windows presentation, keyboard,
-  timing, asset/write-overlay access and audio. No DOS emulator or original
-  executable is linked into the native executable.
+* `source/lameduke/platform` translates historical framebuffer, palette, input
+  and audio semantics to shared SDL2/AudioLib services and application lifetime.
+  Its Windows path resolver is temporary pending VFS integration. No DOS
+  emulator or original executable is linked into the native executable.
 * `source/lameduke/validation.c` exports lossless simulation-return extents.
   `tools/lameduke` reads the reconstruction's existing DOS captures, uses its
   semantic field descriptions, and reports the first differing step/field.
@@ -47,16 +48,38 @@ Their component membership now comes directly from the computed dependency
 graph, including transitive dependencies; there is no second fixed inventory.
 Both C and C++ commands are captured through the common compilation rules.
 
-The first backend uses Win32 DIB presentation behind a small interface.
-Effects and MIDI now use shared AudioLib through the historical game adapter.
-Raw mouse registration and cursor capture now use the shared
-`source/build/src/winmouse.c` service, also consumed by the modern Windows
-Raw Input frontend. The remaining NBlood platform frontends depend on modern
-engine globals and a larger C++ initialization graph.
-Bridging those services is desirable once their dependency boundary can be
-separated without accidentally importing modern geometry or simulation.
-This is explicit bootstrap integration debt, not a new replacement platform
-framework. Polymost and editor support are outside this implementation.
+The Win32 DIB/event/input backend is removed. `sdl2host.cpp` owns the SDL2 window,
+video-subsystem reference, mode changes, focus/capture lifecycle, event polling
+and software presentation. `sdl2keymap.cpp` owns the existing SDL2 scan-code map.
+The modern `sdlayer.cpp` consumes these same operations while retaining its
+modern-world, GL, ImGui and input-policy responsibilities. LameDuke does not
+link that frontend or fabricate its world globals. The separate shared native
+Windows frontend and `winmouse.c` remain supported for existing ports; they
+are not alternative LameDuke production backends.
+
+`platform/shared_sdl.cpp` maps the game's DAC palette, stable framebuffer,
+keystatus and relative deltas onto those services. Focus loss/minimization,
+close and capture failures reset historical held-key/button/menu latches.
+The shared capture API lets existing ports explicitly resume capture after
+cancelling a close request. Event pumping delivers audio callbacks and game
+clock pulses on the owner thread; SDL never owns historical simulation time.
+The logical 320x200 and historical map-view modes remain unchanged. Resizing
+the physical window scales that framebuffer, without adding renderer features.
+
+Shared `softsurface.cpp` no longer imports modern world/pragmas headers. It
+keeps a stable indexed source buffer, independently resizes its output lookup,
+and supports down/upscaling and true 15/16/24/32-bit destination pitch. This also
+fixes the old zero-origin sampling, downscale underflow and packed-24bpp bugs.
+The SDL presenter refreshes the actual window surface and RGB masks each draw.
+Effects now use AudioLib's SDL PCM selection; Windows MIDI and the historical
+four-voice semantic adapter remain. No private host or audio fallback survives.
+
+Remaining bootstrap debt is explicit: `paths_win32.c` and CRT asset macros,
+legacy settings/save persistence, Windows audio-owner bookkeeping and CLI
+crash handling, and pointer-bearing historical records. `ld_host.h` is a native
+C boundary without DOS macros or hardware declarations; those declarations
+remain only in the historical compatibility header. Polymost and editor work
+remain outside this cutover. See the roadmap's retirement register.
 
 ## Nativisation sequence
 
@@ -102,7 +125,7 @@ Build's world or gameplay for LameDuke's.
 | Existing component | Integration constraint |
 |---|---|
 | RR/NBlood build graph | The shared graph now supports an explicit world dependency and separate host/startup-output components. LameDuke selects only its historical world; modern targets retain their normal engine dependency. |
-| `baselayer.cpp`, `winlayer.cpp`, `rawinput.cpp`, `timer.cpp` | Their frontends use modern Build globals and initialization. Modern `ClockTicks totalclock` remains distinct from historical simulation clocks. Hardware counter implementations are now in shared `timer_counter.cpp`, without world/OSD objects. Raw mouse hardware/cursor operations use shared `winmouse.c`; window/event/presentation services still require extraction. |
+| `baselayer.cpp`, `winlayer.cpp`, `rawinput.cpp`, `timer.cpp`, `sdlayer.cpp` | Modern frontend policies stay separate. `timer_counter.cpp`, `sdl2host.cpp`, `sdl2keymap.cpp` and `softsurface.cpp` provide shared counter/window/event/capture/presentation services without modern-world/OSD objects. Modern `ClockTicks totalclock` remains distinct from historical simulation clocks. Shared `winmouse.c` remains the native Windows frontend's service. |
 | `audiolib` | The production adapter links shared VOC/MIDI and real host services. Legacy symbols are prefixed, loaded-data lengths explicit, and callbacks delivered on the game thread. Four-voice ordering/identity stays historical. Optional SF2 can be omitted without changing card indices; native driver selection is separate from game clocks. |
 | `mact`, RR/Duke input code | They depend on modern baselayer/game state. Reuse follows the platform boundary; game input formulas and recorded input records stay historical. |
 | `startwin.game.cpp`, modern menu file browsers | These depend on each game's configuration, GRP/VFS scanning and menu types. Launcher and user-map UI follow those native service integrations. |

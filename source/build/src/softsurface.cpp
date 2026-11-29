@@ -6,204 +6,127 @@
  */
 
 #include "softsurface.h"
+#include <cstring>
 
-#include "pragmas.h"
-#include "build.h"
-
-static int bufferSize;
-static uint8_t* buffer;
-static vec2_t bufferRes;
-
-static vec2_t destBufferRes;
-
-static uint32_t xScale16;
-static uint32_t yScale16;
-static uint32_t recXScale16;
-
+static uint8_t *buffer;
+static uint32_t *scanPosLookupTable;
+static vec2_t bufferRes{}, destBufferRes{};
+static uint8_t rgbaPalette[256][4];
 static uint32_t pPal[256];
 
-// lookup table to find the source position within a scanline
-static uint16_t* scanPosLookupTable;
-
-template <uint32_t multiple>
-static uint32_t roundUp(uint32_t num)
+bool softsurface_setDestinationResolution(vec2_t resolution)
 {
-    return (num+multiple-1)/multiple * multiple;
-}
-
-static uint32_t countTrailingZeros(uint32_t u)
-{
-#if (defined __GNUC__  && __GNUC__>=3) || defined __clang__
-    return __builtin_ctz(u);
-#elif defined _MSC_VER
-    DWORD result;
-    _BitScanForward(&result, u);
-    return result;
-#else
-    uint32_t last = u;
-    for (; u != 0; last = u, u >>= 1);
-    return last;
-#endif
-}
-
-bool softsurface_initialize(vec2_t bufferResolution,
-                            vec2_t destBufferResolution)
-{
-    if (buffer)
-        softsurface_destroy();
-
-    bufferRes = bufferResolution;
-    destBufferRes = destBufferResolution;
-
-    xScale16 = divscale16(destBufferRes.x, bufferRes.x);
-    yScale16 = divscale16(destBufferRes.y, bufferRes.y);
-    recXScale16 = divscale16(bufferRes.x, destBufferRes.x);
-
-    // allocate one continuous block of memory large enough to hold the buffer, the palette,
-    // and the scanPosLookupTable while maintaining alignment for each
-    uint32_t newBufferSize = roundUp<16>(bufferRes.x * bufferRes.y);
-
-    bufferSize = newBufferSize + sizeof(uint16_t) * destBufferRes.x;
-    buffer     = (uint8_t *)Xmalloc(bufferSize);
-
-    scanPosLookupTable = (uint16_t *)(buffer + newBufferSize);
-
-    // calculate the scanPosLookupTable for horizontal scaling
-    uint32_t incr = recXScale16;
-    for (int32_t i = 0; i < destBufferRes.x; ++i)
+    if (resolution.x <= 0 || resolution.y <= 0 || bufferRes.x <= 0) return false;
+    if (resolution.x != destBufferRes.x || !scanPosLookupTable)
     {
-        scanPosLookupTable[i] = incr >> 16;
-        incr += recXScale16;
+        if (size_t(resolution.x) > SIZE_MAX / sizeof(*scanPosLookupTable)) return false;
+        scanPosLookupTable = (uint32_t *)Xrealloc(scanPosLookupTable, size_t(resolution.x)*sizeof(*scanPosLookupTable));
+        for (int32_t x = 0; x < resolution.x; ++x)
+            scanPosLookupTable[x] = uint64_t(x)*uint32_t(bufferRes.x)/uint32_t(resolution.x);
     }
+    destBufferRes = resolution;
+    return true;
+}
 
+bool softsurface_initialize(vec2_t source, vec2_t destination)
+{
+    if (source.x <= 0 || source.y <= 0 || destination.x <= 0 || destination.y <= 0 ||
+        size_t(source.x) > SIZE_MAX/size_t(source.y)) return false;
+    softsurface_destroy();
+    buffer = (uint8_t *)Xmalloc(size_t(source.x)*size_t(source.y));
+    bufferRes = source;
+    if (!softsurface_setDestinationResolution(destination)) { softsurface_destroy(); return false; }
     return true;
 }
 
 void softsurface_destroy()
 {
-    if (!buffer)
-        return;
-
-    DO_FREE_AND_NULL(buffer);
-
-    scanPosLookupTable = 0;
-
-    xScale16 = 0;
-    yScale16 = 0;
-    recXScale16 = 0;
-
-    bufferRes = {};
-    destBufferRes = {};
+    Xfree(buffer);
+    Xfree(scanPosLookupTable);
+    buffer = nullptr;
+    scanPosLookupTable = nullptr;
+    bufferRes = destBufferRes = {0, 0};
 }
 
-void softsurface_setPalette(void* pPalette,
-                            uint32_t destRedMask,
-                            uint32_t destGreenMask,
-                            uint32_t destBlueMask)
+bool softsurface_setFormat(uint32_t red, uint32_t green, uint32_t blue)
 {
-    if (!buffer)
-        return;
-    if (!pPalette)
-        return;
-
-    uint32_t destRedShift = countTrailingZeros(destRedMask);
-    uint32_t destRedLoss = 8 - countTrailingZeros((destRedMask>>destRedShift)+1);
-    uint32_t destGreenShift = countTrailingZeros(destGreenMask);
-    uint32_t destGreenLoss = 8 - countTrailingZeros((destGreenMask>>destGreenShift)+1);
-    uint32_t destBlueShift = countTrailingZeros(destBlueMask);
-    uint32_t destBlueLoss = 8 - countTrailingZeros((destBlueMask>>destBlueShift)+1);
-
-    uint8_t* pUI8Palette = (uint8_t*) pPalette;
-    for (int i = 0; i < 256; ++i)
+    if (!red || !green || !blue || (red & green) || (red & blue) || (green & blue)) return false;
+    uint32_t masks[] = { red, green, blue };
+    unsigned shifts[3], losses[3];
+    for (unsigned c = 0; c < 3; ++c)
     {
-        pPal[i] = ((pUI8Palette[sizeof(uint32_t)*i] >> destRedLoss << destRedShift) & destRedMask) |
-                  ((pUI8Palette[sizeof(uint32_t)*i+1] >> destGreenLoss << destGreenShift) & destGreenMask) |
-                  ((pUI8Palette[sizeof(uint32_t)*i+2] >> destBlueLoss << destBlueShift) & destBlueMask);
+        uint32_t mask = masks[c];
+        unsigned shift = 0, bits = 0;
+        while (!(mask & 1)) { ++shift; mask >>= 1; }
+        while (mask & 1) { ++bits; mask >>= 1; }
+        if (mask || bits > 8) return false;
+        shifts[c] = shift;
+        losses[c] = 8-bits;
+    }
+    for (unsigned i = 0; i < 256; ++i)
+    {
+        uint32_t pixel = 0;
+        for (unsigned c = 0; c < 3; ++c)
+            pixel |= ((uint32_t(rgbaPalette[i][c]) >> losses[c]) << shifts[c]) & masks[c];
+        pPal[i] = pixel;
+    }
+    return true;
+}
+
+void softsurface_setPalette(void *palette, uint32_t red, uint32_t green, uint32_t blue)
+{
+    if (!palette) return;
+    std::memcpy(rgbaPalette, palette, sizeof(rgbaPalette));
+    softsurface_setFormat(red, green, blue);
+}
+
+uint8_t *softsurface_getBuffer() { return buffer; }
+vec2_t softsurface_getBufferResolution() { return bufferRes; }
+vec2_t softsurface_getDestinationBufferResolution() { return destBufferRes; }
+
+template<unsigned bytes> static void blit(uint8_t *dst, size_t pitch)
+{
+    uint32_t previousY = UINT32_MAX;
+    size_t rowBytes = size_t(destBufferRes.x)*bytes;
+    for (int32_t y = 0; y < destBufferRes.y; ++y)
+    {
+        uint32_t sourceY = uint64_t(y)*uint32_t(bufferRes.y)/uint32_t(destBufferRes.y);
+        if (sourceY == previousY)
+            std::memcpy(dst, dst-pitch, rowBytes);
+        else
+        {
+            uint8_t const *source = buffer + size_t(sourceY)*size_t(bufferRes.x);
+            for (int32_t x = 0; x < destBufferRes.x; ++x)
+            {
+                uint32_t pixel = pPal[source[scanPosLookupTable[x]]];
+#if B_BIG_ENDIAN
+                uint8_t const *value = (uint8_t const *)&pixel + (4-bytes);
+#else
+                uint8_t const *value = (uint8_t const *)&pixel;
+#endif
+                std::memcpy(dst+size_t(x)*bytes, value, bytes);
+            }
+        }
+        previousY = sourceY;
+        dst += pitch;
     }
 }
 
-uint8_t* softsurface_getBuffer()
+bool softsurface_blitBufferPitch(void *destination, uint32_t bpp, size_t pitch)
 {
-    return buffer;
+    unsigned bytes = bpp == 15 ? 2 : bpp/8;
+    if (!buffer || !destination || (bpp != 15 && bpp != 16 && bpp != 24 && bpp != 32) ||
+        pitch < size_t(destBufferRes.x)*bytes ||
+        pitch > SIZE_MAX/size_t(destBufferRes.y)) return false;
+    auto dst = (uint8_t *)destination;
+    if (bytes == 2) blit<2>(dst, pitch);
+    else if (bytes == 3) blit<3>(dst, pitch);
+    else blit<4>(dst, pitch);
+    return true;
 }
 
-vec2_t softsurface_getBufferResolution()
+void softsurface_blitBuffer(uint32_t *destination, uint32_t bpp)
 {
-    return bufferRes;
-}
-
-vec2_t softsurface_getDestinationBufferResolution()
-{
-    return destBufferRes;
-}
-
-#define BLIT(x) pDst[x] = *((UINTTYPE*)(pPal+pSrc[pScanPos[x]]))
-#define BLIT2(x) BLIT(x); BLIT(x+1)
-#define BLIT4(x) BLIT2(x); BLIT2(x+2)
-#define BLIT8(x) BLIT4(x); BLIT4(x+4)
-#define BLIT16(x) BLIT8(x); BLIT8(x+8)
-#define BLIT32(x) BLIT16(x); BLIT16(x+16)
-#define BLIT64(x) BLIT32(x); BLIT32(x+32)
-template <typename UINTTYPE>
-void softsurface_blitBufferInternal(UINTTYPE* destBuffer)
-{
-    const uint8_t* __restrict pSrc = buffer;
-    UINTTYPE* __restrict pDst = destBuffer;
-    const UINTTYPE* const pEnd = destBuffer+destBufferRes.x*mulscale16(yScale16, bufferRes.y);
-    uint32_t remainder = 0;
-    while (pDst < pEnd)
-    {
-        uint16_t* __restrict pScanPos = scanPosLookupTable;
-        UINTTYPE* const pScanEnd = pDst+destBufferRes.x;
-        while (pDst < pScanEnd-64)
-        {
-            BLIT64(0);
-            pDst += 64;
-            pScanPos += 64;
-        }
-        while (pDst < pScanEnd)
-        {
-            BLIT(0);
-            ++pDst;
-            ++pScanPos;
-        }
-        pSrc += bufferRes.x;
-
-        static const uint32_t MASK16 = (1<<16)-1;
-        uint32_t linesCopied = 1;
-        uint32_t linesToCopy = yScale16+remainder;
-        remainder = linesToCopy & MASK16;
-        linesToCopy = (linesToCopy >> 16)-1;
-        const UINTTYPE* const __restrict pScanLineSrc = pDst-destBufferRes.x;
-        while (linesToCopy)
-        {
-            uint32_t lines = min(linesCopied, linesToCopy);
-            memcpy(pDst, pScanLineSrc, sizeof(UINTTYPE)*lines*destBufferRes.x);
-            pDst += lines*destBufferRes.x;
-            linesToCopy -= lines;
-        }
-    }
-}
-
-void softsurface_blitBuffer(uint32_t* destBuffer,
-                            uint32_t destBpp)
-{
-    if (!buffer)
-        return;
-    if (!destBuffer)
-        return;
-
-    switch (destBpp)
-    {
-    case 15:
-    case 16:
-        softsurface_blitBufferInternal<uint16_t>((uint16_t*) destBuffer);
-        break;
-    case 24:
-    case 32:
-        softsurface_blitBufferInternal<uint32_t>(destBuffer);
-        break;
-    default:
-        return;
-    }
+    unsigned bytes = bpp == 15 ? 2 : bpp/8;
+    softsurface_blitBufferPitch(destination, bpp, size_t(destBufferRes.x)*bytes);
 }

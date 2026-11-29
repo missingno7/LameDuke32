@@ -9,6 +9,7 @@
 #define SOFTSURFACE_H_
 
 #include "compat.h"
+#include "vec.h"
 
 // Initialize the softsurface with the Software renderer's buffer resolution.
 // If the Software renderer's resolution and the actual resolution don't match,
@@ -43,5 +44,11 @@ vec2_t softsurface_getDestinationBufferResolution();
 // If the surface is not initialized, the function returns immediately.
 void softsurface_blitBuffer(uint32_t* destBuffer,
                             uint32_t destBpp);
+
+// Resize output without invalidating the renderer's indexed buffer.
+bool softsurface_setDestinationResolution(vec2_t resolution);
+bool softsurface_setFormat(uint32_t redMask, uint32_t greenMask, uint32_t blueMask);
+// Explicit pitch and 15/16/24/32-bit nearest-neighbor output, in either direction.
+bool softsurface_blitBufferPitch(void *destination, uint32_t destBpp, size_t pitch);
 
 #endif /* SOFTSURFACE_H_ */

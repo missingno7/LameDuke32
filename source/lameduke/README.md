@@ -1,14 +1,15 @@
 # LameDuke32 bootstrap
 
-LameDuke32 is an isolated native port of the December 30, 1994 LameDuke
-prototype. The first bootstrap keeps the original version-5 game records,
-CON interpreter, simulation and 320×200 indexed software renderer. It uses a
-small Win32 platform layer for video presentation, input, timing, files and
-optional audio. It does not replace the historical engine with modern Build.
+LameDuke32 is a native port of the December 30, 1994 LameDuke prototype,
+integrating the shared NBlood runtime. It keeps the original version-5 game
+records, CON interpreter, simulation and indexed software renderer. Window,
+events, relative mouse, presentation, host counters and AudioLib are shared
+services. The temporary Windows path resolver still awaits VFS integration.
 
 The port is an early prototype. It currently builds as **Windows x86** because
 the reconstructed game stores pointers in 32-bit `long` values and in packed
-records. The build checks these widths. There is no 64-bit executable yet.
+records. The build checks these widths. There is no complete 64-bit game yet;
+isolated SDL host/input/presentation checks already run as Windows x64.
 Original game files are loaded directly from a data directory. The port does
 not convert or modify those source assets; runtime writes go to the separate
 user directory.
@@ -113,12 +114,13 @@ The trace and schedule are written inside `obj\lameduke\demo-user`.
 `--debug` selects the original `/d` game behavior used by the reference DOS
 captures. `--steps N` limits demo playback to a prefix for shorter debugging
 runs. `--sound` enables shared AudioLib VOC mixing and MIDI sequencing through
-native DirectSound/MME drivers. `--headless` disables audio even with `--sound`;
+native SDL PCM and Windows MME MIDI drivers. `--headless` disables audio even with `--sound`;
 use the explicit real-device test above for audio coverage. `--help` lists
-the current command-line options. Interactive runs use the shared Windows raw
-mouse/cursor service and save user settings in `--userdir` on normal exit.
+the current command-line options. Interactive runs use the shared SDL2 window,
+event and relative-mouse services and save historical user settings in
+`--userdir` on normal exit, pending shared configuration integration.
 The game and original menus capture relative motion while focused; switching
-away, minimizing or moving the window releases the desktop cursor. Returning
+away or minimizing releases the desktop cursor. Returning
 restores capture without carrying a held button into a menu selection. Original
 mouse sensitivity, turn/forward behavior and menu cursor remain in the game.
 Interactive play uses 30 paired simulation/render updates per second on a

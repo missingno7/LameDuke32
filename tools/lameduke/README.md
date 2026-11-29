@@ -12,6 +12,28 @@ shared headers. `--clean` preserves archived executables and validation receipts
 Component membership is derived from the calculated dependency graph, including
 transitive AudioLib dependencies. Receipts capture both C and C++ commands.
 
+## Shared SDL2 host checks
+
+`tools/build_lameduke.py --test-input` links the real shared SDL2 host, software
+presenter and LameDuke semantic adapter, without historical or modern world
+objects. The SDL dummy-driver path checks event ownership, the shared scan-code
+map, focus/minimize/close resets, capture failure/recovery, relative delta
+saturation and historical palettes/modes. Only relative-mode hardware calls are
+wrapped: dummy SDL does not support them and native tests must not capture the
+desktop. Windows also runs a hidden native-window resize/presentation check.
+Software contracts check 1:1/up/downscaling, 15/16/24/32bpp, RGB masks, odd pitch
+and output bounds. Existing native Windows mouse and modern Raw Input tests
+remain for the other supported frontend.
+
+`make lameduke-video` builds the same world-independent services with either
+MinGW bitness. The full game and historical harnesses still require i686;
+the general Python wrapper retains that guard. The x64 SDL harness command and
+results are retained in `obj/lameduke/sdl2-x64-tests.json`.
+`--test-audio-assets DIR` opens real AudioLib SDL PCM and Windows MIDI devices.
+Neither a headless demo nor these host checks certifies sound-enabled DOS state
+equivalence. See [VALIDATION.md](../../docs/lameduke/VALIDATION.md) for the full
+cutover corpus and portability limits.
+
 ## Shared performance counter and modern clock checks
 
 ```powershell

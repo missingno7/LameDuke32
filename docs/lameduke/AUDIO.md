@@ -44,7 +44,10 @@ buffer, and keeps the new bytes stable until the next stop or shutdown.
 Historical cache allocation, emitter selection, sound numbers and scripts stay
 in the game.
 
-The shared runtime owns one persistent DirectSound mixer and Windows MME MIDI.
+The shared runtime owns one persistent SDL PCM mixer and Windows MME MIDI.
+The SDL2 capability profile selects AudioLib's existing PCM driver; the game
+adapter no longer forces DirectSound. There is no alternate private mixer or
+automatic private fallback. Effects keep the same historical voice adapter.
 Output mixes at 44.1 kHz stereo, while each VOC retains its embedded sample
 rate, pitch and repeat data. Four effect voices match the game's original
 `FX_Init(..., 4, ...)` call; the library's pre-init default is not the game's
@@ -68,7 +71,8 @@ while the host allocator stays alive. The application owns that lifetime through
 `ld_runtime_init`/`ld_runtime_shutdown`, including silent sessions; audio no longer
 creates or destroys it. `ld_audio_reset` clears callback bookkeeping after both
 devices stop. Device initialization rejects a missing application runtime.
-The native window handle belongs to the platform API, `ld_window_handle`.
+The native window handle belongs to the shared SDL2 host, exposed through
+`ld_window_handle` for the existing Windows MIDI integration.
 
 Neither the output driver nor MIDI owns the game clock. Live play and default
 attract playback use the established 120 Hz clock. Audible explicit `--demo`
@@ -104,7 +108,8 @@ keeps that memory relationship explicit and does not broaden comparison policy.
 ## Verification
 
 `tools/build_lameduke.py --test-audio-assets DIR` uses the production bridge,
-real DirectSound/MME devices and a hidden test window. It checks an authored
+real SDL PCM/MME devices and a hidden test window. It asserts the selected PCM
+driver is AudioLib's SDL driver and checks an authored
 loop beyond three source-sample durations, queued natural completion on the
 game thread, explicit stop/steal/stop-all accounting, four-voice priority
 limits, stale/invalid handles, and MIDI position through play, pause, resume,

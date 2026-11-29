@@ -397,8 +397,12 @@
 		20A63CD823BF23690007D142 /* tilepacker.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 20A63CD623BF23690007D142 /* tilepacker.cpp */; };
 		20A63CDA23BF23700007D142 /* timer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 20A63CD923BF23700007D142 /* timer.cpp */; };
 		A1D10C0A2026112900000071 /* timer_counter.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1D10C0A2026112900000070 /* timer_counter.cpp */; };
+		A1D10C0A2026112900000091 /* sdl2keymap.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1D10C0A2026112900000090 /* sdl2keymap.cpp */; };
+		A1D10C0A2026112900000081 /* sdl2host.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1D10C0A2026112900000080 /* sdl2host.cpp */; };
 		20A63CDB23BF23700007D142 /* timer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 20A63CD923BF23700007D142 /* timer.cpp */; };
 		A1D10C0A2026112900000072 /* timer_counter.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1D10C0A2026112900000070 /* timer_counter.cpp */; };
+		A1D10C0A2026112900000092 /* sdl2keymap.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1D10C0A2026112900000090 /* sdl2keymap.cpp */; };
+		A1D10C0A2026112900000082 /* sdl2host.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1D10C0A2026112900000080 /* sdl2host.cpp */; };
 		20A63CDD23BF23750007D142 /* vfs.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 20A63CDC23BF23750007D142 /* vfs.cpp */; };
 		20A63CDE23BF23750007D142 /* vfs.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 20A63CDC23BF23750007D142 /* vfs.cpp */; };
 		20A63CE023BF23810007D142 /* zpl.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 20A63CDF23BF23810007D142 /* zpl.cpp */; };
@@ -575,7 +579,9 @@
 		20C6092123BF214500672309 /* sjson.h in Headers */ = {isa = PBXBuildFile; fileRef = 20C6092023BF214500672309 /* sjson.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		20C6092223BF214500672309 /* sjson.h in Headers */ = {isa = PBXBuildFile; fileRef = 20C6092023BF214500672309 /* sjson.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		20C6092423BF215600672309 /* softsurface.h in Headers */ = {isa = PBXBuildFile; fileRef = 20C6092323BF215600672309 /* softsurface.h */; };
+		A1D10C0A2026112900000084 /* sdl2host.h in Headers */ = {isa = PBXBuildFile; fileRef = A1D10C0A2026112900000083 /* sdl2host.h */; };
 		20C6092523BF215600672309 /* softsurface.h in Headers */ = {isa = PBXBuildFile; fileRef = 20C6092323BF215600672309 /* softsurface.h */; };
+		A1D10C0A2026112900000085 /* sdl2host.h in Headers */ = {isa = PBXBuildFile; fileRef = A1D10C0A2026112900000083 /* sdl2host.h */; };
 		20C6092723BF216100672309 /* tilepacker.h in Headers */ = {isa = PBXBuildFile; fileRef = 20C6092623BF216100672309 /* tilepacker.h */; };
 		20C6092823BF216100672309 /* tilepacker.h in Headers */ = {isa = PBXBuildFile; fileRef = 20C6092623BF216100672309 /* tilepacker.h */; };
 		20C6092A23BF216700672309 /* timer.h in Headers */ = {isa = PBXBuildFile; fileRef = 20C6092923BF216700672309 /* timer.h */; };
@@ -982,6 +988,8 @@
 		20A63CD623BF23690007D142 /* tilepacker.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = tilepacker.cpp; sourceTree = "<group>"; };
 		20A63CD923BF23700007D142 /* timer.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = timer.cpp; sourceTree = "<group>"; };
 		A1D10C0A2026112900000070 /* timer_counter.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = timer_counter.cpp; sourceTree = "<group>"; };
+		A1D10C0A2026112900000090 /* sdl2keymap.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = sdl2keymap.cpp; sourceTree = "<group>"; };
+		A1D10C0A2026112900000080 /* sdl2host.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = sdl2host.cpp; sourceTree = "<group>"; };
 		20A63CDC23BF23750007D142 /* vfs.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = vfs.cpp; sourceTree = "<group>"; };
 		20A63CDF23BF23810007D142 /* zpl.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = zpl.cpp; sourceTree = "<group>"; };
 		20A63CF223BF26520007D142 /* events_defs.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = events_defs.h; sourceTree = "<group>"; };
@@ -1073,6 +1081,7 @@
 		20C6091D23BF213500672309 /* print.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = print.h; sourceTree = "<group>"; };
 		20C6092023BF214500672309 /* sjson.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = sjson.h; sourceTree = "<group>"; };
 		20C6092323BF215600672309 /* softsurface.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = softsurface.h; sourceTree = "<group>"; };
+		A1D10C0A2026112900000083 /* sdl2host.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = sdl2host.h; sourceTree = "<group>"; };
 		20C6092623BF216100672309 /* tilepacker.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = tilepacker.h; sourceTree = "<group>"; };
 		20C6092923BF216700672309 /* timer.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = timer.h; sourceTree = "<group>"; };
 		20C6092C23BF217100672309 /* vfs.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = vfs.h; sourceTree = "<group>"; };
@@ -1446,6 +1455,7 @@
 				0008E8CC19F1AC530091588D /* sdlayer.h */,
 				20C6092023BF214500672309 /* sjson.h */,
 				20C6092323BF215600672309 /* softsurface.h */,
+				A1D10C0A2026112900000083 /* sdl2host.h */,
 				0008E8CF19F1AC530091588D /* texcache.h */,
 				20C6092623BF216100672309 /* tilepacker.h */,
 				20C6092923BF216700672309 /* timer.h */,
@@ -1527,6 +1537,8 @@
 				2044C99B1E08A74100A8C543 /* tiles.cpp */,
 				20A63CD923BF23700007D142 /* timer.cpp */,
 				A1D10C0A2026112900000070 /* timer_counter.cpp */,
+				A1D10C0A2026112900000090 /* sdl2keymap.cpp */,
+				A1D10C0A2026112900000080 /* sdl2host.cpp */,
 				20A63CDC23BF23750007D142 /* vfs.cpp */,
 				0008E91F19F1AC540091588D /* voxmodel.cpp */,
 				0008E92219F1AC540091588D /* xxhash.c */,
@@ -1873,6 +1885,7 @@
 			files = (
 				20CEFB241E08A91D0077879C /* clip.h in Headers */,
 				20C6092423BF215600672309 /* softsurface.h in Headers */,
+				A1D10C0A2026112900000084 /* sdl2host.h in Headers */,
 				20C6092723BF216100672309 /* tilepacker.h in Headers */,
 				20C6092A23BF216700672309 /* timer.h in Headers */,
 				0008E96519F1AC540091588D /* engine_priv.h in Headers */,
@@ -2025,6 +2038,7 @@
 				20FD1D491C44E4BE00C2E553 /* colmatch.h in Headers */,
 				001382BA19F361B60007DA6C /* build.h in Headers */,
 				20C6092523BF215600672309 /* softsurface.h in Headers */,
+				A1D10C0A2026112900000085 /* sdl2host.h in Headers */,
 				001382BB19F361B60007DA6C /* prlights.h in Headers */,
 				001382BC19F361B60007DA6C /* renderlayer.h in Headers */,
 				20CEFB1F1E08A8FD0077879C /* hash.h in Headers */,
@@ -2620,6 +2634,8 @@
 				0008E96019F1AC540091588D /* defs.cpp in Sources */,
 				20A63CDA23BF23700007D142 /* timer.cpp in Sources */,
 				A1D10C0A2026112900000071 /* timer_counter.cpp in Sources */,
+				A1D10C0A2026112900000091 /* sdl2keymap.cpp in Sources */,
+				A1D10C0A2026112900000081 /* sdl2host.cpp in Sources */,
 				20B02C4C23BF30DF00896299 /* miniz_tdef.c in Sources */,
 				2044C99C1E08A74100A8C543 /* tiles.cpp in Sources */,
 				20A63CD123BF23570007D142 /* sjson.cpp in Sources */,
@@ -2785,6 +2801,8 @@
 				204D6B611C98973F001FA505 /* ProcessRGB.cpp in Sources */,
 				20A63CDB23BF23700007D142 /* timer.cpp in Sources */,
 				A1D10C0A2026112900000072 /* timer_counter.cpp in Sources */,
+				A1D10C0A2026112900000092 /* sdl2keymap.cpp in Sources */,
+				A1D10C0A2026112900000082 /* sdl2host.cpp in Sources */,
 				20A63CE123BF23810007D142 /* zpl.cpp in Sources */,
 				0013829E19F361B60007DA6C /* mdsprite.cpp in Sources */,
 				0013829F19F361B60007DA6C /* defs.cpp in Sources */,

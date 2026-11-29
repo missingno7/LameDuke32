@@ -368,7 +368,7 @@ ifeq (1,$(LAMEDUKE_BUILD))
     HAVE_VORBIS := 0
     HAVE_FLAC := 0
     HAVE_XMP := 0
-    RENDERTYPE := WIN
+    RENDERTYPE := SDL
     USE_PHYSFS := 0
     USE_MIMALLOC := 0
 endif

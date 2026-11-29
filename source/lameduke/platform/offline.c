@@ -20,3 +20,9 @@ void sendpacket(short player, unsigned char *buffer, short length)
 short getpacket(short *player, unsigned char *buffer)
 { (void)player; (void)buffer; return 0; }
 void flushpackets(void) {}
+
+/* Vector symbols remain for excluded DOS startup paths. The portable raster
+ * unit models the VGA registers used by the game's sixteen-color map view. */
+unsigned inp(unsigned port) { (void)port; ld_fatal("unexpected DOS port input"); return 0; }
+void (*_dos_getvect(unsigned vector))(void) { (void)vector; return NULL; }
+void _dos_setvect(unsigned vector, void (*handler)(void)) { (void)vector; (void)handler; }

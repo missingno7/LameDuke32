@@ -4,7 +4,7 @@
 
 # LameDuke uses the same component rules with a separate historical world and
 # object profile. Do not mix incompatible platform profiles in one invocation.
-lameduke_goals := lameduke32 lameduke32.exe lameduke-objects lameduke-audio lameduke-counter lameduke-host cleanlameduke
+lameduke_goals := lameduke32 lameduke32.exe lameduke-objects lameduke-audio lameduke-counter lameduke-host lameduke-video cleanlameduke
 ifneq (,$(filter $(lameduke_goals),$(MAKECMDGOALS)))
 ifneq (,$(filter-out $(lameduke_goals),$(MAKECMDGOALS)))
 $(error Build historical and modern targets in separate make invocations)
@@ -59,8 +59,11 @@ endef
 define expanddeps
 $(strip $1 $(foreach j,$1,$(call $0,$($j_deps))))
 endef
+define unique
+$(if $1,$(firstword $1) $(call unique,$(filter-out $(firstword $1),$1)))
+endef
 define getdeps
-$(call expanddeps,$1_$2 $(common_$2_deps) $(if $(filter undefined,$(origin $1_world)),engine,$($1_world)))
+$(strip $(call unique,$(call expanddeps,$1_$2 $(common_$2_deps) $(if $(filter undefined,$(origin $1_world)),engine,$($1_world)))))
 endef
 define getfiltered
 $(filter-out $(strip $($1_excl)), $(subst $($1_src)/, ,$(wildcard $($1_src)/$2)))
@@ -296,6 +299,23 @@ counter_src := $(host_src)
 counter_obj := $(obj)/counter
 counter_objs := timer_counter.cpp
 
+software := build
+software_src := $(host_src)
+software_obj := $(obj)/software
+software_objs := softsurface.cpp
+software_deps := host
+
+sdlhost := build
+sdlhost_src := $(host_src)
+sdlhost_obj := $(obj)/sdlhost
+sdlhost_all_objs := sdl2host.cpp sdl2keymap.cpp
+sdlhost_objs :=
+sdlhost_deps :=
+ifeq ($(RENDERTYPE)$(SDL_TARGET),SDL2)
+    sdlhost_objs := $(sdlhost_all_objs)
+    sdlhost_deps := software
+endif
+
 engine := build
 
 engine_root := $(source)/$(engine)
@@ -306,6 +326,12 @@ engine_obj := $(obj)/$(engine)
 engine_cflags :=
 
 engine_deps := host startup counter
+ifeq ($(RENDERTYPE),SDL)
+    engine_deps += software
+    ifeq ($(SDL_TARGET),2)
+        engine_deps += sdlhost
+    endif
+endif
 
 ifneq (1,$(SDL_TARGET))
     engine_deps += imgui
@@ -350,6 +376,8 @@ engine_excl := \
     $(host_objs) \
     $(startup_objs) \
     $(counter_objs) \
+    $(software_objs) \
+    $(sdlhost_all_objs) \
 
 ifeq (1,$(USE_OPENGL))
     engine_deps += glad
@@ -1316,6 +1344,8 @@ libraries := \
     host \
     startup \
     counter \
+    software \
+    sdlhost \
     engine \
     glad \
     imgui \
@@ -1341,7 +1371,7 @@ components := \
 
 ifeq (1,$(LAMEDUKE_BUILD))
     games += lameduke
-    components += lameduke ldplatform ldbridge ldaudio ldmouse
+    components += lameduke ldplatform ldbridge ldaudio
 endif
 
 roles := \

@@ -3,6 +3,79 @@
 This is a measured checkpoint for the historical game/renderer baseline.
 Shared NBlood/Rednukem service integration is progressing incrementally.
 
+## Shared SDL2 host cutover
+
+LameDuke and the modern SDL frontend now consume the same window/mode/event/
+capture/key-map/software-presentation services. The private LameDuke Win32
+window/input/DIB implementation is deleted, with no production fallback.
+The remaining Windows file resolver is isolated as `paths_win32.c`, pending
+the shared-VFS/content gate. AudioLib now selects its existing SDL PCM driver
+through the common SDL2 profile; Windows MIDI and historical voice rules remain.
+
+The cutover also fixes shared software-scaler defects: sampling now begins at
+source pixel zero, downscaling cannot underflow the row-repeat count, packed
+24-bit pixels use three bytes, and destination pitch/masks are explicit. These
+are presentation fixes, without changes to the historical world renderer.
+
+| Check | Result |
+|---|---|
+| DOS shipped corpus, debug/optimized | 8/8 complete, exact schedules; 1 strict equal, 7 cosmetic-only |
+| DOS additional corpus, debug/optimized | 75 unique exact schedules; 52 strict equal, 18 cosmetic-only, same 5 documented original-UB deviations |
+| Native gameplay-foundation baseline | **83/83 equal in each profile**, complete numeric/auxiliary state and exact schedules; typed-pointer normalization only, no cosmetic mask |
+| Real-assets startup and maps | Original demo/menu/live-return transitions pass; 29/29 playable v5 maps load/render |
+| SDL host/input/software contracts | Pass scan-code translation, event ownership, focus/minimize/close resets, capture failure/recovery, cancelled-close recapture, relative deltas and historical palettes |
+| Shared software formats | Pass 1:1/up/downscaling, 15/16/24/32-bit output, RGB masks, odd pitch and guarded output bounds |
+| Native Windows window | Hidden native SDL window presents and resizes correctly without capturing desktop input; passes x86 and x64 |
+| Existing Windows input frontend | Shared Win32 mouse lifecycle/real registration and modern Raw Input adapter pass |
+| Real SDL PCM + Windows MIDI | Production AudioLib device selection, authored loops, completion callbacks, four-voice priority/pan, MIDI controls and device/runtime restarts pass |
+| Existing ports | NBlood, Rednukem and PCExhumed Windows x64 SDL/OpenGL builds link with `LTO=0` |
+| Linux LP64 | Shared SDL host/key map/software surface and LameDuke adapter compile with bundled SDL declarations; linked SDL run remains blocked by missing development package |
+
+The input harness uses real SDL events, windows and surfaces. Only relative
+capture's hardware call is wrapped because dummy SDL cannot implement it and
+the native hidden-window check must not seize the desktop. The native hidden
+check exercises the Windows video driver, rather than treating dummy output as
+native-window coverage. The x64 check exposed DOS `inp`/`outp` declarations in
+the native host header; they now remain in the historical compatibility header.
+This does not make the historical world x64-safe.
+
+Final archived products and Make-derived receipts under `obj/lameduke/`:
+
+- `lameduke32-sdl2-cutover-debug.exe`, SHA-256
+  `459494f872ad4228a4f05e94a4068c2e5645f7e315e0c79bd3b14a3ffe8e7cfb`.
+- `lameduke32-sdl2-cutover-release.exe`, SHA-256
+  `c8b064e3937224c1d632d97d167507232f6e166fa5ac566731e5728e5abcc5d4`.
+- `build-sdl2-cutover-{debug,release}.json` records source/header/object/product
+  hashes and common build commands. The graph links shared `software`/`sdlhost`
+  components and excludes the removed Win32 backend and modern world.
+- `sdl2-cutover-controls.json` verifies current source/header/build hashes,
+  all 58 linked/declared objects, unchanged case-fold data and project XML.
+
+Full raw corpus evidence lives in
+`validation/{shipped,additional,baseline-cross}-sdl2-cutover-{debug,release}/`.
+The additional DOS aggregate deliberately retains `failed` and the five raw
+`unexplained` classifications; the explanation remains in
+[UNDEFINED_BEHAVIOR.md](UNDEFINED_BEHAVIOR.md), without widening any masks.
+Earlier review candidates remain under `*-shared-sdl2*`; their hashes are not
+the final products above. Service logs include `sdl2-input-cutover.log`,
+`sdl2-input-final-release.log`, `sdl2-audio-cutover.log`,
+`sdl2-platform-final.log`, `sdl2-attract-cutover.log`, `sdl2-modern-review.log`
+and `sdl2-x64-tests.json`.
+Final map receipts are in `validation/maps-sdl2-cutover-release/map-sweep.json`.
+
+`sdl2-linux-lp64.json` records compiler, commands, source/object hashes and ELF64
+identification for the four Linux objects. These are compile-only evidence,
+using repository headers without a Linux SDL development installation.
+No package was installed.
+Windows/Apple source inventories include the extraction; XML parsing is not
+a claim that MSVC or Apple products were built here.
+
+The corpus still does not cover every renderer path or sound-enabled DOS
+simulation. The original reflective-water invalid read remains documented as
+R6 in [RECON_FEEDBACK.md](RECON_FEEDBACK.md), with original disassembly and
+guard-page reproduction retained. No buffer padding or renderer workaround is
+part of this host cutover.
+
 ## Shared host-counter cutover
 
 The existing SDL2/QPC/RDTSC counter implementations are extracted into the

@@ -15,6 +15,35 @@ evidence of that executable.
 
 ## Findings requiring reconstruction review
 
+### R6 — water reflection reads before the framebuffer (original bug; fix deferred)
+
+User-reported on Hard Landing's first level while looking down at reflective
+water, with native effects/music enabled. In the SDL2 release candidate the
+fault at image offset `0x27047` resolves to `draw_water_distortion`, `game.c`
+line 1341, the `*src` load. This is independent of the audio output driver.
+
+The reconstructed `src/game/game.c` has the same loop. Direct inspection of
+the original `assets/D3D.EXE` object 1 confirms that offset `0x3fa4` loads
+`[ebx]` **before** offset `0x3fbe` checks whether the marker run exceeds 63.
+The output is unconditionally palette index 96 for those long runs, but the
+source pointer keeps decreasing by 320. A marker span beginning at row 99
+reaches a negative source row on its 100th pixel. Run state also deliberately
+continues between columns; resetting it per column would alter the old effect.
+The original routine at `1:03f50` is marked STRICT in reconstruction metadata.
+This is an original invalid read, not a newly identified reconstruction error.
+
+A guard-page test using the actual extracted native function reproduces
+`0xc0000005` at O0. Evidence is retained under
+`obj/lameduke/water-crash/`: `original-reflection.bin`,
+`original-reflection.asm`, `before-source.{c,json}`, `before-fix-O0.exe`,
+`before-fix.log` and `water_reflection.c`. The harness keeps a bounded reference
+for the existing colors and cross-column run behavior for a later fix.
+
+The user requested deferring the renderer change. Production code remains
+unchanged. A future fix can omit the unused sample and pointer decrement once
+`run > 63`, preserving index 96, valid reflection samples and column continuity.
+Do not add a framebuffer padding workaround or change gameplay to hide it.
+
 ### R1 — oversized constant shift in `moveexplosions` (original behavior verified)
 
 Reconstruction location: `src/game/actors.c`, the ARMPIECE/HEADPIECE branch in

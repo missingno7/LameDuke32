@@ -111,9 +111,25 @@ def main() -> int:
         subprocess.run(command, check=True)
         return subprocess.run([str(test_exe)], check=False).returncode
     if args.test_input:
+        plan = native_build.build(compiler, args.release, args.jobs, "lameduke-video")
+        metadata = plan["components"]["ldbridge"]
+        test_exe = OBJECTS / "sdl-input-test.exe"
+        shared_tests = SHARED_MOUSE.parent.parent / "tests"
+        command = [*metadata["compile_cxx"], str(SOURCE / "tests" / "sdl_input.cpp"),
+                   str(shared_tests / "softsurface.cpp"),
+                   *(str(p) for p in native_build.objects(plan, tuple(
+                       name for name in plan["components"] if name not in ("lameduke_game", "ldplatform", "ldaudio")))
+                     if p.name != "shared_audio.o"),
+                   "-o", str(test_exe), "-Wl,--wrap=SDL_SetRelativeMouseMode", *native_build.link_flags(plan)]
+        subprocess.run(command, check=True)
+        result = subprocess.run([str(test_exe)], check=False)
+        if result.returncode:
+            return result.returncode
+        result = subprocess.run([str(test_exe), "--native-hidden"], check=False)
+        if result.returncode:
+            return result.returncode
         shared_tests = SHARED_MOUSE.parent.parent / "tests"
         cases = [
-            ("input-test", [SOURCE / "tests" / "input.c"]),
             ("winmouse-test", [shared_tests / "winmouse.c"]),
             ("winmouse-host-test", [shared_tests / "winmouse_host.c", SHARED_MOUSE]),
         ]
@@ -140,9 +156,9 @@ def main() -> int:
         test_exe = OBJECTS / "platform-test.exe"
         objects = []
         for name, source in (("paths", SOURCE / "tests" / "platform_paths.c"),
-                             ("platform", SOURCE / "platform" / "win32.c"),
+                             ("platform", SOURCE / "platform" / "paths_win32.c"),
                              ("clock", SOURCE / "game" / "ld_clock.c"),
-                             ("mouse", SHARED_MOUSE)):
+                             ):
             obj = OBJECTS / ("platform-test-" + name + ".o")
             subprocess.run([compiler, *common, "-Wall", "-Wextra", "-Werror", "-c", str(source),
                             "-o", str(obj)], check=True)
@@ -225,7 +241,8 @@ def main() -> int:
         test_exe = OBJECTS / "audio-integration-test.exe"
         command = [*metadata["compile_cxx"], str(SOURCE / "tests" / "audio_integration.cpp"),
                    *(str(p) for p in native_build.objects(plan, tuple(
-                       name for name in plan["components"] if name not in ("lameduke_game", "ldplatform", "ldmouse")))),
+                       name for name in plan["components"] if name not in ("lameduke_game", "ldplatform")))
+                     if p.name != "shared_sdl.o"),
                    "-o", str(test_exe), *native_build.link_flags(plan)]
         subprocess.run(command, check=True)
         return subprocess.run([str(test_exe), str(args.test_audio_assets.resolve())],

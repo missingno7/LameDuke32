@@ -3,9 +3,14 @@
 ifneq ($(PLATFORM),WINDOWS)
     $(error The LameDuke platform frontend is currently Windows-only)
 endif
-ifneq (,$(filter-out lameduke-audio lameduke-counter lameduke-host cleanlameduke,$(MAKECMDGOALS)))
+ifneq (,$(filter-out lameduke-audio lameduke-counter lameduke-host lameduke-video cleanlameduke,$(MAKECMDGOALS)))
     ifneq ($(BITS),32)
         $(error LameDuke world pointers are not x64-safe yet; select an i686 compiler)
+    endif
+endif
+ifneq (,$(filter-out lameduke-counter lameduke-host cleanlameduke,$(MAKECMDGOALS)))
+    ifneq ($(RENDERTYPE)$(SDL_TARGET),SDL2)
+        $(error LameDuke uses the shared SDL2 frontend; no Win32 fallback is built)
     endif
 endif
 
@@ -17,7 +22,7 @@ lameduke_world :=
 lameduke_game := lameduke32
 lameduke_game_output_dir := $(obj)/
 lameduke_game_proper := LameDuke32
-lameduke_game_deps := ldplatform ldbridge ldaudio host startup counter ldmouse
+lameduke_game_deps := ldplatform ldbridge ldaudio host startup counter sdlhost
 lameduke_game_ldflags := -Wl,--subsystem,console -Wl,--gc-sections -ldsound -lavrt
 lameduke_game_objs := $(patsubst $(lameduke_src)/%,%,$(wildcard \
     $(lameduke_src)/*.c $(lameduke_src)/engine/*.c $(lameduke_src)/game/*.c))
@@ -58,19 +63,15 @@ ldaudio_objs := $(filter-out fx_cvars.cpp driver_sf2.cpp,$(audiolib_objs))
 ldaudio_deps := $(audiolib_deps)
 ldaudio_cflags := $(ldbridge_cflags)
 
-ldmouse := ldmouse
-ldmouse_src := $(engine_src)
-ldmouse_obj := $(obj)/mouse
-ldmouse_objs := winmouse.c
-
-.PHONY: lameduke32 lameduke-objects lameduke-audio lameduke-counter lameduke-host cleanlameduke lameduke-config lameduke-force
+.PHONY: lameduke32 lameduke-objects lameduke-audio lameduke-counter lameduke-host lameduke-video cleanlameduke lameduke-config lameduke-force
 lameduke32: lameduke32$(EXESUFFIX)
 lameduke32$(EXESUFFIX): $(obj)/lameduke32$(EXESUFFIX) lameduke-config
 	"$(PYTHON)" -B tools/lameduke/build_metadata.py --publish
 lameduke-objects: $(foreach i,$(call getdeps,lameduke,game),$(call expandobjs,$i))
-lameduke-audio: $(foreach i,$(call expanddeps,ldbridge ldaudio host startup counter),$(call expandobjs,$i))
+lameduke-audio: $(foreach i,$(call unique,$(call expanddeps,ldbridge ldaudio host startup counter sdlhost)),$(call expandobjs,$i))
 lameduke-counter: $(call expandobjs,counter)
-lameduke-host: $(foreach i,host startup counter,$(call expandobjs,$i))
+lameduke-host: $(foreach i,$(call unique,$(call expanddeps,host startup counter sdlhost)),$(call expandobjs,$i))
+lameduke-video: $(filter-out $(ldbridge_obj)/shared_audio.o,$(call expandobjs,ldbridge)) $(foreach i,$(call unique,$(call expanddeps,host startup counter sdlhost)),$(call expandobjs,$i))
 
 # The configuration file changes only when the actual common build commands,
 # compiler or component membership change. Its timestamp invalidates objects

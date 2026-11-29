@@ -1,5 +1,5 @@
 /* Exercise the real shared AudioLib through LameDuke's sized audio boundary.
- * This test owns a hidden Win32 window; no desktop input or fake audio backend
+ * This test owns a hidden shared SDL window; no desktop input or fake audio backend
  * participates in the checks. */
 #define WIN32_LEAN_AND_MEAN
 #include "compat.h"             /* modern AudioLib compatibility header first */
@@ -14,9 +14,12 @@
 #include <vector>
 
 #include "music.h"
+#include "fx_man.h"
 #include "sndcards.h"
 #include "ld_audio.h"
 #include "ld_runtime.h"
+#include "sdl2host.h"
+#undef main
 
 namespace {
 
@@ -31,7 +34,7 @@ struct FxDeviceRecord {
     int32_t max_channels;
 };
 
-HWND audio_window;
+SDL_Window *audio_window;
 DWORD main_thread_id;
 volatile LONG callback_counts[kSoundCount];
 volatile LONG callback_total;
@@ -39,13 +42,6 @@ volatile LONG callback_bad_id;
 volatile LONG callback_wrong_thread;
 bool fx_active;
 bool music_active;
-
-LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lparam)
-{
-    (void)wparam;
-    (void)lparam;
-    return DefWindowProcA(window, message, wparam, lparam);
-}
 
 void fail(const char *message)
 {
@@ -61,11 +57,11 @@ void fail(const char *message)
         fx_active = false;
     }
     ld_audio_reset();
-    ld_runtime_shutdown();
     if (audio_window != nullptr) {
-        DestroyWindow(audio_window);
+        sdl2QuitVideo();
         audio_window = nullptr;
     }
+    ld_runtime_shutdown();
     std::exit(1);
 }
 
@@ -78,14 +74,6 @@ void require(bool condition, const char *message)
 LONG callback_count(unsigned sound_id)
 {
     return InterlockedCompareExchange(&callback_counts[sound_id], 0, 0);
-}
-
-LONG callback_sum(unsigned first, unsigned last)
-{
-    LONG total = 0;
-    for (unsigned id = first; id <= last; ++id)
-        total += callback_count(id);
-    return total;
 }
 
 std::vector<unsigned char> read_asset(const std::string &root, const char *name)
@@ -107,18 +95,9 @@ std::vector<unsigned char> read_asset(const std::string &root, const char *name)
 
 void create_hidden_window(void)
 {
-    WNDCLASSA window_class = {};
-    window_class.lpfnWndProc = window_proc;
-    window_class.hInstance = GetModuleHandleA(nullptr);
-    window_class.lpszClassName = "LameDukeAudioIntegrationHidden";
-    const ATOM atom = RegisterClassA(&window_class);
-    require(atom != 0 || GetLastError() == ERROR_CLASS_ALREADY_EXISTS,
-            "cannot register hidden audio window class");
-    audio_window = CreateWindowExA(0, window_class.lpszClassName,
-                                   "LameDuke audio integration", WS_OVERLAPPED,
-                                   0, 0, 64, 64, nullptr, nullptr,
-                                   window_class.hInstance, nullptr);
-    require(audio_window != nullptr, "cannot create hidden DirectSound host window");
+    require(sdl2InitVideo() == 0, "cannot initialize shared SDL video");
+    audio_window = sdl2CreateWindow("LameDuke audio integration", 0, 0, 64, 64, SDL_WINDOW_HIDDEN);
+    require(audio_window != nullptr, "cannot create hidden shared host window");
 }
 
 int init_audio(void)
@@ -133,6 +112,7 @@ int init_audio(void)
     if (status != 0)
         return status;
     fx_active = true;
+    require(FX_GetDevice() == ASS_SDL, "effects did not select the shared SDL driver");
     status = ld_music_init(ASS_WinMM, 0);
     if (status != MUSIC_Ok)
         return status;
@@ -197,7 +177,7 @@ void check_callback_delivery(void)
 
 extern "C" void *ld_window_handle(void)
 {
-    return audio_window;
+    return sdl2NativeWindow();
 }
 
 extern "C" void audio_integration_callback(unsigned long sound_id)
@@ -237,7 +217,7 @@ int main(int argc, char **argv)
             waterfal.size() < UINT32_MAX && shooting.size() < UINT32_MAX &&
             e2m1.size() < UINT32_MAX, "an audio test asset exceeds the sized API limit");
 
-    require(init_audio() == 0, "DirectSound/WinMM audio initialization failed");
+    require(init_audio() == 0, "native PCM/WinMM audio initialization failed");
     require(ld_fx_set_callback(audio_integration_callback) == 0,
             "cannot register the legacy sound completion callback");
 
@@ -443,7 +423,7 @@ int main(int argc, char **argv)
     require(ld_runtime_ready() && g_sm_heap == process_heap,
             "audio shutdown released the application heap");
     void *surviving_allocation = Xmalloc(64);
-    require(init_audio() == 0, "DirectSound/WinMM reinitialization failed");
+    require(init_audio() == 0, "native PCM/WinMM reinitialization failed");
     require(ld_fx_set_callback(audio_integration_callback) == 0,
             "cannot restore the sound callback after reinitialization");
     require(ld_music_play_song(const_cast<unsigned char *>(e2m1.data()),
@@ -461,11 +441,11 @@ int main(int argc, char **argv)
     require(g_sm_heap == process_heap, "audio restart replaced the application heap");
     Xfree(surviving_allocation);
     check_callback_delivery();
+    sdl2QuitVideo();
+    audio_window = nullptr;
     ld_runtime_shutdown();
     require(!ld_runtime_ready() && g_sm_heap == nullptr, "application heap teardown failed");
     ld_runtime_shutdown();
-    DestroyWindow(audio_window);
-    audio_window = nullptr;
 
     std::puts("audio integration passed: VOC loops, queued callbacks, four-voice priority/pan, MIDI play/pause/resume/stop and reinit");
     return 0;

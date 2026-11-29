@@ -12,8 +12,8 @@ The reconstruction repository remains read-only.
 Implementation checkpoint after acceptance: the shared make component graph,
 world-independent host/startup-output dependencies and application-owned runtime
 lifetime are integrated. The private Python product compiler graph is removed.
-This is the first cutover within the foundation work; canonical portable state,
-the full x64 game, shared window frontend and settings/content models remain
+These are cutovers within the foundation work; canonical portable state,
+the full x64 game and settings/content models remain
 pending. See [ARCHITECTURE.md](ARCHITECTURE.md) for the implemented boundaries
 and [VALIDATION.md](VALIDATION.md) for checkpoint evidence. The assessment below
 records the reviewed baseline and intended acceptance gates.
@@ -24,8 +24,29 @@ historical pulse delivery and libc RNG move into game-owned units. Counter
 selection/initialization is shared with the existing ports and exercised in
 SDL2/native Windows builds. Metadata membership now follows Make's actual
 dependency graph instead of a second fixed list. SDL2 remains the preferred
-window/frontend integration path; the private Win32 window, input event loop,
-presentation and file resolver are still scheduled for removal.
+window/frontend integration path. Its window, events, relative capture, key map,
+mode management and software presenter are now extracted and consumed by both
+LameDuke and the modern SDL frontend. The private Win32 window/input/DIB backend
+is removed. The Windows file resolver remains scheduled for the VFS cutover.
+
+### Retirement register
+
+| Production ownership | Status / next gate |
+|---|---|
+| Python product compilation/link graph | Retired; common Make components own it. Python still configures invalidation/publication and records evidence. |
+| Audio-owned shared heap/division lifetime | Retired; application startup/shutdown owns it across device restarts. |
+| Private QPC sampling | Retired; shared counters feed historical game-owned pulse scheduling. |
+| Private Win32 window/message loop/DIB/raw mouse | Retired; `win32.c` is deleted, with shared SDL2 services used by both frontends. No LameDuke WIN fallback. |
+| Forced DirectSound device selection | Retired; AudioLib's SDL2 PCM capability profile selects the existing driver. Historical voice semantics remain game glue. |
+| `paths_win32.c`, CRT asset macros and map alias | Remain until production VFS/content/level-request integration; remove together after byte/precedence/write-isolation checks. |
+| Pointer-bearing records and trace export | Remain until canonical state/reference migration proves semantic equality, then full Windows x64 and Linux replay gates. |
+| Packed legacy settings and raw native saves | Remain until single-owner settings and versioned native state replace them; no second persistent format. |
+| Historical key/mouse polling ownership | The host is shared now; MACT/action translation replaces game-side polling only after settings/replay contracts are ready. |
+
+The SDL service harness runs on Windows x86/x64, including hidden native-window
+presentation. Linux LP64 compilation of the host and adapter passes with bundled
+SDL declarations; a linked Linux SDL run still requires the missing development
+package. These checks do not complete milestone 1's full x64 gameplay gate.
 
 ## Integration requirement and remaining bootstrap ownership
 
@@ -37,13 +58,13 @@ CRT asset resolver, private input polling or legacy configuration persistence.
 
 The last cutover is a useful shared-code boundary, not completion of native
 platform integration. Existing ports consume the extracted host/startup-output
-components, and Make now owns product compilation/linking. However, LameDuke
-still owns its OS frontend, and its configuration/publish/receipt steps require
+components, and Make now owns product compilation/linking. LameDuke now shares
+its SDL2 host; its remaining configuration/publish/receipt steps require
 Python. Those remaining distinctions must be assessed individually:
 
 | Current ownership | Required destination / retirement condition |
 |---|---|
-| `platform/win32.c` window, message loop, DIB conversion/presentation, focus and device polling | Reuse the existing shared frontend, with SDL2 the recommended initial path. Extract world-independent interfaces from that frontend and migrate its existing consumers too. Remove the LameDuke Win32 implementation at cutover; do not create a new private SDL backend. |
+| Window, message loop, DIB conversion/presentation, focus and device polling | Retired at SDL2 cutover: both frontends consume extracted `sdl2host.cpp`, shared key translation and `softsurface.cpp`. The LameDuke adapter retains only historical semantic mapping. |
 | Host timing / historical pulse scheduling | Private QPC sampling is retired. Shared host counters feed game-owned `ld_clock.c`; `ld_random.c` owns the prototype RNG. Keep this separation while replacing the remaining window/event/delay services, without binding historical clocks to modern `ClockTicks totalclock`. |
 | CRT path resolver, `open`/`fopen` macros and map filename alias | Shared VFS/search paths and explicit writable-profile APIs, plus one content/level request model. Migrate asset readers to real shared handles; remove the old resolver and alias without retaining a production fallback. |
 | Packed legacy settings and direct scan-code/mouse polling | Shared configuration parser/CVAR infrastructure and MACT bindings/device state. One settings owner, with a bounded projection into legacy gameplay fields. No private config parser, second live settings file or separate modern input manager. |
@@ -55,8 +76,8 @@ Python. Those remaining distinctions must be assessed individually:
 The main refactoring obstacles are concrete: `sdlayer.cpp` owns modern-world
 initialization and drawing hooks; `timer.cpp` updates the modern clock object;
 OSD combines CVAR dispatch with renderer-dependent drawing; MACT consumes those
-platform/OSD APIs; and the shared surface code still includes broad Build types
-and palette state. Refactor those responsibilities in their existing shared
+platform/OSD APIs. The SDL host and software surface are now independent of the
+modern world. Refactor remaining responsibilities in their existing shared
 implementations. Dummy modern world globals, duplicated service bodies and
 permanent fallback chains are not acceptable ways to satisfy their dependencies.
 
@@ -72,12 +93,12 @@ the intended scope; existing consumers must remain buildable and be validated.
 SDL2 is the recommended backend direction given the existing default and early
 Linux requirement. Windows x64 remains the first complete release target.
 
-The next foundation work should establish the shared platform boundary and
-portable state contracts together. Pointer-independent trace export precedes
+The next foundation work should establish portable state contracts alongside
+the remaining service integration. Pointer-independent trace export precedes
 pointer-width changes, but completing the entire x64 world is not a prerequisite
-for extracting shared frontend/timing/VFS services. The first platform cutover
-should prove the existing classic framebuffer and controls on shared services,
-then remove the private backend before adding new display/input UI features.
+for extracting shared frontend/timing/VFS services. The SDL2 platform cutover
+proves the existing classic framebuffer and controls on shared services and
+removes the private backend before adding new display/input UI features.
 Each service cutover must preserve the original differential corpus and avoid
 leaving two production authorities for the migrated service.
 
@@ -286,9 +307,10 @@ requirement to assign separate teams or maintain half-integrated backends.
 
 ## Existing debt and what stays
 
-Remove the private build graph, monolithic Win32 host, duplicate pacing logic,
-audio-owned shared lifetime, filename alias, raw pointer-based saves, competing
-settings persistence and fixed-buffer assumptions at their cutovers. Convert
+The private product build graph, monolithic Win32 window host, duplicate host
+counter sampling and audio-owned shared lifetime are retired. Remove filename
+aliases, raw pointer-based saves, legacy settings persistence and fixed-buffer
+assumptions at their respective cutovers. Convert
 successful service pilots into ordinary component/integration checks; keep their
 receipts and use Python to orchestrate validation, not as a second product build.
 
@@ -307,7 +329,8 @@ neither justifies delaying the shared runtime or duplicating a temporary system.
 
 * Build/runtime: `GNUmakefile` (LameDuke dispatch, getdeps, engine/MACT/AudioLib/RR
   components), `Common.mak` (backend defaults), `tools/build_lameduke.py`,
-  `source/lameduke/platform/{main.c,win32.c,shared_audio.cpp}`.
+  `source/lameduke/platform/{main.c,paths_win32.c,shared_sdl.cpp,shared_audio.cpp}`,
+  `source/build/src/{sdl2host.cpp,sdl2keymap.cpp,softsurface.cpp,timer_counter.cpp}`.
 * State: `source/lameduke/include/ld_platform.h`, `engine/build.h`,
   `game/{records.h,gamedef.c,game.c}`, `validation.c`.
 * Input/presentation: `source/lameduke/game/{player.c,game.c,sector.c}`,

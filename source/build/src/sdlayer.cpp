@@ -14,6 +14,9 @@
 #include "renderlayer.h"
 #include "sdl_inc.h"
 #include "softsurface.h"
+#if SDL_MAJOR_VERSION >= 2
+# include "sdl2host.h"
+#endif
 
 #if SDL_MAJOR_VERSION >= 2
 # include "imgui.h"
@@ -88,7 +91,7 @@ static vec2_t sdl_resize;
 static int sdl_minimized;
 
 #if SDL_MAJOR_VERSION >= 2
-static SDL_Window *sdl_window;
+#define sdl_window sdl2GetWindow()
 static SDL_GLContext sdl_context;
 static int vsync_unsupported;
 #endif
@@ -135,18 +138,7 @@ uint8_t g_ImGuiCapturedDevices;
 //
 HWND win_gethwnd(void)
 {
-    struct SDL_SysWMinfo wmInfo;
-    SDL_VERSION(&wmInfo.version);
-
-    if (SDL_GetWindowWMInfo(sdl_window, &wmInfo) != SDL_TRUE)
-        return 0;
-
-    if (wmInfo.subsystem == SDL_SYSWM_WINDOWS)
-        return wmInfo.info.win.window;
-
-    LOG_F(ERROR, "Unknown WM subsystem?!");
-
-    return 0;
+    return static_cast<HWND>(sdl2NativeWindow());
 }
 # endif
 //
@@ -422,6 +414,9 @@ void eduke32_exit_return(int retval)
 
 void sdlayer_sethints()
 {
+#if SDL_MAJOR_VERSION >= 2
+    sdl2Prepare();
+#else
 #if defined _WIN32 && !defined _MSC_VER
     // Thread naming interferes with debugging using MinGW-w64's GDB.
 #if defined SDL_HINT_WINDOWS_DISABLE_THREAD_NAMING
@@ -447,6 +442,8 @@ void sdlayer_sethints()
 #endif
 #if defined SDL_HINT_MOUSE_RELATIVE_SCALING
     SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_SCALING, "0");
+#endif
+
 #endif
 }
 
@@ -705,8 +702,7 @@ int32_t initsystem(void)
 
     int32_t err = 0;
 
-    if (SDL_WasInit(SDL_INIT_VIDEO) != SDL_INIT_VIDEO)
-        err = SDL_InitSubSystem(SDL_INIT_VIDEO);
+    err = sdl2InitVideo();
 
     if (err)
     {
@@ -782,6 +778,7 @@ void uninitsystem(void)
     SDL_GL_UnloadLibrary();
 # endif
 #endif
+    sdl2QuitVideo();
     SDL_Quit();
 }
 
@@ -1268,30 +1265,15 @@ void mouseUninit(void)
 //                    furthermore return 0 if successful.
 //
 
-#if defined _WIN32 && !SDL_VERSION_ATLEAST(2, 0, 13)
-// bypass SDL_SetWindowGrab--see https://github.com/libsdl-org/SDL/issues/3353
-static void SetWindowGrab(SDL_Window *pWindow, int const clipToWindow)
-{
-    UNREFERENCED_PARAMETER(pWindow);
-    RECT rect { g_windowPos.x, g_windowPos.y, g_windowPos.x + xdim, g_windowPos.y + ydim };
-    ClipCursor(clipToWindow ? &rect : nullptr);
-}
-#define SDL_SetWindowGrab SetWindowGrab
-#endif
 static inline char grabmouse_low(char a)
 {
 #if !defined EDUKE32_TOUCH_DEVICES
-    /* FIXME: Maybe it's better to make sure that grabmouse_low
-       is called only when a window is ready?                */
-    if (sdl_window)
-        SDL_SetWindowGrab(sdl_window, a ? SDL_TRUE : SDL_FALSE);
-    return SDL_SetRelativeMouseMode(a ? SDL_TRUE : SDL_FALSE);
+    return sdl2SetRelativeMouse(a != 0);
 #else
     UNREFERENCED_PARAMETER(a);
     return 0;
 #endif
 }
-#undef SDL_SetWindowGrab
 #endif
 
 //
@@ -1302,6 +1284,10 @@ void mouseGrabInput(bool grab)
     if (grab != g_mouseGrabbed)
         g_mousePos.x = g_mousePos.y = 0;
 
+#if SDL_MAJOR_VERSION >= 2 && !defined EDUKE32_TOUCH_DEVICES
+    if (!grabmouse_low(grab && g_mouseEnabled))
+        g_mouseGrabbed = grab;
+#else
     if (appactive && g_mouseEnabled)
     {
 #if !defined EDUKE32_TOUCH_DEVICES
@@ -1309,9 +1295,8 @@ void mouseGrabInput(bool grab)
 #endif
             g_mouseGrabbed = grab;
     }
-    else
-        g_mouseGrabbed = grab;
-
+    else g_mouseGrabbed = grab;
+#endif
 }
 
 void mouseLockToWindow(char a)
@@ -1548,9 +1533,7 @@ static void destroy_window_resources()
     if (sdl_context)
         SDL_GL_DeleteContext(sdl_context);
     sdl_context = NULL;
-    if (sdl_window)
-        SDL_DestroyWindow(sdl_window);
-    sdl_window = NULL;
+    sdl2DestroyWindow();
 #endif
 }
 
@@ -1726,85 +1709,27 @@ int setvideomode_sdlcommonpost(int32_t x, int32_t y, int32_t c, int32_t fs, int3
 #endif
 
 #if SDL_MAJOR_VERSION >= 2
-    int const displayindex = SDL_GetWindowDisplayIndex(sdl_window);
-    int const newdisplayindex = r_displayindex < SDL_GetNumVideoDisplays() ? r_displayindex : displayindex;
-
-    SDL_DisplayMode desktopmode;
-    if (SDL_GetDesktopDisplayMode(newdisplayindex, &desktopmode))
+    sdl2_window_mode const request = {x, y, r_displayindex, fs, r_borderless,
+        maxrefreshfreq, g_windowPos.x, g_windowPos.y, g_windowPosValid};
+    sdl2_window_result result;
+    if (sdl2SetWindowMode(request, &result) != 0)
     {
-        LOG_F(ERROR, "Unable to query desktop display mode: %s.", SDL_GetError());
+        LOG_F(ERROR, "Unable to apply window mode: %s.", SDL_GetError());
         return -1;
     }
-
-    if (displayindex != newdisplayindex || g_windowPos.x + x < 0 || g_windowPos.y + y < 0 || g_windowPos.x > desktopmode.w || g_windowPos.y > desktopmode.h)
-        g_windowPosValid = false;
-
+    int const newdisplayindex = result.display;
+    g_windowPosValid = result.position_valid;
+    refreshfreq = result.refresh;
 #ifdef _WIN32
-    if (timingInfo.rateRefresh.uiNumerator && timingInfo.rateRefresh.uiDenominator)
+    if (!fs && timingInfo.rateRefresh.uiNumerator && timingInfo.rateRefresh.uiDenominator)
         refreshfreq = (double)timingInfo.rateRefresh.uiNumerator / timingInfo.rateRefresh.uiDenominator;
-    else
 #endif
-        refreshfreq = desktopmode.refresh_rate;
-
-    int const matchedResolution = (desktopmode.w == x && desktopmode.h == y);
-    int const borderless = (r_borderless == 1 || (r_borderless == 2 && matchedResolution)) ? SDL_WINDOW_BORDERLESS : 0;
-
-    if (fs)
-    {
-        SDL_DisplayMode dispmode = { 0, x, y, maxrefreshfreq, nullptr }, newmode;
-
-        if (SDL_GetClosestDisplayMode(newdisplayindex, &dispmode, &newmode) == nullptr)
-        {
-            LOG_F(ERROR, "Unable to find a fullscreen video mode suitable for or similar to %dx%d at %dHz: %s.", x, y, maxrefreshfreq, SDL_GetError());
-            return -1;
-        }
-        else
-        {
-            if (SDL_SetWindowDisplayMode(sdl_window, &newmode))
-            {
-                LOG_F(ERROR, "Unable to set video mode: %s.", SDL_GetError());
-                return -1;
-            }
-            else
-                refreshfreq = newmode.refresh_rate;
-        }
-    }
-
     static double lastrefreshfreq;
-
     if (refreshfreq != lastrefreshfreq)
     {
         VLOG_F(LOG_GFX, "Refresh rate: %.2fHz.", refreshfreq);
         lastrefreshfreq = refreshfreq;
     }
-
-    SDL_SetWindowSize(sdl_window, x, y);
-
-    if (fs)
-    {
-        if (SDL_SetWindowFullscreen(sdl_window, SDL_WINDOW_FULLSCREEN))
-        {
-            LOG_F(ERROR, "Unable to set window fullscreen: %s.", SDL_GetError());
-            return -1;
-        }
-        else SDL_SetWindowPosition(sdl_window, (int)SDL_WINDOWPOS_UNDEFINED_DISPLAY(newdisplayindex), (int)SDL_WINDOWPOS_UNDEFINED_DISPLAY(newdisplayindex));
-    }
-    else
-    {
-        if (SDL_SetWindowFullscreen(sdl_window, 0))
-        {
-            LOG_F(ERROR, "Unable to set windowed mode: %s.", SDL_GetError());
-            return -1;
-        }
-        else
-        {
-            SDL_SetWindowBordered(sdl_window, borderless ? SDL_FALSE : SDL_TRUE);
-            SDL_SetWindowPosition(sdl_window, g_windowPosValid ? g_windowPos.x : (int)SDL_WINDOWPOS_CENTERED_DISPLAY(newdisplayindex),
-                                              g_windowPosValid ? g_windowPos.y : (int)SDL_WINDOWPOS_CENTERED_DISPLAY(newdisplayindex));
-        }
-    }
-
-    SDL_FlushEvent(SDL_WINDOWEVENT);
 #endif
 
     videoFadePalette(palfadergb.r, palfadergb.g, palfadergb.b, palfadedelta);
@@ -1882,7 +1807,7 @@ int32_t videoSetMode(int32_t x, int32_t y, int32_t c, int32_t fs)
             so we have to create a new surface in a different format first
             to force the surface we WANT to be recreated instead of reused. */
 
-        sdl_window = SDL_CreateWindow("", g_windowPosValid ? g_windowPos.x : (int)SDL_WINDOWPOS_CENTERED_DISPLAY(display),
+        sdl2CreateWindow("", g_windowPosValid ? g_windowPos.x : (int)SDL_WINDOWPOS_CENTERED_DISPLAY(display),
                                           g_windowPosValid ? g_windowPos.y : (int)SDL_WINDOWPOS_CENTERED_DISPLAY(display), x, y,
                                         SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE | borderless);
 
@@ -1922,7 +1847,7 @@ int32_t videoSetMode(int32_t x, int32_t y, int32_t c, int32_t fs)
 #endif  // defined USE_OPENGL
     {
         // init
-        sdl_window = SDL_CreateWindow("", g_windowPosValid ? g_windowPos.x : (int)SDL_WINDOWPOS_CENTERED_DISPLAY(display),
+        sdl2CreateWindow("", g_windowPosValid ? g_windowPos.x : (int)SDL_WINDOWPOS_CENTERED_DISPLAY(display),
                                           g_windowPosValid ? g_windowPos.y : (int)SDL_WINDOWPOS_CENTERED_DISPLAY(display), x, y,
                                       SDL_WINDOW_RESIZABLE | borderless);
         if (!sdl_window)
@@ -2195,18 +2120,13 @@ void videoShowFrame(int32_t w)
         while (lockcount) videoEndDrawing();
     }
 
-    if (SDL_MUSTLOCK(sdl_surface)) SDL_LockSurface(sdl_surface);
-    softsurface_blitBuffer((uint32_t*) sdl_surface->pixels, sdl_surface->format->BitsPerPixel);
-    if (SDL_MUSTLOCK(sdl_surface)) SDL_UnlockSurface(sdl_surface);
 #if SDL_MAJOR_VERSION >= 2
-    if (SDL_UpdateWindowSurface(sdl_window))
-    {
-        // If a fullscreen X11 window is minimized then this may be required.
-        // FIXME: What to do if this fails...
-        sdl_surface = SDL_GetWindowSurface(sdl_window);
-        SDL_UpdateWindowSurface(sdl_window);
-    }
+    if (sdl2PresentSoftware(&sdl_surface) != 0)
+        LOG_F(ERROR, "Software presentation failed: %s.", SDL_GetError());
 #else
+    if (SDL_MUSTLOCK(sdl_surface)) SDL_LockSurface(sdl_surface);
+    softsurface_blitBuffer((uint32_t*)sdl_surface->pixels, sdl_surface->format->BitsPerPixel);
+    if (SDL_MUSTLOCK(sdl_surface)) SDL_UnlockSurface(sdl_surface);
     SDL_Flip(sdl_surface);
 #endif
     MicroProfileFlip();
@@ -2538,7 +2458,7 @@ int32_t handleevents_pollsdl(void)
             g_ImGuiCapturedDevices |= DEV_MOUSE;
     }
 
-    while (SDL_PollEvent(&ev))
+    while (sdl2PollEvent(&ev))
     {
         if (g_ImGui_IO)
         {
@@ -2760,8 +2680,6 @@ int32_t handleevents_pollsdl(void)
                     case SDL_WINDOWEVENT_FOCUS_GAINED:
                     case SDL_WINDOWEVENT_FOCUS_LOST:
                         appactive = (ev.window.event == SDL_WINDOWEVENT_FOCUS_GAINED);
-                        if (g_mouseGrabbed && g_mouseEnabled)
-                            grabmouse_low(appactive);
 #ifdef _WIN32
                         windowsHandleFocusChange(appactive);
 #endif

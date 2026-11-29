@@ -5,8 +5,9 @@ the NBlood/EDuke32 tree. It keeps LameDuke's historical version-5 engine, CON,
 gameplay and software renderer, and loads the original assets directly.
 
 The current target is Windows x86. Default startup follows the original
-attract demos and menus. Shared Windows mouse services and AudioLib provide
-native input, effects and MIDI while retaining the game's original rules.
+attract demos and menus. Shared SDL2 services provide the window, events,
+relative mouse and indexed presentation; AudioLib provides SDL effects and
+Windows MIDI while retaining the game's original rules.
 The product now builds through the shared GNUmakefile/Common.mak component
 graph; the Python command below is a convenience wrapper and test orchestrator.
 
@@ -52,7 +53,7 @@ each cause, intentional change and later Duke3D reference. Deterministic
 original bugs and gameplay quirks remain. DOS comparison reports retain every
 changed field; no broader cosmetic exclusion or per-demo workaround is used.
 
-The proposed [modernization roadmap](docs/lameduke/MODERNIZATION_ROADMAP.md)
+The accepted [modernization roadmap](docs/lameduke/MODERNIZATION_ROADMAP.md)
 integrates shared runtime/build services, Windows x64, VFS, configuration and
 portable state before broader input and UI work. Early Linux portability checks
 are included. Renderer-effect separation precedes widescreen and independent
@@ -61,9 +62,14 @@ production file access has not switched yet.
 Shared allocator/division-table lifetime now belongs to the application and
 survives audio device restarts. Host performance counters are shared with the
 existing ports; historical pulse scheduling and RNG remain game-owned.
-The private window/event/presentation backend still awaits SDL2 integration.
+The private Win32 window/event/DIB backend has been removed. Existing ports
+consume the same extracted SDL2 host and software presenter. The remaining
+Windows asset-path resolver awaits the shared-VFS/content cutover.
 Portable state export and historical pointer
 migration remain necessary before the full game can build as x64.
+The recorded corpus does not cover every renderer path: an original reflective
+water invalid read is documented as R6 in the reconstruction feedback and remains
+deferred to the renderer audit.
 
 See the [validation results](docs/lameduke/VALIDATION.md),
 [architecture and roadmap](docs/lameduke/ARCHITECTURE.md),

@@ -212,7 +212,7 @@ extern "C" int ld_fx_setup_card(int card, void *device)
         return FX_Error;
 
     // The legacy setup record supplies the loading-time cache limits. The
-    // native mixer uses DirectSound and can honour the same voice/format caps.
+    // shared mixer can honour the same voice/format caps.
     if (device != nullptr)
     {
         auto *caps = static_cast<int32_t *>(device);
@@ -220,7 +220,6 @@ extern "C" int ld_fx_setup_card(int card, void *device)
         caps[1] = 16;
         caps[2] = 2;
     }
-    ASS_PCMSoundDriver = ASS_DirectSound;
     return 0;
 }
 
@@ -241,7 +240,6 @@ extern "C" int ld_fx_init(int card, int voices, int channels, int bits, unsigned
         ld_audio_poll();
     }
 
-    ASS_PCMSoundDriver = ASS_DirectSound;
     const int status = FX_Init(voices, channels, static_cast<int>(rate), ld_window_handle());
     if (status == FX_Ok)
     {

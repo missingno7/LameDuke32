@@ -4,6 +4,7 @@
 #include "pragmas.h"
 #include "ld_runtime.h"
 #include "timer_counter.h"
+#include "sdl2host.h"
 
 // Shared initprintf formatting targets the native console until startup UI
 // supplies a view; diagnostic output does not depend on the game renderer.
@@ -23,6 +24,7 @@ extern "C" void ld_runtime_init(void)
         abort();
     engineCreateAllocator();
     initdivtables();
+    sdl2Prepare();
     if (timerInitCounter() != 0)
     {
         fputs("LameDuke32: shared host timer initialization failed\n", stderr);

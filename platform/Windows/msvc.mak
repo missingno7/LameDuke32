@@ -299,7 +299,7 @@ DUKE3D_EDITOR_OBJS=$(DUKE3D_OBJ)\astub.$o \
 ENGINE_OBJS=$(ENGINE_OBJS) $(ENGINE_OBJ)\winlayer.$o $(ENGINE_OBJ)\rawinput.$o
 !endif
 !if ("$(RENDERTYPE)"=="SDL")
-ENGINE_OBJS=$(ENGINE_OBJS) $(ENGINE_OBJ)\sdlayer.$o
+ENGINE_OBJS=$(ENGINE_OBJS) $(ENGINE_OBJ)\sdlayer.$o $(ENGINE_OBJ)\sdl2host.$o $(ENGINE_OBJ)\sdl2keymap.$o
 DUKE3D_OBJS=$(DUKE3D_OBJS) $(DUKE3D_OBJ)\game_icon.$o
 DUKE3D_EDITOR_OBJS=$(DUKE3D_EDITOR_OBJS) $(DUKE3D_OBJ)\build_icon.$o
 !endif
