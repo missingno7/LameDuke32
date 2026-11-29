@@ -12,6 +12,7 @@
    have no reference in the executable. */
 
 #include "records.h"
+#include "ld_con_metadata.h"
 
 void inittimer(void);
 void uninittimer(void);
@@ -166,7 +167,7 @@ extern void update_ripple_tile(long tile_address);
 signed char recsyncsvel[16384];
 signed char recsyncangvel[16384];
 long animatevel[512];
-long script[6144];
+long script[LD_CON_SCRIPT_WORDS];
 char playerreadyflag[16];
 unsigned char *user_quote;
 short menu_mouse;

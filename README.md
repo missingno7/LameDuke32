@@ -70,6 +70,9 @@ migration remain necessary before the full game can build as x64.
 The [portable-state foundation](docs/lameduke/PORTABLE_STATE.md) now provides
 single-owned fixed-width v5 world records and production little-endian board
 codecs, checked on Windows x86/x64 and Linux LP64.
+CON compilation now preserves explicit value/reference identity through labels
+and fixups, with original emitted values and gameplay unchanged. Actor-cell
+reference tracking and full canonical snapshot export remain pending.
 The recorded corpus does not cover every renderer path: an original reflective
 water invalid read is documented as R6 in the reconstruction feedback and remains
 deferred to the renderer audit.

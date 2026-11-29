@@ -15,6 +15,69 @@
 
 extern short numsectors;
 
+/* Type identity belongs to the compiler, never to an address-range scan.
+ * Keep word metadata across recompiles: the original leaves the unused tail
+ * and discarded scratch words intact. Only actual stores replace their type. */
+static ld_con_metadata con_metadata;
+static const ld_con_value con_scalar = {LD_CON_SCALAR, 0};
+
+static uint32_t con_index(const long *word, int allow_end)
+{
+    uintptr_t base = (uintptr_t)script, address = (uintptr_t)word;
+    uintptr_t bytes = address-base;
+    if (address < base || bytes % sizeof(*script) ||
+        bytes/sizeof(*script) >= LD_CON_SCRIPT_WORDS+(unsigned)allow_end)
+        ld_fatal("CON word/reference is outside the script buffer");
+    return (uint32_t)(bytes/sizeof(*script));
+}
+static ld_con_value con_reference(const long *target)
+{
+    ld_con_value value = {LD_CON_SCRIPT_REFERENCE, con_index(target, 1)};
+    return value;
+}
+static ld_con_value con_word_type(const long *word)
+{
+    return con_metadata.words[con_index(word, 0)];
+}
+static void con_store(long *word, long value, ld_con_value type)
+{
+    uint32_t index = con_index(word, 0);
+    con_metadata.words[index] = type;
+    *word = value;
+}
+static void con_copy(long *word, const long *source)
+{
+    con_store(word, *source, con_word_type(source));
+}
+static void con_label(long index, long value, ld_con_value type)
+{
+    if ((unsigned long)index >= LD_CON_LABELS) ld_fatal("too many CON labels");
+    con_metadata.labels[index] = type;
+    labelcode[index] = value;
+}
+static void con_label_word(long *word, long index)
+{
+    if ((unsigned long)index >= LD_CON_LABELS) ld_fatal("invalid CON label index");
+    con_store(word, labelcode[index], con_metadata.labels[index]);
+}
+const ld_con_metadata *ld_con_compiled_metadata(void) { return &con_metadata; }
+int ld_con_observe_script_word(uint32_t index, ld_con_value *out)
+{
+    if (index >= LD_CON_SCRIPT_WORDS) return LD_CON_OBSERVATION_INVALID;
+    return ld_con_observe(con_metadata.words[index], (uint32_t)script[index],
+                          (uintptr_t)script, sizeof(*script), out);
+}
+static void con_check_metadata(void)
+{
+    for (uint32_t i=0; i<LD_CON_SCRIPT_WORDS; ++i) {
+        ld_con_value observation;
+        if (ld_con_observe_script_word(i, &observation) == LD_CON_OBSERVATION_INVALID) {
+            fprintf(stderr, "CON metadata mismatch at script word %lu\n", (unsigned long)i);
+            ld_fatal("CON compiler value/reference metadata is inconsistent");
+        }
+    }
+}
+
 char *keyw[NUMKEYWORDS] = {
     "end", "actor", "addbatteryammo", "ifrnd", "enda",
     "ifcansee", "ifhitweapon", "action", "ifpdistl", "ifpdistg",
@@ -79,6 +142,7 @@ void getlabel(void)
 {
     long i;
 
+    if ((unsigned long)labelcnt >= LD_CON_LABELS) ld_fatal("too many CON labels");
     while (!isalnum(*textptr)) {
         if (*textptr == '\n')
             line_number++;
@@ -142,7 +206,7 @@ long transword(void)
 
     for (i = 0; i < NUMKEYWORDS; i++)
         if (strcmp(tempbuf, keyw[i]) == 0) {
-            *scriptptr = i;
+            con_store(scriptptr, i, con_scalar);
             textptr += l;
             scriptptr++;
             return i;
@@ -150,7 +214,7 @@ long transword(void)
 
     for (i = 0; i < labelcnt; i++)
         if (strcmp(tempbuf, label + (i << 6)) == 0) {
-            *scriptptr = labelcode[i];
+            con_label_word(scriptptr, i);
             textptr += l;
             scriptptr++;
             return labelcode[i];
@@ -185,7 +249,7 @@ void transnum(void)
 
     for (i = 0; i < labelcnt; i++)
         if (strcmp(tempbuf, label + (i << 6)) == 0) {
-            *scriptptr++ = labelcode[i];
+            con_label_word(scriptptr++, i);
             textptr += l;
             return;
         }
@@ -197,7 +261,7 @@ void transnum(void)
         return;
     }
 
-    *scriptptr = atoi(textptr);
+    con_store(scriptptr, atoi(textptr), con_scalar);
     scriptptr++;
     textptr += l;
 }
@@ -212,6 +276,7 @@ char parsecommand(void)
 {
     /* Compiler-steered: preserve the local allocation around the filename loops. */
     long i, k, j, *tempscrptr;
+    ld_con_value flags_type;
     char *origtptr, temp_ifelse_check;
     short tw, temp_line_number;
     int fp;
@@ -243,7 +308,7 @@ char parsecommand(void)
         if (!parsing_actor && !parsing_state) {
             getlabel();
             scriptptr--;
-            labelcode[labelcnt] = (long)scriptptr;
+            con_label(labelcnt, (long)scriptptr, con_reference(scriptptr));
             labelcnt++;
             parsing_state = 1;
             return 0;
@@ -251,7 +316,7 @@ char parsecommand(void)
         getlabel();
         for (i = 0; i < labelcnt; i++) {
             if (!strcmp(label + (i << 6), CURRENT_LABEL)) {
-                *scriptptr = labelcode[i];
+                con_label_word(scriptptr, i);
                 break;
             }
         }
@@ -266,7 +331,7 @@ char parsecommand(void)
         getlabel();
         for (i = 0; i < 38; i++) {
             if (!strcmp(sound_names[i], CURRENT_LABEL)) {
-                *scriptptr++ = i;
+                con_store(scriptptr++, i, con_scalar);
                 return 0;
             }
         }
@@ -297,25 +362,27 @@ char parsecommand(void)
         }
         transnum();
         if (i == labelcnt)
-            labelcode[labelcnt++] = scriptptr[-1];
+            con_label(labelcnt++, scriptptr[-1], con_word_type(scriptptr-1));
         scriptptr -= 2;
         return 0;
 
     case CON_END:
         scriptptr--;
-        *scriptptr = (-2147483647L - 1);
+        con_store(scriptptr, (-2147483647L - 1), con_scalar);
         return 1;
 
     case CON_MOVE:
         if (parsing_actor || parsing_state) {
             transnum();
             i = 0;
+            flags_type = con_scalar;
             while (keyword() == -1) {
                 transnum();
                 scriptptr--;
+                flags_type = ld_con_or(flags_type, (uint32_t)i, con_word_type(scriptptr), (uint32_t)*scriptptr);
                 i |= *scriptptr;
             }
-            *scriptptr++ = i;
+            con_store(scriptptr++, i, flags_type);
             break;
         }
         scriptptr--;
@@ -329,14 +396,14 @@ char parsecommand(void)
             }
         }
         if (i == labelcnt)
-            labelcode[labelcnt++] = (long)scriptptr;
+            con_label(labelcnt++, (long)scriptptr, con_reference(scriptptr));
         for (i = 0; i < 2; i++) {
             if (keyword() >= 0)
                 break;
             transnum();
         }
         for (k = i; k < 2; k++)
-            *scriptptr++ = 0;
+            con_store(scriptptr++, 0, con_scalar);
         return 0;
 
     case CON_MUSIC:
@@ -442,14 +509,14 @@ char parsecommand(void)
             }
         }
         if (i == labelcnt)
-            labelcode[labelcnt++] = (long)scriptptr;
+            con_label(labelcnt++, (long)scriptptr, con_reference(scriptptr));
         for (i = 0; i < 5; i++) {
             if (keyword() >= 0)
                 break;
             transnum();
         }
         for (k = i; k < 5; k++)
-            *scriptptr++ = 0;
+            con_store(scriptptr++, 0, con_scalar);
         return 0;
 
     case CON_ACTOR:
@@ -468,17 +535,19 @@ char parsecommand(void)
         scriptptr--;
         actorscrptr[*scriptptr] = parsing_actor;
         for (j = 0; j < 4; j++)
-            parsing_actor[j] = 0;
+            con_store(parsing_actor+j, 0, con_scalar);
         for (i = 0; i < 4; i++) {
             if (i == 3) {
                 /* Compiler-steered: reuse i for the move flags in the final actor slot. */
                 i = 0;
+                flags_type = con_scalar;
                 while (keyword() == -1) {
                     transnum();
                     scriptptr--;
+                    flags_type = ld_con_or(flags_type, (uint32_t)i, con_word_type(scriptptr), (uint32_t)*scriptptr);
                     i |= *scriptptr;
                 }
-                *scriptptr = i;
+                con_store(scriptptr, i, flags_type);
                 scriptptr++;
                 break;
             }
@@ -487,7 +556,7 @@ char parsecommand(void)
                 break;
             }
             transnum();
-            parsing_actor[i] = scriptptr[-1];
+            con_copy(parsing_actor+i, scriptptr-1);
         }
         checking_ifelse = 0;
         return 0;
@@ -508,7 +577,7 @@ char parsecommand(void)
             tempscrptr = scriptptr;
             scriptptr++;
             parsecommand();
-            *tempscrptr = (long)scriptptr;
+            con_store(tempscrptr, (long)scriptptr, con_reference(scriptptr));
         } else {
             scriptptr--;
             warning++;
@@ -526,12 +595,14 @@ char parsecommand(void)
     case CON_IFONWATER: case CON_IFINWATER: case CON_IFP:
         if (tw == CON_IFP) {
             j = 0;
+            flags_type = con_scalar;
             while (keyword() == -1) {
                 transnum();
                 scriptptr--;
+                flags_type = ld_con_or(flags_type, (uint32_t)j, con_word_type(scriptptr), (uint32_t)*scriptptr);
                 j |= *scriptptr;
             }
-            *scriptptr++ = j;
+            con_store(scriptptr++, j, flags_type);
         }
         tempscrptr = scriptptr;
         scriptptr++;
@@ -544,7 +615,7 @@ char parsecommand(void)
             } while (nextword == CON_LINECOMMENT || nextword == CON_BLOCKCOMMENT);
         }
         parsecommand();
-        *tempscrptr = (long)scriptptr;
+        con_store(tempscrptr, (long)scriptptr, con_reference(scriptptr));
         checking_ifelse++;
         return 0;
 
@@ -620,6 +691,7 @@ void loadefs(void)
         *last_used_text = 0;
         puts("    Compiling...");
         fill_dwords(actorscrptr, 0, MAXTILES);
+        memset(con_metadata.labels, 0, sizeof(con_metadata.labels));
         labelcnt = 0;
         scriptptr = script + 1;
         warning = 0;
@@ -627,7 +699,8 @@ void loadefs(void)
         line_number = 1;
         total_lines = 0;
         passone();
-        script[0] = (long)scriptptr;
+        con_store(script, (long)scriptptr, con_reference(scriptptr));
+        con_check_metadata();
 
         printf("  * Found %ld warning(s) and %ld error(s).\n", (long)warning, (long)error);
         bootleg_cache_pop();

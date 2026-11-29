@@ -46,9 +46,7 @@ def main():
             obj=out/('board-'+str(int(release))+'.o')
             exe=obj.with_suffix('.exe')
             compilation=plan['components']['lameduke_game']['compile_c']
-            run([compilation[0],
-                 '-I'+str(ROOT/'source/lameduke/include'),'-I'+str(ROOT/'source/lameduke/engine'),
-                 *compilation[1:],
+            run([*compilation,
                  '-c',ROOT/'source/lameduke/tests/v5_board.c','-o',obj])
             objects=[p for p in native_build.objects(plan) if p.name!='main.o']
             run([*plan['compilers']['CXX']['command'],obj,*objects,'-o',exe,*native_build.link_flags(plan)])

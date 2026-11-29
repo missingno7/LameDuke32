@@ -43,6 +43,59 @@ integration must validate a load before replacing a live session.
 
 ## Pointer audit and canonical export gate
 
+### CON emission identity: implemented boundary
+
+`gamedef.c` now routes compiler word stores, copies, label definitions and
+branch fixups through typed emission helpers. `ld_con_metadata.h` defines the
+game-owned semantic value: scalar, script-word reference, or an address-derived
+expression. `game/con_metadata.c` contains the portable observation/OR rules.
+No integer-range scan decides a word's identity. Original compiled values and
+the interpreter remain unchanged; metadata is checked against every allocated
+script word after compilation. A mismatch identifies the offending word.
+
+Labels propagate their identity through aliases and nested includes before the
+compiler releases its text/label cache. Actual stores replace the destination
+kind. Recompilation resets the scratch label table, but preserves word metadata
+where the original compiler leaves values untouched, including the unused tail
+and discarded scratch words. `script[0]` has an explicit end-reference identity.
+Word/label capacity overruns now fail before their corresponding metadata/value
+store instead of writing outside those arrays; this is not a general CON input
+validator.
+
+Symbolic OR preserves a reference only for identities independent of its host
+address: OR with scalar zero, or the same reference with itself. Other mixed
+OR operations retain their original numeric result and carry an address-expression
+kind. Canonical observation reports that case explicitly as unportable; it does
+not guess a target or silently reinterpret it as a scalar. A numeric literal
+equal to a real script address remains a numeric literal.
+
+This is provenance, not full operand-role/type validation. A historical label
+used in a numeric opcode or flag position can still be address-dependent even
+when its origin is a simple reference. Audit those uses before changing the
+interpreter/storage semantics. Actor scratch-cell assignment identity, world
+animation references and the other rows below still need their own migration.
+The full canonical snapshot/export gate and x64 game remain incomplete.
+
+The read-only semantic observation API can already produce address-independent
+compiled-word observations. The original game assets yield 786 reference words
+and 5,358 scalar words across the full 6,144-word allocation, identically in
+debug and optimized builds. Original LDV extents and the old comparator remain
+unchanged; they do not yet serialize this metadata or represent portable saves.
+
+Rednukem's `gamedef.cpp` uses `bitptr`, `scriptWriteValue`,
+`scriptWriteAtOffset` and `scriptWritePointer` for the same emission-time
+distinction, including relocation during script resizing. Those are static
+helpers over its modern VM/global/compiler types, not a reusable standalone
+compiler service. LameDuke keeps its earlier grammar, untyped aliases and
+retained-word semantics; importing that VM would change the authoritative core.
+
+Retirement gate: when CON storage migrates, replace process-address words with
+stable script references and remove the current address-consistency bridge.
+Keep the value-kind/label provenance and semantic observations. Do not retain
+address/index variants as competing runtime modes or add an automatic fallback.
+
+### Remaining state/reference work
+
 The current x86 comparator relocates values that fall inside known target
 extents at audited candidate slots. That established policy remains unchanged.
 It is not a serializer: a range test cannot distinguish every scalar from a

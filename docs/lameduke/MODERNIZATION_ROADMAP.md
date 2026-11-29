@@ -58,6 +58,14 @@ portable state, not completion of canonical export or x64 gameplay.
 and explicit reference-provenance gate before the exporter or saves can be
 called pointer independent. The old comparison heuristic is not a save schema.
 
+CON emission now records explicit scalar/reference/expression identity through
+labels, aliases, includes, word copies and fixups, following the same principle
+as Rednukem's pointer bitmap. The original values/interpreter and raw LDV policy
+remain authoritative. Actual-compiler differential fixtures cover address-like
+scalars, distinct process bases and retained/overwritten words. Actor-cell
+provenance and the complete canonical exporter remain the next state gates;
+this does not complete the x64 or native-save milestone.
+
 ## Integration requirement and remaining bootstrap ownership
 
 Clarified against `5bbe1ac6f`: the destination is a game integrated into the

@@ -43,6 +43,11 @@ shared by engine/game and the explicit v5 wire codec. Production board I/O uses
 that codec; the duplicate declarations and raw-struct reader/writer are removed.
 See [PORTABLE_STATE.md](PORTABLE_STATE.md) for the completed boundary and the
 remaining CON/actor reference requirements before canonical export and x64.
+The CON compiler now owns explicit emission metadata for scalar/reference/
+address-expression words; all compiler stores and copies update it. This
+semantic view leaves original values and the interpreter intact, with no
+address-range inference or alternative VM. Actor-cell provenance and the
+complete canonical snapshot exporter remain pending.
 Native C++ bridges and shared components retain their own headers. Debug/release
 and target-bitness profiles have separate object and executable directories;
 the selected validated product is published as `lameduke32.exe`. A stable
@@ -52,6 +57,9 @@ Build receipts include commands, source/header/object hashes and product hashes.
 Their component membership now comes directly from the computed dependency
 graph, including transitive dependencies; there is no second fixed inventory.
 Both C and C++ commands are captured through the common compilation rules.
+Role-component command exports now use the same parent as those recipes,
+correcting the earlier generic defaults reported for `lameduke_game`. Tests
+consume that historical C command directly; compilation itself was unchanged.
 
 The Win32 DIB/event/input backend is removed. `sdl2host.cpp` owns the SDL2 window,
 video-subsystem reference, mode changes, focus/capture lifecycle, event polling

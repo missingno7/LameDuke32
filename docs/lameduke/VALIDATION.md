@@ -3,6 +3,93 @@
 This is a measured checkpoint for the historical game/renderer baseline.
 Shared NBlood/Rednukem service integration is progressing incrementally.
 
+## CON compiler reference identity
+
+The real compiler now records word/label provenance at emission, copy and
+fixup sites. Original word values and the interpreter remain unchanged. The
+semantic observation distinguishes numeric scalars, script-word references
+and address-derived expressions; it never infers identity from numeric ranges.
+Original assets have 786 references and 5,358 scalars over all 6,144 allocated
+words, with identical complete semantic observations across optimization modes.
+This is not the complete canonical state exporter or a portable save format.
+
+The Windows x86 harness links the actual game/compiler/cache objects from the
+common Make graph and a second test executable using unchanged `gamedef.c`
+from `44ac883a8`. It requires different actual script addresses and checks all
+compiled words and actor roots using the new explicit identities. Scalar bits
+must remain exact, even when a scalar equals a genuine script address in the
+same process. Reference targets must agree as word indices. Known branch,
+action/move header and state/alias slots also have explicit expected identities.
+The original compiled image is checked semantically between debug/release.
+
+Fixtures cover aliases, nested includes, branch/else fixups, overwritten
+references, discarded words, retained tails after recompilation, symbolic OR
+identities and address-dependent OR. Address expressions retain their original
+numeric result; semantic observation rejects them explicitly as unportable.
+Both word-capacity and label-capacity overflow reject with exit 3. The existing
+nested-include warning is acknowledged using a wrapped space key in the test;
+compiler parsing, cache and emitted values are real. R7 in
+[RECON_FEEDBACK.md](RECON_FEEDBACK.md) records its pending DOS provenance.
+
+The independent pure metadata tests run at O0/O2 on Windows x86, Windows x64
+and Linux LP64. They exercise references above 4 GiB without truncation,
+numeric/address collisions, one-past end references, arithmetic overflow,
+invalid kinds/targets and explicit address-expression rejection. This does not
+make the full historical compiler or game x64-safe.
+
+Receipts under `obj/lameduke/con-metadata/` retain source/asset/artifact hashes,
+commands, outputs, compiler versions, test executables, baseline compiler source
+and per-word observations. The final real-compiler run is
+`check-xo6f5pyi/receipt.json`; portable x64 and LP64 receipts are identified in
+`check-k_ljk4it/receipt.json` and `check-xqh0ecx5/receipt.json`, respectively.
+Earlier attempts are retained separately. The old compiler exists only in the
+test directory, not as a production alternative or fallback.
+
+Archived products and common-graph build receipts under `obj/lameduke/`:
+
+- `lameduke32-con-metadata-debug.exe`, SHA-256
+  `1505c8f5547e31b5c73e52fa9ddafb3fc9d2ea543d2415b161b90b005e61a14f`.
+- `lameduke32-con-metadata-release.exe`, SHA-256
+  `432b96c86a04874152fc435fd28fff51a1793823c164ea0806aa0979c701a893`.
+- `build-con-metadata-{debug,release}.json`, 61 linked objects, records the
+  raw-corpus products before the manifest-only correction below.
+
+Final review corrected role-component compile-command reporting: the manifest
+now uses the same parent component as Make's object rules. Previously the
+`lameduke_game` entry reported generic C defaults while actual compilation used
+the correct historical flags. Both CON and v5 harnesses now consume the real
+Make command directly, removing their repeated historical include/flag setup.
+The corrected-prefix CON compiler and complete v5 round-trip harnesses pass.
+Their logs are `con-metadata-corrected-receipt-tests.log` and
+`con-metadata-v5-tests.log`; the v5 receipt is `v5-io/check-6fzdpu56/receipt.json`.
+
+`con-receipt-fix.json` proves all 61 objects in each profile are byte-identical
+before/after that reporting correction and the link commands are unchanged.
+Every executable byte is identical except the PE timestamp/checksum fields
+(offsets 136/137 and 216/217); no binary was modified. The full corpus above was
+run against the preserved pre-correction archives, rather than silently assigning
+their hashes to a later rebuild. Final current-source/build receipts are
+`build-con-metadata-final-{debug,release}.json`, with products:
+
+- `lameduke32-con-metadata-final-debug.exe`, SHA-256
+  `2cf675fc43dafa57fde3847f5335ad3af8decda2355ea4b8c123e067edd6bc81`.
+- `lameduke32-con-metadata-final-release.exe`, SHA-256
+  `37edbe6d689f38f9bfe764bd728eea1c67d046653581d3f0f930f92862e0c344`.
+
+The original map/render sweep passes 29/29, and the original attract/menu/live
+return harness passes. Raw DOS results retain shipped 1 strict equal and
+7 cosmetic-only, plus additional 52 strict equal, 18 cosmetic-only and the
+same five documented UB deviations, with exact schedules throughout. The raw
+additional aggregate still reports `failed` and those five retain the raw
+`unexplained` classifier. Full evidence lives in
+`validation/{shipped,additional,baseline-cross}-con-metadata-{debug,release}/`.
+Both profiles compare **83/83 equal** against their preceding v5-world products,
+including all numeric/auxiliary state and exact frame schedules, with only the
+existing typed-pointer normalization and no cosmetic mask in that comparison.
+The LDV extent schema and comparison/masking policies are unchanged. Actor-cell
+identity, other reference families and the full canonical snapshot gate remain
+pending as specified in [PORTABLE_STATE.md](PORTABLE_STATE.md).
+
 ## Fixed-width v5 world and production wire I/O
 
 The historical game and engine now use one fixed-width world definition.

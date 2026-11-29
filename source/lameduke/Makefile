@@ -84,8 +84,8 @@ export LD_BUILD_OUTPUT := $(obj)/lameduke32$(EXESUFFIX)
 export LD_BUILD_LINK = $(LINKER) -o $(LD_BUILD_OUTPUT) $(foreach i,$(call getdeps,lameduke,game),$(call expandobjs,$i)) $(GUI_LIBS) $(lameduke_game_ldflags) $(LIBDIRS) $(LIBS)
 $(foreach i,$(LD_BUILD_COMPONENTS),$(eval export LD_COMPONENT_$(i)_SOURCES = $(call expandsrcs,$i)))
 $(foreach i,$(LD_BUILD_COMPONENTS),$(eval export LD_COMPONENT_$(i)_OBJECTS = $(call expandobjs,$i)))
-$(foreach i,$(LD_BUILD_COMPONENTS),$(eval export LD_COMPONENT_$(i)_COMPILE_C = $$(call component_cc,$i) $$($(i)_cflags)))
-$(foreach i,$(LD_BUILD_COMPONENTS),$(eval export LD_COMPONENT_$(i)_COMPILE_CXX = $$(COMPILER_CXX) $$($(i)_cflags)))
+$(foreach i,$(LD_BUILD_COMPONENTS),$(eval export LD_COMPONENT_$(i)_COMPILE_C = $$(call component_cc,$(call parent,$i)) $$($(call parent,$i)_cflags)))
+$(foreach i,$(LD_BUILD_COMPONENTS),$(eval export LD_COMPONENT_$(i)_COMPILE_CXX = $$(COMPILER_CXX) $$($(call parent,$i)_cflags)))
 
 lameduke-config: $(obj)/configuration.json
 $(obj)/configuration.json: lameduke-force | $(lameduke_obj)

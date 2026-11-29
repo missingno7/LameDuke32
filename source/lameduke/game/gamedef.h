@@ -2,11 +2,12 @@
 #define GAMEDEF_H
 
 #include "records.h"
+#include "ld_con_metadata.h"
 
 #define MAXTILES 4096
 #define MAXSPRITES 4096
 #define LABELSIZE 64
-#define MAXLABELS 512
+#define MAXLABELS LD_CON_LABELS
 
 enum con_opcode {
     CON_END, CON_ACTOR, CON_ADDBATTERYAMMO, CON_IFRND, CON_ENDA,

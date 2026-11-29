@@ -15,6 +15,32 @@ evidence of that executable.
 
 ## Findings requiring reconstruction review
 
+### R7 — nested include terminator/cache adjacency (DOS provenance pending)
+
+A compiler fixture with `include outer.con`, where `outer.con` includes
+`inner.con`, produces a duplicate `AGAIN_S` definition warning. The native
+compiler and the preceding committed compiler (`44ac883a8`, compiled unchanged
+in a separate test image) agree on every emitted word and actor root, including
+this warning. It is not introduced by native CON reference metadata.
+
+The reconstructed `src/game/gamedef.c` include branch allocates
+`bootleg_cache_alloc(j)` then writes `textptr[j] = 0`. The cache advances by
+exactly `j` bytes, so a nested allocation can reuse its parent's terminator.
+The inferred cause is the parent parser continuing into retained child text
+after the child block is popped. Verify the original allocation/termination
+instructions and a DOS nested-include replay before classifying it as an
+original bug or a reconstruction mistake; the native baseline alone is not
+proof of original DOS behavior.
+
+Reproduction source, both compiler executables/objects, baseline compiler
+source, image observations, commands, output and hashes are retained in
+`obj/lameduke/con-metadata/check-xo6f5pyi/`. The writable `user-debug` and
+`user-release` directories contain `normal.con`, `outer.con`, `inner.con` and
+the observed images. `runs.json` retains both warnings. The test acknowledges
+the compiler's warning prompt with a wrapped space key; it does not suppress
+the warning or modify the compiler. Production include/cache behavior is
+unchanged. Do not fix it by clearing retained script words or altering metadata.
+
 ### R6 — water reflection reads before the framebuffer (original bug; fix deferred)
 
 User-reported on Hard Landing's first level while looking down at reflective

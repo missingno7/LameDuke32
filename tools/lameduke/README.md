@@ -11,6 +11,35 @@ make dependency files track historical nested source directories as well as
 shared headers. `--clean` preserves archived executables and validation receipts.
 Component membership is derived from the calculated dependency graph, including
 transitive AudioLib dependencies. Receipts capture both C and C++ commands.
+Role-component command reporting now follows the same parent-component lookup
+as the actual object recipes. This corrects earlier `lameduke_game` manifest
+defaults; product compilation already used the correct historical C flags.
+New CON and v5 harnesses consume that command directly. Historical receipts
+remain retained with their original hashes; the correction's object/binary
+equivalence evidence is recorded in the validation guide.
+
+## CON reference identity checks
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\test_con_metadata.py --assets D:\Games\LameDuke
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\test_con_metadata.py --semantics-only --cc C:/msys64/mingw64/bin/gcc.exe
+```
+
+The pure semantic tests also run on Linux with `--semantics-only --cc cc`.
+They cover address-like scalar values, wide references, symbolic OR, explicit
+end references and rejection cases at O0/O2. The Windows x86 compiler harness
+uses common Make objects and compares the real compiler to the preceding
+committed `gamedef.c` (`--baseline-ref`, default `44ac883a8`). That commit must be
+available locally; the old compiler is a test oracle, never a production path.
+
+The harness compiles original assets and custom aliases/nested includes,
+recompiles shorter scripts and exercises capacity rejection. It checks all
+6,144 words and actor roots, requires distinct process addresses, and compares
+original semantic images between optimization profiles. Only the compiler's
+warning-confirmation key is wrapped; lexer, cache, includes, emitted values and
+metadata are real. Source/asset/artifact hashes, commands, outputs and fixture
+files live in `obj/lameduke/con-metadata/check-*/`. The full-game LDV/DOS policy
+is unchanged. See [PORTABLE_STATE.md](../../docs/lameduke/PORTABLE_STATE.md).
 
 ## Historical v5 world I/O checks
 
