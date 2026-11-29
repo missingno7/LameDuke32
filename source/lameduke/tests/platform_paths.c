@@ -11,6 +11,7 @@ static unsigned legacy_callbacks, live_callbacks;
 void timerhandler(void) { ++timer_callbacks; ++legacy_callbacks; }
 void ld_game_timer_tick(void) { ++timer_callbacks; ++live_callbacks; }
 void ld_audio_poll(void) {}
+void ld_game_reset_mouse(void) {}
 
 static void check(int condition, const char *message)
 {

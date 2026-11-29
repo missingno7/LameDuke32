@@ -12,6 +12,7 @@ void ld_game_render_frame(void);
 void ld_game_demo_iteration(void);
 void ld_game_simulate_step(const uint8_t input[8]);
 void ld_game_timer_tick(void);
+void ld_game_reset_mouse(void);
 int ld_game_live_frame(void);
 
 #endif

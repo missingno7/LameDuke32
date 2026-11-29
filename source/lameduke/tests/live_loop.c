@@ -16,6 +16,7 @@ unsigned char synctics, option[8], typemessageleng;
 unsigned long syncbits[17];
 long totalclock, lockclock;
 short screenpeek, myconnectindex, connecthead, connectpoint2[17], numplayers;
+short menu_drag, menu_previous_buttons, menu_mouse;
 unsigned char typemessage[256];
 char tempbuf[256];
 long current_menu, reccnt, recstat;
@@ -124,6 +125,11 @@ int main(void)
     screenpeek = myconnectindex = 0;
     numplayers = 1;
     totalclock = lockclock = 0;
+
+    menu_drag = 1; menu_previous_buttons = 2; menu_mouse = 1;
+    ld_game_reset_mouse();
+    check(menu_drag == 0 && menu_previous_buttons == 0 && menu_mouse == 0,
+          "capture loss retained a held button or delayed menu click");
 
     clear_log(); call_at(0);
     check(ld_game_live_frame() == 0, "first clock sample rendered before four tics");

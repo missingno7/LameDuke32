@@ -350,7 +350,7 @@ ifneq ($(RENDERTYPE),SDL)
     engine_excl += sdlayer.cpp
 endif
 ifneq ($(RENDERTYPE),WIN)
-    engine_excl += winlayer.cpp rawinput.cpp
+    engine_excl += winlayer.cpp rawinput.cpp winmouse.c
 endif
 
 ifeq (1,$(HAVE_GTK2))

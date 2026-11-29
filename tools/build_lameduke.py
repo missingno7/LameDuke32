@@ -14,6 +14,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "source" / "lameduke"
 OBJECTS = ROOT / "obj" / "lameduke"
+SHARED_MOUSE = ROOT / "source" / "build" / "src" / "winmouse.c"
+SHARED_MOUSE_HEADER = ROOT / "source" / "build" / "include" / "winmouse.h"
 
 
 def main() -> int:
@@ -26,6 +28,7 @@ def main() -> int:
     parser.add_argument("--test-platform", action="store_true", help="build/run asset and user-overlay path checks")
     parser.add_argument("--test-compat", action="store_true", help="build/run call-site legacy compatibility adapter checks")
     parser.add_argument("--test-live", action="store_true", help="build/run native live-loop cadence checks")
+    parser.add_argument("--test-input", action="store_true", help="build/run shared mouse and native input adapter checks")
     parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
     args = parser.parse_args()
     if args.clean:
@@ -49,12 +52,39 @@ def main() -> int:
               "-Wno-implicit-int", "-Wno-int-conversion", "-Wno-incompatible-pointer-types",
               "-Werror=pointer-to-int-cast", "-Werror=int-to-pointer-cast",
               "-I" + str(SOURCE / "include"), "-I" + str(SOURCE / "engine"),
-              "-I" + str(SOURCE / "game")]
+              "-I" + str(SOURCE / "game"),
+              "-I" + str(SHARED_MOUSE_HEADER.parent)]
+    if args.test_input:
+        shared_tests = SHARED_MOUSE.parent.parent / "tests"
+        cases = [
+            ("input-test", [SOURCE / "tests" / "input.c"]),
+            ("winmouse-test", [shared_tests / "winmouse.c"]),
+            ("winmouse-host-test", [shared_tests / "winmouse_host.c", SHARED_MOUSE]),
+        ]
+        for name, test_sources in cases:
+            test_exe = OBJECTS / (name + ".exe")
+            command = [compiler, *common, "-Wall", "-Wextra", "-Werror",
+                       *(str(p) for p in test_sources), "-o", str(test_exe), "-luser32", "-lgdi32"]
+            subprocess.run(command, check=True)
+            result = subprocess.run([str(test_exe)], check=False)
+            if result.returncode:
+                return result.returncode
+        # Exercise the modern consumer too, without historical ABI defines.
+        test_exe = OBJECTS / "rawinput-test.exe"
+        command = [compiler, "-std=gnu++17", "-g", "-O2" if args.release else "-O0",
+                   "-funsigned-char", "-DRENDERTYPEWIN=1", "-Wall", "-Wextra", "-Werror",
+                   "-Wno-attributes", "-I" + str(SHARED_MOUSE_HEADER.parent),
+                   "-I" + str(ROOT / "source" / "enet" / "include"),
+                   "-I" + str(ROOT / "source" / "glad" / "include"),
+                   str(shared_tests / "rawinput.cpp"), "-o", str(test_exe), "-lstdc++", "-luser32"]
+        subprocess.run(command, check=True)
+        return subprocess.run([str(test_exe)], check=False).returncode
     if args.test_platform:
         test_exe = OBJECTS / "platform-test.exe"
         command = [compiler, *common, "-Wall", "-Wextra", "-Werror",
                    str(SOURCE / "tests" / "platform_paths.c"),
-                   str(SOURCE / "platform" / "win32.c"), "-o", str(test_exe), "-luser32", "-lgdi32"]
+                   str(SOURCE / "platform" / "win32.c"), str(SHARED_MOUSE),
+                   "-o", str(test_exe), "-luser32", "-lgdi32"]
         subprocess.run(command, check=True)
         return subprocess.run([str(test_exe)], check=False).returncode
     if args.test_compat:
@@ -94,15 +124,18 @@ def main() -> int:
         return 0
     sources = sorted(SOURCE.rglob("*.c"))
     sources = [p for p in sources if "tests" not in p.parts]
-    headers = sorted(SOURCE.rglob("*.h"))
+    sources.append(SHARED_MOUSE)
+    headers = sorted(SOURCE.rglob("*.h")) + [SHARED_MOUSE_HEADER]
     header_digest = hashlib.sha256(b"".join(p.read_bytes() for p in headers)).hexdigest()
     errors = []
 
     def compile_one(source: Path):
-        obj = OBJECTS / source.relative_to(SOURCE).with_suffix(".o")
+        shared = source == SHARED_MOUSE
+        relative = Path("shared") / source.name if shared else source.relative_to(SOURCE)
+        obj = OBJECTS / relative.with_suffix(".o")
         obj.parent.mkdir(parents=True, exist_ok=True)
         flags = common[:]
-        if source.parent.name != "platform":
+        if not shared and source.parent.name != "platform":
             flags += ["-include", str(SOURCE / "include" / "ld_platform.h")]
         command = [compiler, *flags, "-c", str(source), "-o", str(obj)]
         digest = hashlib.sha256((json.dumps(command) + header_digest).encode() + source.read_bytes()).hexdigest()
@@ -134,6 +167,7 @@ def main() -> int:
         "compiler": subprocess.check_output([compiler, "--version"], text=True).splitlines()[0],
         "machine": machine, "flags": common,
         "sources": {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources},
+        "headers": {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in headers},
         "executable_sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
     }, indent=2) + "\n")
     return 0

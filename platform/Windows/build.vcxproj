@@ -312,6 +312,9 @@
     <ClCompile Include="..\..\source\build\src\rawinput.cpp">
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
+    <ClCompile Include="..\..\source\build\src\winmouse.c">
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="..\..\source\build\src\rev.cpp" />
     <ClCompile Include="..\..\source\build\src\screenshot.cpp" />
     <ClCompile Include="..\..\source\build\src\screentext.cpp" />
@@ -415,6 +418,7 @@
     <ClInclude Include="..\..\source\build\include\prlights.h" />
     <ClInclude Include="..\..\source\build\include\random.h" />
     <ClInclude Include="..\..\source\build\include\rawinput.h" />
+    <ClInclude Include="..\..\source\build\include\winmouse.h" />
     <ClInclude Include="..\..\source\build\include\rdtsc.h" />
     <ClInclude Include="..\..\source\build\include\renderlayer.h" />
     <ClInclude Include="..\..\source\build\include\rev.h" />

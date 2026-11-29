@@ -32,6 +32,17 @@ a complete model for arbitrary stack history or malformed worlds. In
 particular, crane X/Y values observed on one route and the pistol word observed
 at one cursor must not become broad constants.
 
+The additional `certL3-DRONE1-2` witness narrows the pistol mismatch's effect.
+At cursor 71, sprite 175 is an active status-4 tile-1210 spark with shade -15;
+its `yvel` is 128 in DOS and −2816 natively. In `moveweapons`, the next update
+calls impact `shoot`, then emits sound 30 only when this `yvel` is nonnegative,
+before the actor script removes the sprite at cursor 72. Thus the value can
+change the sound-call path, while the captured sprite/list state converges on
+removal in both runs. This is source-based control-flow evidence, not an audio
+device capture. The preceding writer for this missed-hitscan value is not
+established, so it remains a known divergence rather than a cosmetic exception
+or a reason to force 128.
+
 ## Native comparison policy
 
 ### Interactive game pacing

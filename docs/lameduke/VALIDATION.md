@@ -7,9 +7,9 @@ Debug executable SHA-256: `e8d561eecc92703c9a626cee8210cc1cb2c6f647a2e2a86cf0036
 
 Optimized executable SHA-256: `c8bf986b63c06f2c35966b179fbc9246aa7ed311205a6054fe8c77e0ad3934c4`.
 
-Both are Windows x86 MinGW-w64 builds (`-O0` / `-O2`). The current root
-executable is the tested debug build; both binaries are archived under
-`obj/lameduke/lameduke32-foundation-*.exe`.
+Both are Windows x86 MinGW-w64 builds (`-O0` / `-O2`), archived under
+`obj/lameduke/lameduke32-foundation-*.exe`. The newer shared-input checkpoint
+below records the current executable.
 
 The original assets and `D:\Prog\lameduke_recon` remained read-only. Replay
 uses native `--debug`, matching the accepted DOS `/d` captures, audio disabled,
@@ -42,6 +42,92 @@ intentional cosmetic policy, not a reconstruction correction. See
 [COMPATIBILITY.md](COMPATIBILITY.md) for the source cause, limits and rules.
 Invalid-start paths and gameplay-dependent invalid-memory cases are not
 included in this exception.
+
+## Shared-input integration checkpoint
+
+The native target now links the hardware mouse/cursor service also used by
+the modern Windows Raw Input frontend. The root executable is the tested
+debug build, SHA-256
+`98345cf8673d8c6ea588a1d6d012335e7a368ee36c2011ef5a0d88f1551db2f0`.
+The optimized build is
+`aa0181af7dca8d85f38edcf960565e2d90d9c07085d29cac7925cfd1871c49b3`.
+Both are archived as `obj/lameduke/lameduke32-shared-input-*.exe` with matching
+build receipts, including source and header hashes.
+
+Both builds completed all 18,688 shipped-demo simulation returns and matched
+every frame schedule. Results remain raw strict 1/8, reviewed cosmetic 8/8,
+with no unexplained difference. Receipts are under
+`obj/lameduke/validation/shared-input-final-{debug,release}`. The optimized
+build also loaded/rendered all 29 maps; its receipt is
+`obj/lameduke/validation/maps-shared-input-release/map-sweep.json`.
+
+`--test-input` passes for debug and optimized builds. It exercises the actual
+native message adapter, the shared cursor lifecycle with controlled host calls,
+and real Raw Input registration/retarget/removal with hidden windows. Checks
+include physical button mapping, bounded short motion, foreground gating,
+balanced cursor visibility, failed registration/centering, focus and suspended
+capture, shutdown and stale menu-click removal. The shared lifecycle and real
+registration checks also pass as x64 programs. A harness of the actual modern
+Raw Input consumer passes in x86 and x64: initialization failure/retry, HWND
+replacement, requested capture, physical button/callback mapping, stale input
+release, nested suspension, malformed packets and shorter keyboard records.
+The changed modern
+`rawinput.cpp` and OpenGL-enabled `winlayer.cpp` compile for x86 and x64;
+this is not a full modern-game runtime certification. The desktop test launcher
+could not give its visible probe foreground ownership, so interactive cursor
+hiding/recentering was checked through the controlled host, rather than claimed
+from that probe.
+
+Live optimized checks consumed 240 simulation tics in 60 frames: 2.023 seconds
+silent and 2.004 seconds with sound. Logs and executable hash are in
+`obj/lameduke/validation/shared-input-live/receipt.json`. Live-loop and platform
+timer/path checks also pass. The shared integration does not broaden the
+cosmetic comparison policy or resolve the additional routes below.
+
+## Additional original recordings
+
+Three additional route/feature recordings were replayed against their accepted
+full-state DOS captures: N2 route, L3 DRONE1-2, and L2 slime-gate. These used the
+archived foundation debug executable (SHA-256
+`e8d561eecc92703c9a626cee8210cc1cb2c6f647a2e2a86cf0036ee2e5b4f725`),
+`--debug` to match the reference `/d` launch, each capture's exact DMO alias,
+and a private native user directory seeded with the capture's `SETUP.DAT`.
+Every base asset hash in the three reference `inputs.json` files matched the
+read-only `assets` directory; the DMO and SETUP overlay hashes also matched.
+All native/reference frame/IRQ schedule rows match exactly when parsed with
+`replay_schedule.py` (the TSV files use different line endings).
+
+| Recording | Stored inputs | Paired returns | Schedule frames | Raw strict result / classification | First raw difference | First unexplained difference |
+|---|---:|---:|---:|---|---|---|
+| N2 route | 222 | 221 | 222, equal | divergent / cosmetic_only | cursor 71: `sprite[222].x` | None |
+| L3 DRONE1-2 | 499 | 498 | 499, equal | divergent / unexplained | cursor 71: `sprite[175].yvel` | cursor 71: `sprite[175].yvel` |
+| L2 slime-gate | 1,141 | 1,140 | 1,141, equal | divergent / unexplained | cursor 55: `sprite[264].x` | cursor 163: `sprite[264].x` |
+
+The L3 cursor-71 row is tile 1210, status 4, sector −1, owner 168; its
+`yvel` is −2816 in the native snapshot and 128 in DOS, while the other row
+fields match. This is consistent with the already tracked missed-hitscan
+stack-home path in [COMPATIBILITY.md](COMPATIBILITY.md). The row's `yvel`
+gates `spritesound(30,i)` on its next update at cursor 72, before unlink, so
+the mismatch is audio-observable. The exact stack producer of the original
+128 is unconfirmed; the trace remains unexplained and strict. In the L2
+cursor-163 row, tile 214/status 5, native
+coordinates and sector are `12477411, 35794, 20992, 351`; DOS has
+`218, 4757526, 4757444, -7540`. The row's remaining fields match. This stays
+unexplained and strict, consistent with the existing invalid-sector LASER and
+sector-list diagnostics; it receives no cosmetic exception.
+
+The L2 capture differs across these paired states by extent in 448 sprite,
+448 wall, 448 `headspritesect`, 977 `prevspritesect`, and 448 `nextspritesect`
+steps; 117 sprite-step differences are classified cosmetic. The L3 capture
+has six unexplained sprite-difference steps and one cosmetic sprite step. The
+N2 route has four sprite-difference steps, all classified cosmetic. Raw
+first-difference fields and per-extent counts are preserved in the reports.
+Full state, schedule, comparison and hash receipts are under
+`obj/lameduke/additional-recordings`; the aggregate receipt is
+`additional-recordings.json`. The final exact-SETUP runs are in the
+`*-setup-matched` folders; the unsuffixed folders are provisional runs made
+before copying the reference SETUP overlay. This is a representative sample,
+not a pass claim for every recording in the reconstruction corpus.
 
 ## Live timing
 

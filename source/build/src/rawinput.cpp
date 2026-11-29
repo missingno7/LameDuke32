@@ -6,9 +6,15 @@
 #include "winlayer.h"
 #include "scancodes.h"
 #include "build.h"
+#include "winmouse.h"
 
 static BOOL rawinput_started = 0;
 static uint8_t KeyboardState[256] = {0}; // VKeys
+static winmouse_state_t RawMouseState;
+static HWND RawKeyboardTarget;
+static BOOL rawkeyboard_started;
+static BOOL RawMouseRequested;
+static unsigned int RawMouseSuspendReasons;
 
 extern bool g_mouseEnabled, g_mouseGrabbed;
 extern void keySetState(int32_t key, int32_t state);
@@ -21,16 +27,18 @@ extern void keySetState(int32_t key, int32_t state);
 
 static inline void RI_ProcessMouse(const RAWMOUSE *rmouse)
 {
-    int32_t i, mask;
-    int8_t MWheel = 0;
+    static const DWORD masks[] = { WINMOUSE_LEFT, WINMOUSE_RIGHT, WINMOUSE_MIDDLE, WINMOUSE_X1, WINMOUSE_X2 };
+    static const int32_t indices[] = { 0, 1, 2, 3, 6 };
+    winmouse_event_t event;
+    int32_t i;
 
-    if (!g_mouseGrabbed || !appactive)
+    if (!winmouse_process_raw(&RawMouseState, rmouse, &event))
         return;
 
-    g_mousePos.x += rmouse->lLastX;
-    g_mousePos.y += rmouse->lLastY;
+    g_mousePos.x += event.dx;
+    g_mousePos.y += event.dy;
 
-    if (rmouse->usFlags & MOUSE_MOVE_ABSOLUTE)
+    if (event.absolute)
     {
         // untested... maybe devices like wacom tablets set this flag?
         POINT pos = { xdim>>1, ydim>>1 };
@@ -41,45 +49,47 @@ static inline void RI_ProcessMouse(const RAWMOUSE *rmouse)
         g_mousePos.y -= pos.y;
     }
 
-    for (i = 0, mask = (1<<0); mask <= (1<<8); i++, mask<<=2)
+    for (i = 0; i < (int32_t)(sizeof(masks)/sizeof(masks[0])); ++i)
     {
-        // usButtonFlags:
-        //  1<<0: left down   -> 1 / 1<<0
-        //  1<<2: middle down -> 2 / 1<<1
-        //  1<<4: right down  -> 3 / 1<<2
-        //  1<<6: x1 down     -> 4 / 1<<3
-        //                    ----------- mwheel here
-        //  1<<8: x2 down     -> 7 / 1<<6
-
-        if (mask == 1<<8)
-            i = 6;
-
-        if (rmouse->usButtonFlags & mask) // button down
+        if (event.button_down & masks[i])
         {
             if (g_mouseCallback)
-                g_mouseCallback(i+1, 1);
-            g_mouseBits |= 1<<i;
+                g_mouseCallback(indices[i]+1, 1);
+            g_mouseBits |= 1<<indices[i];
         }
-        else if (rmouse->usButtonFlags & (mask<<1)) // button up
+        else if (event.button_up & masks[i])
         {
             if (g_mouseCallback)
-                g_mouseCallback(i+1, 0);
-            g_mouseBits &= ~(1<<i);
+                g_mouseCallback(indices[i]+1, 0);
+            g_mouseBits &= ~(1<<indices[i]);
         }
     }
 
-    MWheel = (rmouse->usButtonFlags & RI_MOUSE_WHEEL) ? rmouse->usButtonData : 0;
-
-    if (MWheel > 0)   	// wheel up
+    if (event.wheel > 0)
     {
         g_mouseBits |= 16;
         if (g_mouseCallback) g_mouseCallback(5, 1);
     }
-    else if (MWheel < 0)  	// wheel down
+    else if (event.wheel < 0)
     {
         g_mouseBits |= 32;
         if (g_mouseCallback) g_mouseCallback(6, 1);
     }
+}
+
+static void RI_ClearMouseInput(void)
+{
+    static const int32_t indices[] = { 0, 1, 2, 3, 6 };
+    int32_t i;
+    if (g_mouseCallback)
+    {
+        for (i = 0; i < (int32_t)(sizeof(indices)/sizeof(indices[0])); ++i)
+            if (g_mouseBits & (1 << indices[i])) g_mouseCallback(indices[i] + 1, 0);
+        if (g_mouseBits & 16) g_mouseCallback(5, 0);
+        if (g_mouseBits & 32) g_mouseCallback(6, 0);
+    }
+    g_mousePos.x = g_mousePos.y = 0;
+    g_mouseBits = 0;
 }
 
 static inline void RI_ProcessKeyboard(const RAWKEYBOARD *rkbd)
@@ -200,24 +210,103 @@ static inline void RI_ProcessKeyboard(const RAWKEYBOARD *rkbd)
     }
 }
 
-// keyboard is always captured regardless of what we tell this function
+static BOOL RI_RegisterKeyboard(HWND target)
+{
+    RAWINPUTDEVICE keyboard;
+    keyboard.usUsagePage = 0x01;
+    keyboard.usUsage = 0x06;
+    keyboard.dwFlags = 0;
+    keyboard.hwndTarget = target;
+    if (!RegisterRawInputDevices(&keyboard, 1, sizeof(keyboard))) return FALSE;
+    RawKeyboardTarget = target;
+    rawkeyboard_started = TRUE;
+    return TRUE;
+}
+
+static BOOL RI_EnsureInput(HWND target)
+{
+    if (!target) return FALSE;
+    if (RawMouseState.initialized && RawMouseState.window != target)
+    {
+        winmouse_shutdown(&RawMouseState);
+        RI_ClearMouseInput();
+        rawinput_started = FALSE;
+    }
+    if (!RawMouseState.initialized && !winmouse_init(&RawMouseState, target)) {
+        g_mouseGrabbed = winmouse_is_grabbed(&RawMouseState);
+        return FALSE;
+    }
+    if (RawMouseSuspendReasons && !winmouse_suspend(&RawMouseState, 1)) {
+        g_mouseGrabbed = winmouse_is_grabbed(&RawMouseState);
+        return FALSE;
+    }
+    if (!winmouse_set_grab(&RawMouseState, RawMouseRequested)) {
+        g_mouseGrabbed = winmouse_is_grabbed(&RawMouseState);
+        return FALSE;
+    }
+    if (!rawkeyboard_started || RawKeyboardTarget != target)
+        if (!RI_RegisterKeyboard(target)) {
+            g_mouseGrabbed = winmouse_is_grabbed(&RawMouseState);
+            return FALSE;
+        }
+    g_mouseGrabbed = winmouse_is_grabbed(&RawMouseState);
+    return TRUE;
+}
+
+// Keyboard raw input stays registered independently of the shared mouse service.
 BOOL RI_CaptureInput(BOOL grab, HWND target)
 {
-    RAWINPUTDEVICE raw[2];
+    BOOL result;
+    /* Keep intent across HWND changes and transient registration failures. */
+    RawMouseRequested = grab != 0;
+    if (!RI_EnsureInput(target)) {
+        g_mouseGrabbed = winmouse_is_grabbed(&RawMouseState);
+        if (!g_mouseGrabbed) RI_ClearMouseInput();
+        return TRUE;
+    }
+    result = winmouse_set_grab(&RawMouseState, grab) ? FALSE : TRUE;
+    g_mouseGrabbed = winmouse_is_grabbed(&RawMouseState);
+    if (!grab || !g_mouseGrabbed) RI_ClearMouseInput();
+    return result;
+}
 
-    raw[0].usUsagePage = 0x01;
-    raw[0].usUsage = 0x02;
-    raw[0].dwFlags = grab ? (RIDEV_NOLEGACY | RIDEV_CAPTUREMOUSE) : 0;
-    raw[0].hwndTarget = grab ? target : NULL;
+void RI_SetFocus(BOOL focused)
+{
+    if (!RawMouseState.initialized) return;
+    winmouse_set_focus(&RawMouseState, focused);
+    g_mouseGrabbed = winmouse_is_grabbed(&RawMouseState);
+    if (!focused || !g_mouseGrabbed) RI_ClearMouseInput();
+}
 
-    raw[1].usUsagePage = 0x01;
-    raw[1].usUsage = 0x06;
-    raw[1].dwFlags = 0;
-    raw[1].hwndTarget = target;
+void RI_Suspend(unsigned int reason, BOOL suspended)
+{
+    if (!RawMouseState.initialized) return;
+    if (suspended) RawMouseSuspendReasons |= reason;
+    else RawMouseSuspendReasons &= ~reason;
+    winmouse_suspend(&RawMouseState, RawMouseSuspendReasons != 0);
+    g_mouseGrabbed = winmouse_is_grabbed(&RawMouseState);
+    if (suspended || !g_mouseGrabbed) RI_ClearMouseInput();
+}
 
-    g_mouseGrabbed = grab;
-
-    return (RegisterRawInputDevices(raw, 2, sizeof(raw[0])) == FALSE);
+void RI_Shutdown(void)
+{
+    RAWINPUTDEVICE keyboard;
+    if (RawMouseState.initialized) winmouse_shutdown(&RawMouseState);
+    if (rawkeyboard_started)
+    {
+        keyboard.usUsagePage = 0x01;
+        keyboard.usUsage = 0x06;
+        keyboard.dwFlags = RIDEV_REMOVE;
+        keyboard.hwndTarget = NULL;
+        RegisterRawInputDevices(&keyboard, 1, sizeof(keyboard));
+    }
+    RawKeyboardTarget = NULL;
+    rawkeyboard_started = FALSE;
+    rawinput_started = FALSE;
+    RawMouseRequested = FALSE;
+    RawMouseSuspendReasons = 0;
+    g_mouseGrabbed = FALSE;
+    RI_ClearMouseInput();
 }
 
 void RI_ProcessMessage(MSG *msg)
@@ -227,12 +316,15 @@ void RI_ProcessMessage(MSG *msg)
         UINT dwSize = sizeof(RAWINPUT);
         RAWINPUT raw;
 
-        GetRawInputData((HRAWINPUT)msg->lParam, RID_INPUT, &raw, &dwSize, sizeof(RAWINPUTHEADER));
+        UINT const bytes = GetRawInputData((HRAWINPUT)msg->lParam, RID_INPUT, &raw, &dwSize, sizeof(RAWINPUTHEADER));
 
-        if (raw.header.dwType == RIM_TYPEKEYBOARD)
-            RI_ProcessKeyboard(&raw.data.keyboard);
-        else if (raw.header.dwType == RIM_TYPEMOUSE)
-            RI_ProcessMouse(&raw.data.mouse);
+        if (bytes != (UINT)-1 && bytes >= sizeof(RAWINPUTHEADER))
+        {
+            if (raw.header.dwType == RIM_TYPEKEYBOARD && bytes >= sizeof(RAWINPUTHEADER) + sizeof(RAWKEYBOARD))
+                RI_ProcessKeyboard(&raw.data.keyboard);
+            else if (raw.header.dwType == RIM_TYPEMOUSE && bytes >= sizeof(RAWINPUTHEADER) + sizeof(RAWMOUSE))
+                RI_ProcessMouse(&raw.data.mouse);
+        }
     }
 
     DefWindowProc(msg->hwnd, msg->message, msg->wParam, msg->lParam);
@@ -243,9 +335,9 @@ void RI_PollDevices(BOOL loop)
     int32_t i;
     MSG msg;
 
-    if (!rawinput_started)
+    if (!rawinput_started || RawMouseState.window != (HWND)win_gethwnd())
     {
-        if (RI_CaptureInput(1, (HWND)win_gethwnd()))
+        if (!RI_EnsureInput((HWND)win_gethwnd()))
             return;
         rawinput_started = 1;
     }
@@ -271,14 +363,7 @@ void RI_PollDevices(BOOL loop)
     while (loop && PeekMessage(&msg, 0, WM_INPUT, WM_INPUT, PM_REMOVE | PM_QS_INPUT))
         RI_ProcessMessage(&msg);
 
-    if (g_mouseGrabbed && appactive)
-    {
-        // center the cursor in the window
-        POINT pt = { xdim>>1, ydim>>1 };
-
-        ClientToScreen((HWND)win_gethwnd(), &pt);
-        SetCursorPos(pt.x, pt.y);
-    }
+    if (g_mouseGrabbed && appactive) winmouse_recenter(&RawMouseState);
 }
 
 void mouseInit(void)
@@ -290,25 +375,14 @@ void mouseInit(void)
 void mouseUninit(void)
 {
     if (!g_mouseEnabled) return;
-    mouseGrabInput(g_mouseEnabled = 0);
+    mouseGrabInput(0);
+    g_mouseEnabled = 0;
 }
 
 void mouseGrabInput(bool grab)
 {
-    static POINT pos;
-    static int32_t d = 0;
-
     if (!g_mouseEnabled) return;
-
-    if (!g_mouseGrabbed || !d)
-    {
-        GetCursorPos(&pos);
-        d++;
-    }
-
-    ShowCursor(grab == 0);
     RI_CaptureInput(grab, (HWND)win_gethwnd());
-    SetCursorPos(pos.x, pos.y);
 }
 
 void mouseLockToWindow(char a)

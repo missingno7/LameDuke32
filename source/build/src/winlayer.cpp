@@ -649,6 +649,7 @@ int32_t initinput(void(* /*hotplugCallback*/ )(void) /*= NULL*/)
 void uninitinput(void)
 {
     mouseUninit();
+    RI_Shutdown();
     UninitDirectInput();
 }
 
@@ -3294,6 +3295,7 @@ static LRESULT CALLBACK WndProcCallback(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
         }
 
         Bmemset(keystatus, 0, sizeof(keystatus));
+        RI_SetFocus(appactive);
         AcquireInputDevices(appactive);
         return 0;
     }
@@ -3341,6 +3343,10 @@ static LRESULT CALLBACK WndProcCallback(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
     case WM_ERASEBKGND:
         return TRUE;
 
+    case WM_SIZE:
+        RI_Suspend(RI_SUSPEND_MINIMIZED, wParam == SIZE_MINIMIZED);
+        break;
+
     case WM_MOVE:
         //        g_windowPos.x = LOWORD(lParam);
         //        g_windowPos.y = HIWORD(lParam);
@@ -3356,19 +3362,29 @@ static LRESULT CALLBACK WndProcCallback(HWND hWnd, UINT uMsg, WPARAM wParam, LPA
         return 0;
     }
     case WM_CLOSE:
+        RI_SetFocus(0);
         quitevent = 1;
         return 0;
 
     case WM_ENTERMENULOOP:
-    case WM_ENTERSIZEMOVE:
+        RI_Suspend(RI_SUSPEND_MENU, 1);
         AcquireInputDevices(0);
         return 0;
     case WM_EXITMENULOOP:
+        RI_Suspend(RI_SUSPEND_MENU, 0);
+        AcquireInputDevices(1);
+        return 0;
+    case WM_ENTERSIZEMOVE:
+        RI_Suspend(RI_SUSPEND_SIZEMOVE, 1);
+        AcquireInputDevices(0);
+        return 0;
     case WM_EXITSIZEMOVE:
+        RI_Suspend(RI_SUSPEND_SIZEMOVE, 0);
         AcquireInputDevices(1);
         return 0;
 
     case WM_DESTROY:
+        RI_SetFocus(0);
         hWindow = 0;
         //PostQuitMessage(0);	// JBF 20040115: not anymore
         return 0;

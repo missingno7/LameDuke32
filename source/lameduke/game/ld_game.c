@@ -48,10 +48,18 @@ extern long current_menu;
 extern long reccnt, recstat;
 extern char warp_on;
 extern int ld_sound_enabled;
+extern short menu_drag, menu_previous_buttons, menu_mouse;
 
 static char ld_tiles_file[] = "tiles000.art";
 static uint32_t live_clock;
 static int live_clock_started;
+
+/* Losing native capture must not turn a held button into a menu selection.
+ * Focused menus retain their original delayed button-release behavior. */
+void ld_game_reset_mouse(void)
+{
+    menu_drag = menu_previous_buttons = menu_mouse = 0;
+}
 
 int ld_game_init(void)
 {

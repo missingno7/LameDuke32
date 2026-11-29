@@ -25,10 +25,13 @@ Rednukem's separate game/source/resource target is the integration model.
 Directly linking the modern `engine` make component would also import its
 world globals, renderer and incompatible ABI. The bootstrap therefore has an
 isolated build recipe selected by `make lameduke32`; existing goals are left
-on their original path. There are no changes to shared game/engine sources.
+on their original path. Shared hardware services can be linked individually;
+the shared modern world and renderer are not linked into this target.
 
 The first backend uses Win32 DIB presentation and WinMM audio behind small
-interfaces. The current shared NBlood platform and audiolib translation units
+interfaces. Raw mouse registration and cursor capture now use the shared
+`source/build/src/winmouse.c` service, also consumed by the modern Windows
+Raw Input frontend. The remaining NBlood platform and audiolib translation units
 depend on modern engine globals and a much larger C++ initialization graph.
 Bridging those services is desirable once their dependency boundary can be
 separated without accidentally importing modern geometry or simulation.
@@ -63,17 +66,41 @@ Build's world or gameplay for LameDuke's.
 | Existing component | Integration constraint |
 |---|---|
 | RR/NBlood build graph | `getdeps` includes the full modern `engine` component. LameDuke needs a service-level dependency boundary so its historical engine remains the sole owner of its world. |
-| `baselayer.cpp`, `winlayer.cpp`, `rawinput.cpp`, `timer.cpp` | These use modern Build globals and initialization. In particular, modern `ClockTicks totalclock` is incompatible with the historical `long totalclock`. A typed adapter must separate platform clock/input/video state from the 1994 globals. |
+| `baselayer.cpp`, `winlayer.cpp`, `rawinput.cpp`, `timer.cpp` | Their frontends use modern Build globals and initialization. In particular, modern `ClockTicks totalclock` is incompatible with the historical `long totalclock`. Raw mouse hardware/cursor operations have been extracted into `winmouse.c`, with separate game adapters; the other platform services still require boundaries. |
 | `audiolib` | This is the clearest separable shared component. Its current FX/MUSIC signatures and sized data calls differ from the historical API, so the legacy entry points need an explicit adapter and non-conflicting symbols. The current WinMM definitions must leave the link when that backend is selected. |
 | `mact`, RR/Duke input code | They depend on modern baselayer/game state. Reuse follows the platform boundary; game input formulas and recorded input records stay historical. |
 | `startwin.game.cpp`, modern menu file browsers | These depend on each game's configuration, GRP/VFS scanning and menu types. Launcher and user-map UI follow those native service integrations. |
 
-The first shared-code integration should build a real shared component and its
-host dependencies in isolation, then connect it through the historical API
-adapter and rerun the gameplay baseline. AudioLib is a practical candidate for
-that build/link experiment. Production adapters must provide real host services;
+Shared-code integration builds real shared components and their host
+dependencies in isolation, then connects them through historical API adapters
+and reruns the gameplay baseline. The raw mouse service is the first such
+component. AudioLib remains a practical next build/link experiment, with its
+own signature and ownership adapter. Production adapters provide real host services;
 test stubs must not become platform implementations. No shared modern world or
 collision objects are needed for this step.
+
+### Shared mouse boundary
+
+`winmouse.h` exposes a C interface with caller-owned state and no Build world,
+clock, OSD or menu globals. The service owns foreground Raw Input registration,
+balanced cursor hiding/restoration, capture requests, focus/suspension and
+recentering. Modern `rawinput.cpp` keeps its keyboard, callbacks and game input
+state; LameDuke's Win32 adapter supplies the historical signed-short motion and
+left/right held-button mask. Both consumers use the same hardware service.
+
+LameDuke requests capture for its game and original relative-motion menus.
+Focus loss, minimization, window moving/sizing, the system menu and shutdown
+release it. Nested window suspensions cannot prematurely reacquire capture.
+Losing capture clears motion, buttons and the game's delayed menu-click latches,
+preventing a held button from becoming a selection after focus returns.
+Focused menus retain their original cursor sprite, sensitivity and release-click
+timing. Original turn/forward formulas remain unchanged; mouse fire bindings,
+wheel actions and absolute-device movement are not added by this integration.
+
+The opt-in historical build hashes and compiles this one shared C source without
+force-including historical ABI macros into it. The modern Windows build includes
+the same source; other render backends leave it out. Tests use controlled host
+calls to exercise cursor lifecycle without moving the user's desktop pointer.
 
 ## Integer and pointer contract
 

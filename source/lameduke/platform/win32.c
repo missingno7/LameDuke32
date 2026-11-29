@@ -3,6 +3,7 @@
 #include "ld_clock.h"
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include "winmouse.h"
 #include <errno.h>
 
 int ld_headless;
@@ -20,10 +21,27 @@ static uint64_t timer_delivered;
 static unsigned timer_rate = 120, timer_divisor = 1;
 static short mouse_x, mouse_y, mouse_buttons;
 static int mouse_available;
+static winmouse_state_t mouse;
+static unsigned mouse_suspended;
 extern volatile unsigned char keystatus[256];
 extern void timerhandler(void);
 extern void ld_game_timer_tick(void);
 extern void ld_audio_poll(void);
+extern void ld_game_reset_mouse(void);
+
+static void clear_mouse(void)
+{
+    mouse_x = mouse_y = mouse_buttons = 0;
+    ld_game_reset_mouse();
+}
+
+static void suspend_mouse(unsigned reason, int suspended)
+{
+    if (suspended) mouse_suspended |= reason;
+    else mouse_suspended &= ~reason;
+    winmouse_suspend(&mouse, mouse_suspended != 0);
+    clear_mouse();
+}
 
 static void make_directories(const char *path)
 {
@@ -157,20 +175,44 @@ void ld_srand(unsigned seed) { ld_libc_rand_state = seed; }
 static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp)
 {
     switch (message) {
-    case WM_CLOSE: quitting = 1; return 0;
-    case WM_DESTROY: quitting = 1; return 0;
+    case WM_CLOSE:
+        winmouse_set_grab(&mouse, 0); clear_mouse(); quitting = 1; return 0;
+    case WM_DESTROY:
+        winmouse_shutdown(&mouse); clear_mouse(); quitting = 1; return 0;
+    case WM_SETFOCUS:
+        winmouse_set_focus(&mouse, 1); clear_mouse(); return 0;
     case WM_KILLFOCUS:
+        winmouse_set_focus(&mouse, 0);
         memset((void *)keystatus, 0, 256);
-        mouse_x = mouse_y = mouse_buttons = 0;
+        clear_mouse();
         return 0;
+    case WM_SIZE:
+        suspend_mouse(1, wp == SIZE_MINIMIZED); break;
+    case WM_ENTERSIZEMOVE: suspend_mouse(2, 1); return 0;
+    case WM_EXITSIZEMOVE: suspend_mouse(2, 0); return 0;
+    case WM_ENTERMENULOOP: suspend_mouse(4, 1); return 0;
+    case WM_EXITMENULOOP: suspend_mouse(4, 0); return 0;
+    case WM_SETCURSOR:
+        if (LOWORD(lp) == HTCLIENT && winmouse_is_grabbed(&mouse)) {
+            SetCursor(NULL); return TRUE;
+        }
+        break;
     case WM_INPUT: {
         RAWINPUT raw; UINT bytes = sizeof(raw);
-        if (GetRawInputData((HRAWINPUT)lp, RID_INPUT, &raw, &bytes, sizeof(RAWINPUTHEADER)) != (UINT)-1 &&
-            raw.header.dwType == RIM_TYPEMOUSE && !(raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
-            int64_t x = (int64_t)mouse_x + raw.data.mouse.lLastX;
-            int64_t y = (int64_t)mouse_y + raw.data.mouse.lLastY;
-            mouse_x = (short)(x < SHRT_MIN ? SHRT_MIN : x > SHRT_MAX ? SHRT_MAX : x);
-            mouse_y = (short)(y < SHRT_MIN ? SHRT_MIN : y > SHRT_MAX ? SHRT_MAX : y);
+        winmouse_event_t event;
+        if (GET_RAWINPUT_CODE_WPARAM(wp) == RIM_INPUT &&
+            GetRawInputData((HRAWINPUT)lp, RID_INPUT, &raw, &bytes, sizeof(RAWINPUTHEADER)) == sizeof(raw) &&
+            raw.header.dwType == RIM_TYPEMOUSE && winmouse_process_raw(&mouse, &raw.data.mouse, &event)) {
+            if (!event.absolute) {
+                int64_t x = (int64_t)mouse_x + event.dx;
+                int64_t y = (int64_t)mouse_y + event.dy;
+                mouse_x = (short)(x < SHRT_MIN ? SHRT_MIN : x > SHRT_MAX ? SHRT_MAX : x);
+                mouse_y = (short)(y < SHRT_MIN ? SHRT_MIN : y > SHRT_MAX ? SHRT_MAX : y);
+            }
+            /* DOS button order is left=1/right=2. Keep the original game's
+             * menu and getinput consumers; no new gameplay bindings. */
+            mouse_buttons |= (short)(event.button_down & 3);
+            mouse_buttons &= (short)~(event.button_up & 3);
         }
         return DefWindowProcA(hwnd, message, wp, lp);
     }
@@ -180,10 +222,6 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wp, LPARAM l
         if (scan < 256) keystatus[scan] = !(lp & (1L << 31));
         return 0;
     }
-    case WM_LBUTTONDOWN: mouse_buttons |= 1; return 0;
-    case WM_LBUTTONUP: mouse_buttons &= ~1; return 0;
-    case WM_RBUTTONDOWN: mouse_buttons |= 2; return 0;
-    case WM_RBUTTONUP: mouse_buttons &= ~2; return 0;
     case WM_PAINT: {
         PAINTSTRUCT paint; RECT client;
         HDC dc = BeginPaint(hwnd, &paint);
@@ -228,10 +266,8 @@ int ld_video_init(void)
         WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
         rect.right-rect.left, rect.bottom-rect.top, NULL, NULL, wc.hInstance, NULL);
     if (!window) return -1;
-    {
-        RAWINPUTDEVICE mouse = {1, 2, 0, window};
-        mouse_available = RegisterRawInputDevices(&mouse, 1, sizeof(mouse)) != 0;
-    }
+    mouse_available = winmouse_init(&mouse, window);
+    if (mouse_available) winmouse_set_grab(&mouse, 1);
     ShowWindow(window, SW_SHOW); return 0;
 }
 
@@ -316,6 +352,7 @@ void ld_pump_events(void)
         if (message.message == WM_QUIT) quitting = 1;
         TranslateMessage(&message); DispatchMessageA(&message);
     }
+    winmouse_recenter(&mouse);
     if (timer_running) {
         LARGE_INTEGER now; uint64_t due;
         QueryPerformanceCounter(&now);
@@ -356,6 +393,7 @@ void ld_fatal(const char *message)
 void ld_platform_shutdown(void)
 {
     timer_running = 0;
+    winmouse_shutdown(&mouse); clear_mouse(); mouse_available = 0;
     if (window) { DestroyWindow(window); window = NULL; }
 }
 

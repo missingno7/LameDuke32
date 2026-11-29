@@ -39,13 +39,15 @@ the target's `obj/lameduke` directory:
 & C:\msys64\mingw32\bin\mingw32-make.exe cleanlameduke PYTHON=C:/msys64/mingw64/bin/python.exe
 ```
 
-Arithmetic/raster contracts and asset-overlay isolation have dedicated checks:
+Arithmetic/raster contracts, input, timing and asset-overlay isolation have
+dedicated checks:
 
 ```powershell
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-primitives
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-platform
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-compat
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-live
+& C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-input
 ```
 
 ## Run
@@ -84,8 +86,12 @@ The trace and schedule are written inside `obj\lameduke\demo-user`.
 `--debug` selects the original `/d` game behavior used by the reference DOS
 captures. `--steps N` limits demo playback to a prefix for shorter debugging
 runs. `--sound` enables the native VOC and MIDI playback layer. `--help` lists
-the current command-line options. Interactive runs read relative raw mouse
-movement through Win32 and save user settings in `--userdir` on normal exit.
+the current command-line options. Interactive runs use the shared Windows raw
+mouse/cursor service and save user settings in `--userdir` on normal exit.
+The game and original menus capture relative motion while focused; switching
+away, minimizing or moving the window releases the desktop cursor. Returning
+restores capture without carrying a held button into a menu selection. Original
+mouse sensitivity, turn/forward behavior and menu cursor remain in the game.
 Interactive play uses 30 paired simulation/render updates per second on a
 120 Hz game clock, independently of `--sound`. `--trace` logs the live frame
 clocks; `--steps 60` runs two seconds of live frames for a pacing check.
@@ -149,8 +155,9 @@ native coordinates while retaining sprite allocation and lifetime. The
 optional `--allow-cosmetic` validation policy classifies only the reviewed
 hidden-marker coordinate/size fields and their proven retained free-slot
 values; all gameplay fields stay strict. Raw reports remain available.
-Shared-infrastructure integration and additional-recording coverage remain
-separate work.
+Shared-infrastructure integration has begun with the Windows mouse service.
+Additional recordings have separate measured results and unresolved cases in
+the validation notes below.
 The comparison profile uses the original `/d` debug behavior and disables
 audio, matching the accepted reference captures.
 

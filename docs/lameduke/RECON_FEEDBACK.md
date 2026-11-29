@@ -36,6 +36,23 @@ entry ESP minus 128. In that control, the resulting values are 128 versus 0.
 This is not a new port finding. It remains relevant to any claim of unqualified
 whole-game equality; preserve the counterexample when revising PLAYER.
 
+An additional full-state native replay of `certL3-DRONE1-2` reproduces a
+related witness at cursor 71: tile 1210 (`OTHERSHOTSPARK`), owner 168, status 4,
+sector −1 differs only in `yvel`, with native −2816 versus original 128. Its
+input, frame schedule and assets match the accepted capture. This supports the
+existing stack-home concern but does not identify a new reconstruction logic
+defect or justify a fixed value. The receipt and DOS capture are
+`obj/lameduke/additional-recordings/additional-recordings.json` and
+`D:\Prog\lameduke_recon\build\workers\exeval\f2\replay\certL3-DRONE1-2\o`.
+The effect is bounded: row 175 remains active at cursor 71 and is unlinked at
+cursor 72 in both captures. Source inspection shows `moveweapons` checks this
+spark's `yvel >= 0` after impact `shoot` to decide whether to call
+`spritesound(30, i)` before `execute` removes it. This establishes a potential
+sound-call difference, not an observed audio-device difference. The field does
+not establish a gameplay or actor/list divergence in this recording. Its
+preceding stack writer remains unknown; do not hardcode 128 or add a broad
+cosmetic comparison exception.
+
 ### R3 — `findplayer` writes a long through a short pointer (noncausal in demo 6)
 
 Reconstruction location: `src/game/actors.c`, `moveweapons`. The function

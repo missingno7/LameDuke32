@@ -6,6 +6,15 @@
 void RI_PollDevices(BOOL loop);
 void RI_ProcessMessage(MSG *msg);
 BOOL RI_CaptureInput(BOOL grab, HWND target);
+void RI_SetFocus(BOOL focused);
+enum
+{
+    RI_SUSPEND_MENU       = 1u << 0,
+    RI_SUSPEND_SIZEMOVE   = 1u << 1,
+    RI_SUSPEND_MINIMIZED  = 1u << 2,
+};
+void RI_Suspend(unsigned int reason, BOOL suspended);
+void RI_Shutdown(void);
 
 #ifndef VK_LBUTTON
 #define VK_LBUTTON        0x01
