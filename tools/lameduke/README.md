@@ -166,3 +166,27 @@ compared symbol bases. The current receipt is in
 Build and command-line details are in the [port README](../../source/lameduke/README.md).
 Known renderer-kernel or memory-layout defects are documented in
 [reconstruction feedback](../../docs/lameduke/RECON_FEEDBACK.md).
+
+## Shared AudioLib pilot
+
+Build and link the real Windows AudioLib with shared host services, without
+opening audio devices:
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\probe_audiolib.py
+```
+
+To explicitly exercise DirectSound VOC playback and Windows MME MIDI with
+original assets:
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\probe_audiolib.py `
+  --exercise --assets D:\Games\LameDuke
+```
+
+The pilot tests voice stop/natural-completion callbacks, MIDI pause/continue,
+and shutdown. Its build log and hashed receipt go under
+`obj/lameduke/shared-audio/pilot`. It omits optional SF2 and compressed codecs;
+normal port builds keep their defaults. This does not select AudioLib as the
+LameDuke game backend. See [ARCHITECTURE.md](../../docs/lameduke/ARCHITECTURE.md)
+for the remaining production adapter boundary.

@@ -27,7 +27,9 @@
 #include "drivers.h"
 
 #include "driver_adlib.h"
-#include "driver_sf2.h"
+#ifndef AUDIOLIB_NO_SF2
+# include "driver_sf2.h"
+#endif
 #include "_midi.h"
 
 #ifdef RENDERTYPESDL
@@ -155,6 +157,7 @@ static struct
     },
 
     // TinySoundFont
+#ifndef AUDIOLIB_NO_SF2
     {
         "SoundFont2 synthesizer",
         SF2Drv_GetError,
@@ -172,6 +175,9 @@ static struct
         nullptr,
         SF2Drv_MIDI_Service,
     },
+#else
+    { "SoundFont2 synthesizer", UNSUPPORTED_COMPLETELY },
+#endif
 
     // ALSA MIDI synthesiser
     {

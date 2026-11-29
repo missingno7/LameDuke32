@@ -283,6 +283,7 @@
     <ClCompile Include="..\..\source\audiolib\src\flac.cpp" />
     <ClCompile Include="..\..\source\audiolib\src\formats.cpp" />
     <ClCompile Include="..\..\source\audiolib\src\fx_man.cpp" />
+    <ClCompile Include="..\..\source\audiolib\src\fx_cvars.cpp" />
     <ClCompile Include="..\..\source\audiolib\src\gmtimbre.cpp" />
     <ClCompile Include="..\..\source\audiolib\src\midi.cpp" />
     <ClCompile Include="..\..\source\audiolib\src\mix.cpp" />

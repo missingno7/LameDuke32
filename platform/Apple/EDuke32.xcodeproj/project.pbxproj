@@ -35,6 +35,7 @@
 		0008E6F519F1AAFF0091588D /* flac.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E6DC19F1AAFF0091588D /* flac.cpp */; };
 		0008E6F619F1AAFF0091588D /* formats.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E6DD19F1AAFF0091588D /* formats.cpp */; };
 		0008E6F719F1AAFF0091588D /* fx_man.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E6DE19F1AAFF0091588D /* fx_man.cpp */; };
+		A1D10C0A2026112900000001 /* fx_cvars.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1D10C0A2026112900000010 /* fx_cvars.cpp */; };
 		0008E6FA19F1AAFF0091588D /* mix.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E6E119F1AAFF0091588D /* mix.cpp */; };
 		0008E6FB19F1AAFF0091588D /* mixst.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E6E219F1AAFF0091588D /* mixst.cpp */; };
 		0008E6FC19F1AAFF0091588D /* multivoc.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E6E319F1AAFF0091588D /* multivoc.cpp */; };
@@ -91,6 +92,7 @@
 		0008E95119F1AC540091588D /* tracker.hpp in Headers */ = {isa = PBXBuildFile; fileRef = 0008E8D019F1AC530091588D /* tracker.hpp */; settings = {ATTRIBUTES = (Public, ); }; };
 		0008E95619F1AC540091588D /* xxhash.h in Headers */ = {isa = PBXBuildFile; fileRef = 0008E8D519F1AC530091588D /* xxhash.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		0008E95919F1AC540091588D /* baselayer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E8DC19F1AC530091588D /* baselayer.cpp */; };
+		A1D10C0A2026112900000021 /* async_support.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1D10C0A2026112900000030 /* async_support.cpp */; };
 		0008E95B19F1AC540091588D /* cache1d.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E8DE19F1AC530091588D /* cache1d.cpp */; };
 		0008E95C19F1AC540091588D /* common.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E8DF19F1AC530091588D /* common.cpp */; };
 		0008E95D19F1AC540091588D /* compat.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E8E019F1AC530091588D /* compat.cpp */; };
@@ -232,6 +234,7 @@
 		0013829E19F361B60007DA6C /* mdsprite.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E8F019F1AC540091588D /* mdsprite.cpp */; };
 		0013829F19F361B60007DA6C /* defs.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E8E319F1AC530091588D /* defs.cpp */; };
 		001382A019F361B60007DA6C /* baselayer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E8DC19F1AC530091588D /* baselayer.cpp */; };
+		A1D10C0A2026112900000022 /* async_support.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1D10C0A2026112900000030 /* async_support.cpp */; };
 		001382A119F361B60007DA6C /* xxhash.c in Sources */ = {isa = PBXBuildFile; fileRef = 0008E92219F1AC540091588D /* xxhash.c */; };
 		001382A219F361B60007DA6C /* scriptfile.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E8FE19F1AC540091588D /* scriptfile.cpp */; };
 		001382A319F361B60007DA6C /* polymost.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E8FB19F1AC540091588D /* polymost.cpp */; };
@@ -291,6 +294,7 @@
 		001382F319F361B80007DA6C /* animlib.h in Headers */ = {isa = PBXBuildFile; fileRef = 0008E72619F1ABB80091588D /* animlib.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		001382F419F361B80007DA6C /* keyboard.h in Headers */ = {isa = PBXBuildFile; fileRef = 0008E72E19F1ABB80091588D /* keyboard.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		001382FB19F361BB0007DA6C /* fx_man.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E6DE19F1AAFF0091588D /* fx_man.cpp */; };
+		A1D10C0A2026112900000002 /* fx_cvars.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1D10C0A2026112900000010 /* fx_cvars.cpp */; };
 		001382FC19F361BB0007DA6C /* formats.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E6DD19F1AAFF0091588D /* formats.cpp */; };
 		001382FD19F361BB0007DA6C /* flac.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E6DC19F1AAFF0091588D /* flac.cpp */; };
 		001382FE19F361BB0007DA6C /* mixst.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E6E219F1AAFF0091588D /* mixst.cpp */; };
@@ -730,6 +734,7 @@
 		0008E6DC19F1AAFF0091588D /* flac.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.c; path = flac.cpp; sourceTree = "<group>"; };
 		0008E6DD19F1AAFF0091588D /* formats.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.c; path = formats.cpp; sourceTree = "<group>"; };
 		0008E6DE19F1AAFF0091588D /* fx_man.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.c; path = fx_man.cpp; sourceTree = "<group>"; };
+		A1D10C0A2026112900000010 /* fx_cvars.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = fx_cvars.cpp; sourceTree = "<group>"; };
 		0008E6DF19F1AAFF0091588D /* linklist.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; path = linklist.h; sourceTree = "<group>"; };
 		0008E6E119F1AAFF0091588D /* mix.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.c; path = mix.cpp; sourceTree = "<group>"; };
 		0008E6E219F1AAFF0091588D /* mixst.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.c; path = mixst.cpp; sourceTree = "<group>"; };
@@ -788,6 +793,7 @@
 		0008E8D019F1AC530091588D /* tracker.hpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.h; path = tracker.hpp; sourceTree = "<group>"; };
 		0008E8D519F1AC530091588D /* xxhash.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = xxhash.h; sourceTree = "<group>"; };
 		0008E8DC19F1AC530091588D /* baselayer.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.c; path = baselayer.cpp; sourceTree = "<group>"; };
+		A1D10C0A2026112900000030 /* async_support.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = async_support.cpp; sourceTree = "<group>"; };
 		0008E8DD19F1AC530091588D /* build.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.c; path = build.cpp; sourceTree = "<group>"; };
 		0008E8DE19F1AC530091588D /* cache1d.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.c; path = cache1d.cpp; sourceTree = "<group>"; };
 		0008E8DF19F1AC530091588D /* common.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.c; path = common.cpp; sourceTree = "<group>"; };
@@ -1346,6 +1352,7 @@
 				0008E6DC19F1AAFF0091588D /* flac.cpp */,
 				0008E6DD19F1AAFF0091588D /* formats.cpp */,
 				0008E6DE19F1AAFF0091588D /* fx_man.cpp */,
+				A1D10C0A2026112900000010 /* fx_cvars.cpp */,
 				20A63D1423BF29590007D142 /* gmtimbre.cpp */,
 				20A63D1723BF295D0007D142 /* ll.h */,
 				20A63D1A23BF29640007D142 /* midi.cpp */,
@@ -1448,6 +1455,7 @@
 				00970E3319F207F000873EB9 /* a-c.cpp */,
 				0008E9A219F1AD9B0091588D /* animvpx.cpp */,
 				0008E8DC19F1AC530091588D /* baselayer.cpp */,
+				A1D10C0A2026112900000030 /* async_support.cpp */,
 				0008E8DD19F1AC530091588D /* build.cpp */,
 				0008E8DE19F1AC530091588D /* cache1d.cpp */,
 				2044C98C1E08A69700A8C543 /* clip.cpp */,
@@ -2601,6 +2609,7 @@
 				2044C99C1E08A74100A8C543 /* tiles.cpp in Sources */,
 				20A63CD123BF23570007D142 /* sjson.cpp in Sources */,
 				0008E95919F1AC540091588D /* baselayer.cpp in Sources */,
+				A1D10C0A2026112900000021 /* async_support.cpp in Sources */,
 				0008E99819F1AC540091588D /* xxhash.c in Sources */,
 				20A63CBF23BF23100007D142 /* enet.cpp in Sources */,
 				0008E97A19F1AC540091588D /* scriptfile.cpp in Sources */,
@@ -2642,6 +2651,7 @@
 				20C608B523BF1FB400672309 /* control.c in Sources */,
 				20C608A523BF1FB400672309 /* scan.c in Sources */,
 				0008E6F719F1AAFF0091588D /* fx_man.cpp in Sources */,
+				A1D10C0A2026112900000001 /* fx_cvars.cpp in Sources */,
 				0008E6F619F1AAFF0091588D /* formats.cpp in Sources */,
 				0008E6F519F1AAFF0091588D /* flac.cpp in Sources */,
 				0008E6FB19F1AAFF0091588D /* mixst.cpp in Sources */,
@@ -2763,6 +2773,7 @@
 				2044C9911E08A6BC00A8C543 /* screenshot.cpp in Sources */,
 				204D6B631C98973F001FA505 /* Tables.cpp in Sources */,
 				001382A019F361B60007DA6C /* baselayer.cpp in Sources */,
+				A1D10C0A2026112900000022 /* async_support.cpp in Sources */,
 				20A63CCF23BF23420007D142 /* pngwrite.cpp in Sources */,
 				20A63CC923BF23230007D142 /* glsurface.cpp in Sources */,
 				2044C98E1E08A69700A8C543 /* clip.cpp in Sources */,
@@ -2807,6 +2818,7 @@
 				20C608B623BF1FB400672309 /* control.c in Sources */,
 				20C608A623BF1FB400672309 /* scan.c in Sources */,
 				001382FB19F361BB0007DA6C /* fx_man.cpp in Sources */,
+				A1D10C0A2026112900000002 /* fx_cvars.cpp in Sources */,
 				001382FC19F361BB0007DA6C /* formats.cpp in Sources */,
 				001382FD19F361BB0007DA6C /* flac.cpp in Sources */,
 				00CAC13319F4E0EA00317AE6 /* driver_sdl.cpp in Sources */,

@@ -67,15 +67,15 @@ Build's world or gameplay for LameDuke's.
 |---|---|
 | RR/NBlood build graph | `getdeps` includes the full modern `engine` component. LameDuke needs a service-level dependency boundary so its historical engine remains the sole owner of its world. |
 | `baselayer.cpp`, `winlayer.cpp`, `rawinput.cpp`, `timer.cpp` | Their frontends use modern Build globals and initialization. In particular, modern `ClockTicks totalclock` is incompatible with the historical `long totalclock`. Raw mouse hardware/cursor operations have been extracted into `winmouse.c`, with separate game adapters; the other platform services still require boundaries. |
-| `audiolib` | This is the clearest separable shared component. Its current FX/MUSIC signatures and sized data calls differ from the historical API, so the legacy entry points need an explicit adapter and non-conflicting symbols. The current WinMM definitions must leave the link when that backend is selected. |
+| `audiolib` | A real isolated Windows pilot now links and exercises VOC/MIDI using shared host services. OSD registration is separated from runtime FX code; optional SF2 can be omitted without changing card indices. Legacy FX/MUSIC signatures, sized data, callbacks and clock ownership still need an explicit production adapter. The bootstrap WinMM backend remains the game default. |
 | `mact`, RR/Duke input code | They depend on modern baselayer/game state. Reuse follows the platform boundary; game input formulas and recorded input records stay historical. |
 | `startwin.game.cpp`, modern menu file browsers | These depend on each game's configuration, GRP/VFS scanning and menu types. Launcher and user-map UI follow those native service integrations. |
 
 Shared-code integration builds real shared components and their host
 dependencies in isolation, then connects them through historical API adapters
 and reruns the gameplay baseline. The raw mouse service is the first such
-component. AudioLib remains a practical next build/link experiment, with its
-own signature and ownership adapter. Production adapters provide real host services;
+component. AudioLib's build/link pilot is also tested; its production signature
+and ownership adapter is a separate step. Production adapters provide real host services;
 test stubs must not become platform implementations. No shared modern world or
 collision objects are needed for this step.
 
@@ -101,6 +101,43 @@ The opt-in historical build hashes and compiles this one shared C source without
 force-including historical ABI macros into it. The modern Windows build includes
 the same source; other render backends leave it out. Tests use controlled host
 calls to exercise cursor lifecycle without moving the user's desktop pointer.
+
+### AudioLib pilot
+
+`tools/lameduke/probe_audiolib.py` builds the real shared AudioLib and its host
+dependencies without modern world, renderer or game objects. The host services
+are the existing allocator, logging, mutex, division/fixed-point support and
+task runtime. The task implementation is now in `async_support.cpp`, separate
+from `baselayer.cpp`; Windows error formatting is in `winerror.cpp`, separate
+from window/focus initialization. The original APIs and default modern source
+lists are retained, including Windows and Apple project files.
+
+AudioLib's OSD cvar registration lives in `fx_cvars.cpp`, so a static runtime
+link does not require an OSD implementation. The pilot omits optional SF2 and
+compressed codecs; normal ports retain their default capabilities. The
+`AUDIOLIB_NO_SF2` build option preserves the SF2 card slot as unsupported
+instead of renumbering other devices. SF2/VFS support can follow the native
+filesystem boundary.
+
+The default probe only builds, links and launches without opening devices.
+Its explicit `--exercise --assets DIR` check uses a hidden host window and
+sized original VOC/MIDI buffers to test real DirectSound/MME playback,
+callbacks, pause/continue, stop and shutdown. The allocator and division tables
+must be initialized before AudioLib, and destroyed after it. Logs, hashes and
+runtime results are under `obj/lameduke/shared-audio/pilot`. The real-device
+check passed with `SCUBA.VOC`, `SHOOTING.VOC` and `E2M1.MID`, including voice
+stop and natural-completion callbacks, MIDI pause/continue/stop, and shutdown.
+
+The moved host/runtime translation units and the default SF2-enabled FX/cvar/
+driver units compile independently for Windows x86 and x64. The compile
+receipt is `obj/lameduke/shared-audio/modern-compile-check/receipt.json`.
+Windows XML project files and both affected Apple source phases include the
+new units. These checks do not certify a full modern-port runtime.
+
+This is a service integration checkpoint. Selecting it as the game backend
+still requires namespaced legacy entry points, explicit loaded-data lengths,
+main-thread delivery of mixer callbacks, and the established sound-independent
+live clock. No production audio backend is switched by the probe.
 
 ## Integer and pointer contract
 

@@ -29,6 +29,9 @@
     <ClCompile Include="..\..\source\audiolib\src\fx_man.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\source\audiolib\src\fx_cvars.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\source\audiolib\src\mix.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

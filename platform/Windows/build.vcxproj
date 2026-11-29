@@ -268,6 +268,7 @@
     </ClCompile>
     <ClCompile Include="..\..\source\build\src\animvpx.cpp" />
     <ClCompile Include="..\..\source\build\src\baselayer.cpp" />
+    <ClCompile Include="..\..\source\build\src\async_support.cpp" />
     <ClCompile Include="..\..\source\build\src\cache1d.cpp" />
     <ClCompile Include="..\..\source\build\src\clip.cpp" />
     <ClCompile Include="..\..\source\build\src\colmatch.cpp" />
@@ -343,6 +344,7 @@
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="..\..\source\build\src\winbits.cpp" />
+    <ClCompile Include="..\..\source\build\src\winerror.cpp" />
     <ClCompile Include="..\..\source\build\src\winlayer.cpp">
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>

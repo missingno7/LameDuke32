@@ -17,7 +17,6 @@
 
 //#include "minicoro.h"
 
-#define LIBASYNC_IMPLEMENTATION
 #include "libasync_config.h"
 
 // video

@@ -588,22 +588,6 @@ void windowsPlatformCleanup(void)
 }
 
 
-//
-// GetWindowsErrorMsg() -- gives a pointer to a static buffer containing the Windows error message
-//
-LPTSTR windowsGetErrorMessage(DWORD code)
-{
-    static TCHAR lpMsgBuf[1024];
-
-    FormatMessage(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
-                  NULL, code,
-                  MAKELANGID(LANG_NEUTRAL, SUBLANG_DEFAULT),
-                  (LPTSTR)lpMsgBuf, 1024, NULL);
-
-    return lpMsgBuf;
-}
-
-
 // Keyboard layout switching
 
 static char const * windowsDecodeKeyboardLayoutName(char const * keyboardLayout)

@@ -337,7 +337,7 @@ ifeq ($(PLATFORM),WINDOWS)
         engine_editor_objs += startwin.editor.cpp
     endif
 else
-    engine_excl += winbits.cpp
+    engine_excl += winbits.cpp winerror.cpp
 endif
 
 ifeq ($(PLATFORM),WII)
