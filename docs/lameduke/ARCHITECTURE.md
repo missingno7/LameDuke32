@@ -159,6 +159,29 @@ and MIDI sequencing do not drive the game clock. The pilot remains an isolated
 service check. See [AUDIO.md](AUDIO.md) for the corrected bootstrap defects,
 original semantics, native presentation policy and validation limits.
 
+### Shared filesystem pilot
+
+`tools/lameduke/probe_vfs.py` now builds and exercises the real shared VFS in
+isolation at O0/O2. It links `vfs.cpp`, `klzw.cpp`, `kplib.cpp`, `lz4.c` and
+existing compatibility, allocator, mutex, logging and division-table services.
+It does not link the modern engine world, renderer target or tile cache.
+`compat.h` enables `WITHKPLIB`, so the real archive helper is part of this
+boundary rather than an omitted or substituted implementation.
+
+The checks cover original CON/map/VOC byte equality, read/seek/EOF, missing
+files, search precedence, case/slash handling, listings, GRP reads/uninit and
+a stored ZIP member. SSI and compressed ZIP coverage are not claimed. The
+probe owns its allocator before VFS use and releases it after VFS teardown.
+Each run retains its own artifacts and hashes; asset/output overlap is rejected.
+
+Production file access has not switched yet. The next step is a sized C
+file-handle bridge for the historical descriptor calls and the few stdio
+asset readers, preserving explicit data/user path precedence and the write
+overlay. Some historical handles are `short`, so native adapter handles must
+fit that contract rather than encoding pointers or high-bit backend tags.
+Shared host lifetime must move out of audio-only ownership before both
+services use it. The original cache, map records and gameplay stay separate.
+
 ## Integer and pointer contract
 
 The bootstrap intentionally targets **Windows x86**. Its ABI requires 32-bit

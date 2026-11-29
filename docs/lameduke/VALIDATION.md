@@ -80,6 +80,23 @@ The ray test extraction/source hashes are in
 `obj/lameduke/game-divergence/c91-hitscan-capture5/` and
 `c91-native-player-ray-counterfactual/receipt.json` under that divergence root.
 
+## Shared filesystem component pilot
+
+The next infrastructure step has a passing standalone x86 VFS check at O0
+and O2. Original `GAME.CON`, `L1.MAP` and `ELEV1.VOC` reads match disk bytes,
+and their before/after hashes are unchanged. Directory precedence, case/slash
+lookup, listing, seeks/EOF, missing files, real GRP mount/read/list/uninit and
+a stored ZIP member pass using the actual shared library and host services.
+The overlap negative control rejects an input/output collision before changing
+directory contents. No production game I/O or renderer/world component changes.
+
+The immutable receipt is
+`obj/lameduke/shared-vfs/pilot/run-jvqiojac/receipt.json`, with executable,
+source/header/probe hashes and per-mode build/exercise logs. The overlap
+control is `obj/lameduke/shared-vfs/overlap-control.json`.
+See the architecture notes for the remaining C bridge and host-lifetime work;
+this component check does not claim in-game archive loading or launcher UI.
+
 ## Earlier checkpoints
 
 ## Historical numeric invalid-index alias experiment

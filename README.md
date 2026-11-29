@@ -54,6 +54,8 @@ Further modernization follows shared infrastructure in stages: filesystem and
 search paths, configuration/startup integration, then launcher and user-map
 selection. Renderer settings, higher resolutions, widescreen and interpolation
 follow that foundation.
+An isolated shared-VFS probe now passes in both optimization modes; the
+production file-handle bridge and shared host lifetime are the next step.
 
 See the [validation results](docs/lameduke/VALIDATION.md),
 [architecture and roadmap](docs/lameduke/ARCHITECTURE.md),

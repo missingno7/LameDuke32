@@ -237,3 +237,21 @@ loops, original voice rules, callback delivery and MIDI device lifecycle:
 This test opens real devices with a hidden window. A headless game run disables
 audio even if `--sound` is passed. See [AUDIO.md](../../docs/lameduke/AUDIO.md)
 for semantics and the validation boundary.
+
+## Shared filesystem component pilot
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\probe_vfs.py `
+  --assets D:\Games\LameDuke
+```
+
+This builds and exercises the real shared VFS and host services at O0/O2,
+without the modern world, renderer target or tile cache. It compares original
+CON/map/VOC bytes, checks directory search/list/seek behavior, and reads GRP
+and stored ZIP fixtures. Each invocation creates a fresh run under
+`obj/lameduke/shared-vfs/pilot/`, retaining successes and failures. Inputs are
+read-only; overlapping asset/output roots are rejected. Receipts include
+source/header/probe/executable hashes and original asset digests.
+
+Production asset loading is a later C-bridge integration step. SSI and
+compressed ZIP are not exercised by this pilot.
