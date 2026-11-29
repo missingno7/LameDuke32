@@ -22,6 +22,7 @@ extern int sound_device_map[];
 extern void loadsounds(void);
 extern void TestCallBack(unsigned long number);
 extern void ld_fatal(const char *message);
+extern void ld_timer_set_bios_chain(int enabled);
 int FX_SetupCard(int card, void *device);
 int FX_Init(int card, int voices, int channels, int bits, unsigned rate);
 int FX_SetCallBack(void (*function)(unsigned long));
@@ -60,6 +61,7 @@ static int midi_paused;
 static int midi_error;
 static int midi_volume = 255;
 static int midi_looping;
+static int midi_bios_chain_active;
 static volatile LONG midi_restart_pending;
 static volatile LONG midi_headers_done;
 static volatile LONG midi_headers_queued;
@@ -453,7 +455,8 @@ void ld_audio_poll(void)
                 midi_error = (int)MMSYSERR_ERROR;
                 return;
             }
-        midiStreamRestart(midi_stream);
+        midi_error = (int)midiStreamRestart(midi_stream);
+        if (midi_error != MMSYSERR_NOERROR) return;
     }
 }
 static int midi_collect(const unsigned char *data, unsigned long length, midi_event **out, int *out_count, unsigned short *division)
@@ -510,7 +513,12 @@ int MUSIC_Init(int card, int address)
 int MUSIC_StopSong(void);
 int MUSIC_Shutdown(void)
 {
-    if (MUSIC_StopSong() != 0) return MMSYSERR_ERROR;
+    int status = MUSIC_StopSong();
+    if (midi_bios_chain_active) {
+        ld_timer_set_bios_chain(0);
+        midi_bios_chain_active = 0;
+    }
+    if (status != 0) return MMSYSERR_ERROR;
     if (midi_stream) { midiStreamClose(midi_stream); midi_stream=NULL; }
     midi_initialized=0;
     return 0;
@@ -612,5 +620,12 @@ int MUSIC_PlaySong(unsigned char *song, int loopflag)
         midi_error=(int)midiStreamOut(midi_stream,&midi_headers[h],sizeof(midi_headers[h]));
         if(midi_error!=MMSYSERR_NOERROR) { InterlockedExchange(&midi_headers_queued,h); MUSIC_StopSong(); return -1; }
     }
-    midiStreamRestart(midi_stream);midi_paused=0;return 0;
+    midi_error=(int)midiStreamRestart(midi_stream);
+    if(midi_error!=MMSYSERR_NOERROR) { MUSIC_StopSong(); return -1; }
+    midi_paused=0;
+    if (!midi_bios_chain_active) {
+        ld_timer_set_bios_chain(1);
+        midi_bios_chain_active=1;
+    }
+    return 0;
 }

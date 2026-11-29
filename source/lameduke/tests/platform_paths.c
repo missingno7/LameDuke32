@@ -1,14 +1,40 @@
 /* Asset immutability and the legacy writable overlay are part of the port ABI. */
 #define LD_PLATFORM_IMPLEMENTATION
 #include "ld_platform.h"
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 
 volatile unsigned char keystatus[256];
-void timerhandler(void) {}
+static unsigned timer_callbacks;
+void timerhandler(void) { ++timer_callbacks; }
 void ld_audio_poll(void) {}
 
 static void check(int condition, const char *message)
 {
     if (!condition) { fprintf(stderr, "platform paths: %s\n", message); exit(1); }
+}
+
+static void check_timer_interval(double expected_hz, unsigned milliseconds)
+{
+    LARGE_INTEGER begin, end, frequency;
+    unsigned before = timer_callbacks;
+    double expected;
+    QueryPerformanceFrequency(&frequency);
+    QueryPerformanceCounter(&begin);
+    ld_sleep(milliseconds);
+    QueryPerformanceCounter(&end);
+    expected = (double)(end.QuadPart-begin.QuadPart)*expected_hz/frequency.QuadPart;
+    check(timer_callbacks-before+2 >= expected && timer_callbacks-before <= expected+2,
+          "wall clock delivered the wrong number of timer callbacks");
+}
+
+static void check_timer(double expected_hz)
+{
+    timer_callbacks = 0;
+    ld_timer_start(); check_timer_interval(expected_hz, 1000); ld_timer_stop();
+    unsigned stopped = timer_callbacks;
+    ld_sleep(30);
+    check(timer_callbacks == stopped, "stopped timer delivered callbacks");
 }
 
 int main(void)
@@ -45,11 +71,25 @@ int main(void)
     check(_write(fd, "B", 1) == 1, "cannot write user overlay"); _close(fd);
     fd = ld_open("settings.tmp", O_RDONLY);
     check(fd >= 0 && _read(fd, &value, 1) == 1 && value == 'B', "overlay read priority failed");
-    _close(fd); ld_platform_shutdown();
+    _close(fd);
+    check_timer(120.0);
+    ld_timer_set_bios_chain(1);
+    check(ld_timer_hz() > 18.2 && ld_timer_hz() < 18.21, "incorrect BIOS chain rate");
+    check_timer(1193182.0/65536.0);
+    ld_timer_set_bios_chain(0);
+    check(ld_timer_hz() == 120.0, "timer did not restore the non-music rate");
+    ld_timer_start();
+    check_timer_interval(120.0, 100);
+    ld_timer_set_bios_chain(1);
+    check_timer_interval(1193182.0/65536.0, 150);
+    ld_timer_set_bios_chain(0);
+    check_timer_interval(120.0, 100);
+    ld_timer_stop();
+    ld_platform_shutdown();
     check(ld_platform_init("obj/lameduke/path-test/assets/", "obj/lameduke/path-test/assets/blocked-user/", 1) == -1,
           "user overlay inside the asset root must be rejected");
     check(_access("obj/lameduke/path-test/assets/blocked-user", 0) == -1,
           "rejected overlay modified the asset tree");
-    puts("LameDuke platform path checks passed");
+    puts("LameDuke platform path and timer checks passed");
     return 0;
 }

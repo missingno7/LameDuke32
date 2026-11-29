@@ -51,6 +51,8 @@ int ld_quit_requested(void);
 void ld_timer_start(void);
 void ld_timer_stop(void);
 void ld_timer_tick(void);
+void ld_timer_set_bios_chain(int enabled);
+double ld_timer_hz(void);
 void ld_mouse_read(short *dx, short *dy, short *buttons);
 int ld_mouse_available(void);
 void ld_sleep(unsigned milliseconds);

@@ -16,6 +16,7 @@ static char map_alias_name[16];
 static int quitting, timer_running;
 static LARGE_INTEGER frequency, timer_origin;
 static uint64_t timer_delivered;
+static unsigned timer_rate = 120, timer_divisor = 1;
 static short mouse_x, mouse_y, mouse_buttons;
 static int mouse_available;
 extern volatile unsigned char keystatus[256];
@@ -286,6 +287,20 @@ void ld_timer_start(void)
 }
 void ld_timer_stop(void) { timer_running = 0; }
 void ld_timer_tick(void) { timerhandler(); }
+double ld_timer_hz(void) { return (double)timer_rate / timer_divisor; }
+
+void ld_timer_set_bios_chain(int enabled)
+{
+    unsigned rate = enabled ? 1193182u : 120u;
+    unsigned divisor = enabled ? 65536u : 1u;
+    if (timer_rate == rate && timer_divisor == divisor) return;
+    /* TaskMan captures INT 8 when the first MIDI task starts. Its old-vector
+     * chain runs once per 65536 PIT clocks; the game's handler itself still
+     * performs the original six clock/input updates when music is enabled. */
+    if (timer_running) ld_pump_events();
+    timer_rate = rate; timer_divisor = divisor;
+    QueryPerformanceCounter(&timer_origin); timer_delivered = 0;
+}
 
 void ld_pump_events(void)
 {
@@ -298,7 +313,8 @@ void ld_pump_events(void)
     if (timer_running) {
         LARGE_INTEGER now; uint64_t due;
         QueryPerformanceCounter(&now);
-        due = (uint64_t)(now.QuadPart - timer_origin.QuadPart) * 120 / frequency.QuadPart;
+        due = (uint64_t)(now.QuadPart - timer_origin.QuadPart) * timer_rate /
+              ((uint64_t)frequency.QuadPart * timer_divisor);
         while (timer_delivered < due) { ++timer_delivered; ld_timer_tick(); }
     }
 }

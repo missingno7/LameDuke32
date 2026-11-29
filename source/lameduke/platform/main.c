@@ -24,8 +24,8 @@ static void pace_demo(LARGE_INTEGER origin, LARGE_INTEGER frequency, uint32_t ti
     LARGE_INTEGER now;
     do {
         QueryPerformanceCounter(&now);
-        if ((uint64_t)(now.QuadPart-origin.QuadPart)*120 >=
-            (uint64_t)ticks*frequency.QuadPart) break;
+        if ((double)(now.QuadPart-origin.QuadPart)*ld_timer_hz() >=
+            (double)ticks*frequency.QuadPart) break;
         ld_sleep(1);
     } while (!ld_quit_requested());
 }

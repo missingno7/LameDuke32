@@ -166,3 +166,10 @@ explicit packing, replace mutable string literals with writable arrays, and
 translate register-ABI/self-modifying raster primitives into C. The raster
 shade/count/shift mistakes found during bootstrap belong to this port. They
 should not be attributed to the reconstruction.
+
+The bootstrap audio bridge also initially invoked the music-enabled game
+handler at 120 callbacks/second, even though DOS TaskMan chains it at the BIOS
+rate after the first song starts. The native bridge now models that cadence
+explicitly; the six-tick game handler remains unchanged. This was a native
+platform integration defect. The reference's TaskMan source already preserves
+the correct chaining behavior; see [COMPATIBILITY.md](COMPATIBILITY.md).

@@ -34,6 +34,28 @@ at one cursor must not become broad constants.
 
 ## Native comparison policy
 
+### Music and the physical timer
+
+The DOS TaskMan scheduler takes ownership of INT 8 when MIDI playback first
+schedules a task. Its service-count accumulator chains the previously installed
+game handler once per 65,536 PIT clocks, about 18.2 times per second. The game's
+unchanged music-enabled handler counts six clock/input ticks per callback.
+`MUSIC_Init` alone does not install TaskMan, and terminating or pausing a song
+does not uninstall it. This is supported by the reference's
+`src/audiolib/midi.c`, `task_man.c` and `docs/COMMENTS.md`; it is source-derived
+evidence, not a new physical DOS timing measurement.
+
+The native bridge keeps 120 callbacks per second before the first successful
+song, then selects `1193182/65536` callbacks per second until audio shutdown.
+WinMM handles MIDI independently; the platform pump models the old-handler
+cadence without reproducing individual MIDI service-IRQ spacing. Visible demo
+pacing uses that same clock profile. The accepted headless DOS comparisons use
+audio disabled and controlled timer pulses, so their frame schedules are
+unaffected. Native timer-count and real MIDI lifecycle checks cover this
+transition; audio-enabled whole-game DOS equality is not claimed.
+
+### Simulation-return comparison
+
 The deterministic demo runner takes an eight-byte effective input record in
 the original order (`syncvel`, `syncsvel`, `syncangvel`, `synctics`, then the
 masked little-endian `syncbits`). It applies one `domovethings()` update and

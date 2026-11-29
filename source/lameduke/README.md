@@ -85,7 +85,7 @@ captures. `--steps N` limits demo playback to a prefix for shorter debugging
 runs. `--sound` enables the native VOC and MIDI playback layer. `--help` lists
 the current command-line options. Interactive runs read relative raw mouse
 movement through Win32 and save user settings in `--userdir` on normal exit.
-Visible demo playback follows the recorded 120 Hz timing; headless playback
+Visible demo playback is paced using the original clock profile; headless playback
 runs without the wall-clock delay and keeps the same simulation/render schedule.
 
 ## Validation
@@ -144,6 +144,8 @@ excluded. The remaining changed bytes are LASERSITE sprite positions and
 sizes produced from missed-ray stack values. Those values still need an
 explicit model of the original DOS stack writes. The first milestone is not
 complete.
+The comparison profile uses the original `/d` debug behavior and disables
+audio, matching the accepted reference captures.
 
 The pinned bootstrap results are in
 [VALIDATION.md](../../docs/lameduke/VALIDATION.md). The original camera-index
