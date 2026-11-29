@@ -3,6 +3,27 @@
 This is a measured checkpoint for the historical game/renderer baseline.
 Shared NBlood/Rednukem service integration is progressing incrementally.
 
+## Numeric invalid-index alias preparation
+
+The sector-query and sector-list adapter now maps audited negative indices
+through the original numeric address layout into live native arrays. Both
+optimization modes pass the compatibility checks, including cross-field wall
+head words, neighboring-byte preservation, dynamic tile/list backing, and
+the writable saved keyboard selector.
+
+The archived executables are `obj/lameduke/lameduke32-numeric-alias-debug.exe`
+(SHA-256 `3eed4ce3267682c4bc9e15f214614a537a07f5ac1895d4baffc01b73ee7a2253`)
+and `obj/lameduke/lameduke32-numeric-alias-release.exe`
+(`f089982c4047fbab2436fb4f7433e906bd3ee8288f37e140e46ad11301c6b194`).
+Each completed the eight shipped demos (1 strict equal, 7 cosmetic-only) and
+all five focused failing recordings with exact schedules. No unsupported-view
+diagnostic occurred. The same five unexplained fields/cursors remain: this is
+preparation for the stack producers, not a compatibility resolution.
+Receipts are in `obj/lameduke/validation/` under
+`shipped-numeric-alias-{debug,release}` and
+`additional-numeric-alias-{debug,release}`. The previous complete 75-recording
+checkpoint below remains the full-suite measurement.
+
 ## Shared native audio checkpoint
 
 The game now uses shared AudioLib for effects and MIDI through a sized native

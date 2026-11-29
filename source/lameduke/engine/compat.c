@@ -1,6 +1,9 @@
 /* Narrow source-layout compatibility for confirmed original out-of-bounds reads. */
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "build.h"
 #include "ld_compat.h"
 
@@ -41,13 +44,73 @@ struct walltype *ld_legacy_wall(short index)
     return &wall[index];
 }
 
-/* In the historical packed image, sector[-1] spans bytes 1..37 of the last
- * sprite record. Keep this exact adjacent-record alias for observed reads. */
+/* Numeric regions of the accepted original image. Invalid sector indices can
+ * address these arrays: their contents must remain the live game data, not a
+ * snapshot or a native-linker adjacency. Keep this map deliberately bounded;
+ * pointer-bearing DOS storage needs a separate representation before use. */
+static unsigned char *legacy_numeric_view(uint32_t address, size_t width)
+{
+    struct region { uint32_t address; unsigned char *data; size_t size; };
+    const struct region regions[] = {
+        { UINT32_C(0x37ab90), (unsigned char *)nextspritesect, sizeof(nextspritesect) },
+        { UINT32_C(0x37cb90), (unsigned char *)prevspritesect, sizeof(prevspritesect) },
+        { UINT32_C(0x37eb90), (unsigned char *)tilesizx, sizeof(tilesizx) },
+        { UINT32_C(0x380b90), (unsigned char *)tilesizy, sizeof(tilesizy) },
+        { UINT32_C(0x390f10), (unsigned char *)extra, sizeof(extra) },
+        { UINT32_C(0x39af10), (unsigned char *)sprite, sizeof(sprite) },
+        { UINT32_C(0x3c0f10), (unsigned char *)sector, sizeof(sector) },
+        { UINT32_C(0x3ca310), (unsigned char *)wall, sizeof(wall) },
+    };
+    size_t i;
+
+    for (i = 0; i < sizeof(regions) / sizeof(regions[0]); ++i) {
+        uint32_t offset = address - regions[i].address;
+        if (width <= regions[i].size && offset <= regions[i].size - width)
+            return regions[i].data + offset;
+    }
+    fprintf(stderr, "Unmodeled original LameDuke numeric view: 0x%08lx (%lu bytes)\n",
+            (unsigned long)address, (unsigned long)width);
+    abort();
+}
+
+/* sector[-1] spans bytes 1..37 of the last sprite record. More negative
+ * indices left in unwritten hitscan outputs reach sprite-list/tile arrays.
+ * All aliases are calculated from record stride and the original addresses. */
 struct sectortype *ld_legacy_sector(short index)
 {
+    if (index >= 0 && index < MAXSECTORS)
+        return &sector[index];
+    return (struct sectortype *)legacy_numeric_view(
+        UINT32_C(0x3c0f10) + (uint32_t)(int32_t)index * sizeof(struct sectortype),
+        sizeof(struct sectortype));
+}
+
+/* headspritesect[-1] is the saved keyboard vector's selector. Other negative
+ * heads reach packed wall-tail words, sometimes across field boundaries.
+ * memcpy preserves those exact two bytes without unaligned short accesses. */
+static short legacy_keyboard_selector = 128;
+
+short ld_legacy_sector_head(short index)
+{
+    short value;
+    if (index >= 0 && index <= MAXSECTORS)
+        return headspritesect[index];
     if (index == -1)
-        return (struct sectortype *)((unsigned char *)&sprite[MAXSPRITES - 1] + 1);
-    return &sector[index];
+        return legacy_keyboard_selector;
+    memcpy(&value, legacy_numeric_view(UINT32_C(0x410e3c) + (uint32_t)(int32_t)index * 2,
+                                      sizeof(value)), sizeof(value));
+    return value;
+}
+
+void ld_legacy_set_sector_head(short index, short value)
+{
+    if (index >= 0 && index <= MAXSECTORS)
+        headspritesect[index] = value;
+    else if (index == -1)
+        legacy_keyboard_selector = value;
+    else
+        memcpy(legacy_numeric_view(UINT32_C(0x410e3c) + (uint32_t)(int32_t)index * 2,
+                                   sizeof(value)), &value, sizeof(value));
 }
 
 /* PLAYER's original header declared this as long, but the callee returned

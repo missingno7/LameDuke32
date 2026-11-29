@@ -4628,10 +4628,6 @@ animateoffs(short tilenum)
 	return(offs);
 }
 
-/* In the DOS binary headspritesect[-1] aliases oldkeyhandler's initial
-   selector word. Model that exact legacy adjacency without C out-of-bounds access. */
-static short doslegacysectorhead = 128;
-
 initspritelists()
 {
 	long i;
@@ -4664,14 +4660,12 @@ initspritelists()
 
 static short getsectorhead(short sectnum)
 {
-	if (sectnum == -1) return(doslegacysectorhead);
-	return(headspritesect[sectnum]);
+	return(ld_legacy_sector_head(sectnum));
 }
 
 static void setsectorhead(short sectnum, short value)
 {
-	if (sectnum == -1) doslegacysectorhead = value;
-	else headspritesect[sectnum] = value;
+	ld_legacy_set_sector_head(sectnum, value);
 }
 
 insertsprite(short sectnum, short statnum)

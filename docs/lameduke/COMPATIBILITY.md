@@ -34,6 +34,20 @@ a complete model for arbitrary stack history or malformed worlds. In
 particular, crane X/Y values observed on one route and the pistol word observed
 at one cursor must not become broad constants.
 
+The numeric alias adapter now calculates sector and sector-head views from
+the accepted original address profile. It maps only audited numeric arrays
+onto their live native backing: the sector links, tile dimensions, extras,
+sprites, sectors and walls. It does not copy DOS pointer-bearing storage.
+For example, `sector[-7540]` spans `prevspritesect` bytes 444 through 480;
+`sector[-6996]` spans `tilesizy` bytes 4188 through 4224. The matching negative
+sector heads address packed wall-tail words. Head reads/writes use `memcpy`,
+including words that cross field boundaries, and preserve neighboring bytes.
+The saved keyboard selector at head -1 remains a separate writable word.
+Unmapped views stop with an explicit diagnostic instead of using native
+linker placement. This prepares the invalid-start paths for modeled output
+producers; it does not supply their missing stack values or resolve their
+existing differential failures.
+
 The additional `certL3-DRONE1-2` witness narrows the pistol mismatch's effect.
 At cursor 71, sprite 175 is an active status-4 tile-1210 spark with shade -15;
 its `yvel` is 128 in DOS and −2816 natively. In `moveweapons`, the next update
