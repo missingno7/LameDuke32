@@ -66,6 +66,28 @@ int main(void)
     check("camera alias preserves signed word", ld_legacy_sprite_angle(-1), -1234);
     check("valid camera sprite angle", ld_legacy_sprite_angle(0), 321);
 
+    {
+        struct walltype *prior = ld_legacy_wall(-1);
+        unsigned char *expected = (unsigned char *)sector + sizeof(sector) - sizeof(struct walltype);
+        unsigned char before[8], after[8];
+        long value = 0x12345678;
+        wall[4].x = 0x76543210;
+        check("valid wall index preserves identity", (long)(uintptr_t)ld_legacy_wall(4),
+              (long)(uintptr_t)&wall[4]);
+        check("prior wall aliases sector tail", (long)(uintptr_t)prior, (long)(uintptr_t)expected);
+        memset(expected - 2, 0x5a, sizeof(before));
+        memcpy(before, expected - 2, sizeof(before));
+        memcpy(&prior->x, &value, sizeof(value));
+        memcpy(after, expected - 2, sizeof(after));
+        check("wall[-1].x alias is the exact four-byte cell", (long)(uintptr_t)&prior->x,
+              (long)(uintptr_t)expected);
+        if (memcmp(before, after, 2) != 0 || memcmp(before + 6, after + 6, 2) != 0 ||
+            memcmp(expected, &value, sizeof(value)) != 0) {
+            fputs("wall[-1] tail alias touched neighboring bytes\n", stderr);
+            return 1;
+        }
+    }
+
     puts("LameDuke compatibility adapter checks passed");
     return 0;
 }

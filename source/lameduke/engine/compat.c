@@ -18,12 +18,25 @@ typedef char ld_extra_tag_alias_offset[
     offsetof(struct extratype, tag) == 0 ? 1 : -1];
 typedef char ld_sector_ceiling_legacy_stride[
     sizeof(struct sectortype) == 37 ? 1 : -1];
+typedef char ld_legacy_wall_adjacent_extent[
+    sizeof(sector) == MAXSECTORS * sizeof(struct sectortype) &&
+    sizeof(struct walltype) == 35 ? 1 : -1];
 
 long ld_legacy_sprite_angle(short index)
 {
     if (index == -1)
         return extra[MAXEXTRAS - 2].tag[0];
     return sprite[index].ang;
+}
+
+/* In the original image wall immediately followed sector. The sliding-door
+ * path can form wall[-1], which therefore aliases the final 35 bytes of the
+ * sector array. Recreate only that observed one-record boundary alias. */
+struct walltype *ld_legacy_wall(short index)
+{
+    if (index == -1)
+        return (struct walltype *)((unsigned char *)sector + sizeof(sector) - sizeof(struct walltype));
+    return &wall[index];
 }
 
 /* PLAYER's original header declared this as long, but the callee returned

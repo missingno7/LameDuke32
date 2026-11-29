@@ -133,13 +133,13 @@ not a pass claim for every recording in the reconstruction corpus.
 
 ### Canonical additional capture corpus
 
-The current shared-input debug build was run against all canonical
+The wall-alias debug and release builds were run against all canonical
 `replay/cert*` captures, excluding shipped `cert0`–`cert7`; `prefix-*` and
 non-`cert` pilot directories were not selected. The runner deduplicated the
 identical `certsample` / `certN2.route` startup configuration, so 76 selected
 IDs produced 75 native replays (27,465 stored DMO inputs). Every selected
 recording's base asset, alias, and SETUP hashes matched its `inputs.json`, and
-all 75 native/DOS schedules matched exactly. `certsample` was deduplicated
+both builds matched all 75 native/DOS schedules exactly. `certsample` was deduplicated
 against `certN2.route` only after confirming identical startup/SETUP/alias
 metadata and identical DOS oracle hashes: `steps.bin`
 `843abef97fda3584dcefc7ee895603eeb79399f83c944c477eedfbb1cf0b1815`,
@@ -152,39 +152,39 @@ metadata and identical DOS oracle hashes: `steps.bin`
 |---|---:|
 | Selected IDs | 76 |
 | Unique native replays | 75 |
-| Equal under strict state comparison | 47 |
-| Raw strict divergent | 28 |
+| Strict-equal in debug and release | 52 |
+| Raw strict divergent in both builds | 23 |
 | Cosmetic-only under explicit hidden-LASERSITE policy | 18 |
-| Unexplained state differences | 10 |
-| Complete passes with the explicit policy | 65 |
+| Unexplained state differences in both builds | 5 |
+| Complete passes with the explicit policy | 70 |
 | Exact schedule matches | 75 / 75 |
 | Deduplicated capture | `certsample` → `certN2.route` |
 
-The 10 unexplained first differences are preserved individually below. The
+The five remaining unexplained first differences are preserved below. The
 sprite fields remain unexplained; no additional LASERSITE exception is implied
-by these results.
+by these results. Debug and release agree on the affected captures and counts,
+although the first field can vary with build layout in `certcourse-N2`.
 
-| Capture(s) | Cursor | First unexplained field | Native | DOS |
-|---|---:|---|---:|---:|
-| `certcourse-N2` | 91 | `sprite[222].y` | 14319 | 14322 |
-| `certflight-O1` | 460 | `sprite[266].x` | 5661755 | 3790788 |
-| `certL2-slime-gate` | 163 | `sprite[264].x` | 5661667 | 218 |
-| `certL3-DRONE1-2` | 71 | `sprite[175].yvel` | −2816 | 128 |
-| `certL4-JELLYFISH-1` through `-5` | 21 | `animateptr[60]` | 8871485 | 3973869 |
-| `certnavL2` | 391 | `sprite[264].x` | 5661650 | 11 |
+| Capture | Cursor | Debug first field/value | Release first field/value | DOS value |
+|---|---:|---|---|---:|
+| `certcourse-N2` | 91 | `sprite[222].y` = 14319 | `sprite[222].x` = 61120 | 14322 / 46629 respectively |
+| `certflight-O1` | 460 | `sprite[266].x` = 12411991 | `sprite[266].x` = 14086 | 3790788 |
+| `certL2-slime-gate` | 163 | `sprite[264].x` = 12411903 | `sprite[264].x` = 41537 | 218 |
+| `certL3-DRONE1-2` | 71 | `sprite[175].yvel` = −2816 | `sprite[175].yvel` = 28675 | 128 |
+| `certnavL2` | 391 | `sprite[264].x` = 12411886 | `sprite[264].x` = 36144 | 11 |
 
-The repeated L4 difference is a live animation pointer: `animatecnt` is 116
-in both snapshots at cursor 21, so slot 60 is active. Sector state first
-differs at cursor 22. This remains unexplained and strict; the raw state and
-sector changes are not excluded. The L3 difference is the previously noted
-audio-observable missed-hitscan path. The other sprite rows also remain
-unclassified pending their own provenance checks.
+All five L4-JELLYFISH captures now compare strictly equal in both builds,
+including animation pointers and sector state. The L3 difference is the
+previously noted audio-observable missed-hitscan path. The other sprite rows
+remain unexplained pending their own provenance checks.
 
-The corpus receipt, including raw strict statuses, opt-in classifications,
-per-extent counts, aliases and hashes, is
-`obj/lameduke/validation/additional-canonical-shared-input-debug/additional-recordings.json`.
-It records shared-input debug executable SHA-256
-`98345cf8673d8c6ea588a1d6d012335e7a368ee36c2011ef5a0d88f1551db2f0`.
+Corpus receipts, including raw strict statuses, opt-in classifications,
+per-extent counts, aliases, source hashes and DOS oracle hashes, are
+`obj/lameduke/validation/additional-wall-alias-debug/additional-recordings.json`
+and `obj/lameduke/validation/additional-wall-alias-release/additional-recordings.json`.
+The debug executable SHA-256 is
+`1c5d8ed578bf8e250e3f15692c5bccf3d7fbd9124f98e33300bcc7c81e4187e5`; release
+is `5ae73638dae85fbbaa6ef7ffea749b683777ff594100d28fba1493d74ed8edca`.
 
 ## Live timing
 

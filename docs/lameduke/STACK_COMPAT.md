@@ -84,6 +84,61 @@ return-address value additionally depends on the original linked code
 address. Rebuild writer evidence shows different stack homes and a relocated
 return address.
 
+### L2 cursor-163 invalid-start `hitsect` witness
+
+A bounded original-only capture now identifies the immediate producer of the
+first unexplained L2 slime-gate LASERSITE at cursor 163. The player starts the
+tracer with sector `-1`; the captured original `hitscan` arguments are
+`(x,y,z,sectnum,xv,yv,zv) = (41628, 6324, -28096, -1, 11549, 11620, 8192)`.
+`hitscan` returns through its input-sector `-1` early exit without writing
+`hitsect`. The tracer then reads the low word at stack address `0x41d8a4` as
+`0xe28c` (`-7540`) and passes it to EGS. The saved output pointer at the
+captured `hitscan` entry confirms that this address is `&hitsect`.
+
+The accepted observer write-watch records the last overlapping write to that
+home at 10,284.782 ms: a dword store of `0x0026e28c` from `push ecx` at
+`deletespritesect+1` (`0x227ca4`). At that function entry, ECX is
+`0x0026e28c` and the sprite argument is 264. An immediately preceding
+`deletespritestat` prologue first saved the same ECX value to this home; the
+later `deletespritesect` prologue overwrote it and is the last writer. The DOS
+globals at the `deletespritesect` entry show `insptr=0x26e284`,
+`scriptptr=0x26e75c`, and `parsing_actor=0`. The original script base is
+`0x26b6c8`; the word before `insptr` is opcode 22 (`CON_KILLIT`), and the
+word at `insptr` is opcode 4 (`CON_ENDA`). Thus the saved ECX value is the
+active script pointer plus eight bytes. It is not a write by `hitscan` or a
+defined sector result.
+
+The timing and source path agree: `domovethings` runs `moveexplosions` before
+`processinput`; `moveexplosions` runs the status-5 LASERSITE through
+`execute`; `GAME.CON` defines the LASERSITE actor as `killit`; and the killit
+path reaches `deletesprite(264)` and its sector/status list removals before
+the cursor's tracer call. That tracer reuses sprite 264. The immediate
+residue therefore comes from the preceding LASERSITE killit script position.
+
+The evidence is a single same-cursor writer chain, not a general rule for
+invalid-start shots. Reproducing it natively would require mapping the current
+native script pointer to a canonical original script address and preserving
+writer precedence for the relevant DOS stack home. The DOS and native script
+arrays have different absolute placements, and this capture does not establish
+that the same offset and register-save sequence holds for other deletions or
+later callers. The native cursor-163 trace does contain the same `KILLIT,
+ENDA` words at the corresponding script-array offset, but its end-of-step
+`insptr` reflects later actor execution; a deletion-time native capture is
+still needed to validate that mapping. Keep invalid-start paths strict; do not
+inject `-7540` or generalize a per-cursor hook. The resulting out-of-range EGS
+sector also affects sprite/list storage: the L2 diagnosis records tail-wall
+writes and a `prevspritesect[0]` difference that persists after the level
+returns to the board. These effects are not classified as inert.
+
+The receipt is
+`obj/lameduke/stack-compat/l2-hitsect-writer/L2-cursor163-hitsect-writer.json`.
+The watch log, register snapshots, script/global dumps, and disassembly are
+under the same scratch directory. The capture used the accepted stock DOSBox-X
+observer (`e5b9a81acb208bab48cb01a7dac9691cd06674fac877abce54e4693ece6dbff9`),
+the exact L2 DMO (`64d3cc85d33e61c3df65861a3726eed4754a3b67c0564dea3548b1d53b025141`),
+and SETUP (`75cd70838029e126480da808f3cc27214065962b1b58198d9257dd36f8f74fc1`).
+The reconstruction reference tree was not modified.
+
 ### Decoded producer semantics and frame map
 
 The original executable resolves the saved values more precisely than the

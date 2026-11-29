@@ -4,7 +4,9 @@
    operatesector code. Sector lotag bit 0x8000 = open/moving state, 0x4000 = locked. */
 
 #include <stdlib.h>
+#include <string.h>
 #include "sector.h"
+#include "ld_compat.h"
 
 extern void qsetmode640350(void);
 
@@ -61,7 +63,7 @@ void doanimations(long numtics)
     long i, p, animval;
 
     for (i = animatecnt - 1; i >= 0; i--) {
-        animval = *animateptr[i];
+        memcpy(&animval, animateptr[i], sizeof(animval));
         if (animval < animategoal[i]) {
             animval += animatevel[i] * numtics;
             for (p = connecthead; p >= 0; p = connectpoint2[p])
@@ -90,7 +92,7 @@ void doanimations(long numtics)
                 animval = animategoal[i];
             }
         }
-        *animateptr[i] = animval;
+        memcpy(animateptr[i], &animval, sizeof(animval));
         if (animval == animategoal[i]) {
             animatecnt--;
             animateptr[i] = animateptr[animatecnt];
@@ -315,42 +317,49 @@ void operatesectors(short sn, short ii)
             }
 
         for (daz = 0; daz < 2; daz++) {
-            if (wall[door[daz]].x == cx && wall[door[daz]].y == cy) {
+            walltype *door_wall = ld_legacy_wall((short)door[daz]);
+            if (door_wall->x == cx && door_wall->y == cy) {
                 prev = door[daz] - 1;
                 if (prev < first)
                     prev = last;
-                dx = ((wall[prev].x + wall[wall[door[daz]].point2].x) >> 1) - wall[door[daz]].x;
-                dy = ((wall[prev].y + wall[wall[door[daz]].point2].y) >> 1) - wall[door[daz]].y;
+                walltype *previous_wall = ld_legacy_wall(prev);
+                walltype *point2_wall = ld_legacy_wall(door_wall->point2);
+                dx = ((previous_wall->x + point2_wall->x) >> 1) - door_wall->x;
+                dy = ((previous_wall->y + point2_wall->y) >> 1) - door_wall->y;
                 if (dx != 0) {
-                    displacement = wall[wall[wall[door[daz]].point2].point2].x;
-                    displacement -= wall[wall[door[daz]].point2].x;
-                    setanimation(sn, &wall[door[daz]].x, wall[door[daz]].x + displacement, sp);
-                    setanimation(sn, &wall[prev].x, wall[prev].x + displacement, sp);
-                    setanimation(sn, &wall[wall[door[daz]].point2].x, wall[wall[door[daz]].point2].x + displacement, sp);
+                    walltype *point2point2_wall = ld_legacy_wall(point2_wall->point2);
+                    displacement = point2point2_wall->x;
+                    displacement -= point2_wall->x;
+                    setanimation(sn, &door_wall->x, door_wall->x + displacement, sp);
+                    setanimation(sn, &previous_wall->x, previous_wall->x + displacement, sp);
+                    setanimation(sn, &point2_wall->x, point2_wall->x + displacement, sp);
                     spritesound(6, ii);
                 } else if (dy != 0) {
-                    displacement = wall[wall[wall[door[daz]].point2].point2].y;
-                    displacement -= wall[wall[door[daz]].point2].y;
-                    setanimation(sn, &wall[door[daz]].y, wall[door[daz]].y + displacement, sp);
-                    setanimation(sn, &wall[prev].y, wall[prev].y + displacement, sp);
-                    setanimation(sn, &wall[wall[door[daz]].point2].y, wall[wall[door[daz]].point2].y + displacement, sp);
+                    walltype *point2point2_wall = ld_legacy_wall(point2_wall->point2);
+                    displacement = point2point2_wall->y;
+                    displacement -= point2_wall->y;
+                    setanimation(sn, &door_wall->y, door_wall->y + displacement, sp);
+                    setanimation(sn, &previous_wall->y, previous_wall->y + displacement, sp);
+                    setanimation(sn, &point2_wall->y, point2_wall->y + displacement, sp);
                     spritesound(6, ii);
                 }
             } else {
                 prev = door[daz] - 1;
                 if (prev < first)
                     prev = last;
-                dx = ((wall[prev].x + wall[wall[door[daz]].point2].x) >> 1) - wall[door[daz]].x;
-                dy = ((wall[prev].y + wall[wall[door[daz]].point2].y) >> 1) - wall[door[daz]].y;
+                walltype *previous_wall = ld_legacy_wall(prev);
+                walltype *point2_wall = ld_legacy_wall(door_wall->point2);
+                dx = ((previous_wall->x + point2_wall->x) >> 1) - door_wall->x;
+                dy = ((previous_wall->y + point2_wall->y) >> 1) - door_wall->y;
                 if (dx != 0) {
-                    setanimation(sn, &wall[door[daz]].x, cx, sp);
-                    setanimation(sn, &wall[prev].x, cx + dx, sp);
-                    setanimation(sn, &wall[wall[door[daz]].point2].x, cx + dx, sp);
+                    setanimation(sn, &door_wall->x, cx, sp);
+                    setanimation(sn, &previous_wall->x, cx + dx, sp);
+                    setanimation(sn, &point2_wall->x, cx + dx, sp);
                     spritesound(6, ii);
                 } else if (dy != 0) {
-                    setanimation(sn, &wall[door[daz]].y, cy, sp);
-                    setanimation(sn, &wall[prev].y, cy + dy, sp);
-                    setanimation(sn, &wall[wall[door[daz]].point2].y, cy + dy, sp);
+                    setanimation(sn, &door_wall->y, cy, sp);
+                    setanimation(sn, &previous_wall->y, cy + dy, sp);
+                    setanimation(sn, &point2_wall->y, cy + dy, sp);
                     spritesound(6, ii);
                 }
             }

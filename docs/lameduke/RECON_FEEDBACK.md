@@ -151,6 +151,20 @@ reconstruction. Strict reports remain intact; the optional cosmetic classifier
 covers only the reviewed marker fields and retained free-slot values with
 observed provenance. It does not relax gameplay fields or invalid-start paths.
 
+The strict L2 slime-gate witness at cursor 163 narrows one invalid-start
+producer without resolving it globally. The original player enters the tracer
+with `cursectnum=-1`; `hitscan` leaves `hitsect` untouched, and the tracer reads
+`-7540` from its old stack home. A same-cursor observer watch traces that word
+to `push ecx` in `deletespritesect` while `moveexplosions` deletes the previous
+LASERSITE through its CON `killit` command. At that point ECX is
+`insptr+8` in the original script array. This makes the immediate residue
+source concrete, but a native model would still need canonical original-script
+address mapping and stack-writer precedence. The strict comparison remains in
+place: EGS receives an out-of-range sector, and the associated list writes
+include a `prevspritesect[0]` difference that persists after the level returns
+to the board. See the cursor-specific receipt and limits in
+[STACK_COMPAT.md](STACK_COMPAT.md).
+
 ### O2 — sector-list index −1 aliases the saved keyboard vector
 
 In the accepted DOS layout, `headspritesect` is at runtime `0x410e3c`, directly
@@ -191,6 +205,31 @@ coordinate at cursor 94. This confirms an original out-of-bounds layout
 behavior, not a new reconstruction-logic defect; leave the reconstruction's
 script and interpreter behavior unchanged. The correction does not make the
 other demo differences disappear.
+
+### O4 — missing sliding-door wall aliases the sector tail
+
+All five `certL4-JELLYFISH-1` through `-5` captures create an active animation
+at cursor 21 with `animatecnt=116` and `animateptr[60]=0x3ca2ed`. The accepted
+original wall base is `0x3ca310`; the pointer is exactly `wall[-1].x`, one
+35-byte wall record before it. The original sector extent ends at that wall
+base, so the target is sector 1023, byte offset 2. L4 has 578 active sectors.
+From cursor 22 the animation changes this inactive sector-tail storage.
+
+The source sliding-door routine (sector lotag 9) initializes its two door
+indices to -1 and still forms wall addresses when a scan leaves an entry
+unfilled. This is an original unchecked-index/layout behavior. The native
+wall base was `0x875e60` in the measured trace; its corresponding pointer
+`0x875e3d` addressed unrelated native storage, leaving the original sector-tail
+effect absent. This is not a reconstruction logic defect or a reason to
+change its matching door routine.
+
+The native adapter now represents that one-record adjacency explicitly in
+`ld_legacy_wall(-1)`, used for the door routine's field reads and animation
+addresses. Animation cells are copied with `memcpy`, retaining 32-bit values
+without unaligned `long *` dereferences. All five recordings then compare
+fully strict equal in debug and optimized builds, with no differing extents
+and matching schedules. The normalizer and cosmetic policy are unchanged.
+Receipts are under `obj/lameduke/validation/l4-wall-alias-{debug,release}`.
 
 ## Port-only issues, not reconstruction defects
 
