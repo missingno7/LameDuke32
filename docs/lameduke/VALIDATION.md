@@ -1,7 +1,61 @@
 # Native foundation validation
 
 This is a measured checkpoint for the historical game/renderer baseline.
-Shared NBlood/Rednukem platform integration remains the next architectural step.
+Shared NBlood/Rednukem service integration is progressing incrementally.
+
+## Original startup checkpoint
+
+Default launch now begins `MYDEMO_1.DMO` in MODE_DEMO and uses the original
+menus to enter a game. The tested Windows x86 archives are:
+
+- Debug: `obj/lameduke/lameduke32-original-startup-debug.exe`, SHA-256
+  `e3415dfbccb1251381fd4aebe03c2b6bf69b74699d9bc4f58e1bc1797e99b6fd`.
+- Optimized: `obj/lameduke/lameduke32-original-startup-release.exe`, SHA-256
+  `93874547d2b1dcf1e51271ba161e0e94358b0208664afd680cd0dd4cf4d9f410`.
+
+`--test-attract` and `--test-live` pass in both modes. Attract checks cover
+initial presentation, event-only polling, input bytes, the N−1 outer limit and
+zero-tic drain through record N, the full 1–7, 0 cycle, and mode transitions.
+The real-assets `--test-attract-assets` check also passes in both modes:
+natural demo1→demo2 rollover, Escape/main menu, actual new-game/episode/skill
+handlers into MODE_GAME, live pause and Quit to Main Menu back to demo1, and
+Q into MODE_END. It uses the real platform/game code with controlled clock
+and scan-code input, and sets the original debug flag to skip the modal bonus
+screen. Each run presents 2,089 attract frames and 9 live frames.
+Logs are under `obj/lameduke/validation/original-startup-tests`.
+
+Separate final-executable CLI checks use default startup without debug mode,
+with sound off and on, for both builds. All start on demo1's L6 map and return
+through the 12-frame budget in about 0.58 seconds. Their hashed commands and
+logs are in `obj/lameduke/validation/original-startup-cli/receipt.json`.
+These checks do not claim visible foreground cursor observation.
+
+A longer default session with sound enabled completed 2,100 frames in
+106.266 seconds and naturally advanced demo1 (L6) to demo2 (O4), using the
+real Windows performance-counter clock. Demo1 contains 12,540 recorded tics
+(104.5 seconds at 120 Hz). This checks clock continuity across the original
+level setup, beyond the controlled-clock integration test. Its receipt is
+`obj/lameduke/validation/original-startup-clock-rollover/receipt.json`.
+
+Both pinned executables retain the same complete differential results:
+
+| Suite | Strict equal | Cosmetic-only | Unexplained | Exact schedules |
+|---|---:|---:|---:|---:|
+| Eight shipped demos | 1 | 7 | 0 | 8/8 |
+| 75 unique additional captures | 52 | 18 | 5 | 75/75 |
+
+The opt-in policy therefore passes all eight shipped demos and 70 additional
+captures. The same five additional failures remain visible and strict; no
+comparison policy changed. The aggregate additional receipt intentionally has
+`status=failed` for those five cases. The optimized map sweep passes all
+29/29 boards. Receipts are under
+`obj/lameduke/validation/shipped-original-startup-{debug,release}/suite.json`,
+`additional-original-startup-{debug,release}/additional-recordings.json`, and
+`maps-original-startup-release/map-sweep.json` in that validation directory.
+The root `lameduke32.exe` is restored from the pinned debug archive above,
+with its matching `obj/lameduke/build.json` and verified source/header hashes.
+
+## Earlier foundation checkpoint
 
 Debug executable SHA-256: `e8d561eecc92703c9a626cee8210cc1cb2c6f647a2e2a86cf0036ee2e5b4f725`.
 
@@ -9,7 +63,7 @@ Optimized executable SHA-256: `c8bf986b63c06f2c35966b179fbc9246aa7ed311205a6054f
 
 Both are Windows x86 MinGW-w64 builds (`-O0` / `-O2`), archived under
 `obj/lameduke/lameduke32-foundation-*.exe`. The newer shared-input checkpoint
-below records the current executable.
+below records the subsequent executable.
 
 The original assets and `D:\Prog\lameduke_recon` remained read-only. Replay
 uses native `--debug`, matching the accepted DOS `/d` captures, audio disabled,
@@ -46,8 +100,8 @@ included in this exception.
 ## Shared-input integration checkpoint
 
 The native target now links the hardware mouse/cursor service also used by
-the modern Windows Raw Input frontend. The root executable is the tested
-debug build, SHA-256
+the modern Windows Raw Input frontend. The archived tested
+debug build has SHA-256
 `98345cf8673d8c6ea588a1d6d012335e7a368ee36c2011ef5a0d88f1551db2f0`.
 The optimized build is
 `aa0181af7dca8d85f38edcf960565e2d90d9c07085d29cac7925cfd1871c49b3`.
@@ -131,7 +185,7 @@ Full state, schedule, comparison and hash receipts are under
 before copying the reference SETUP overlay. This is a representative sample,
 not a pass claim for every recording in the reconstruction corpus.
 
-### Canonical additional capture corpus
+### Canonical additional capture corpus (wall-alias checkpoint)
 
 The wall-alias debug and release builds were run against all canonical
 `replay/cert*` captures, excluding shipped `cert0`–`cert7`; `prefix-*` and
@@ -160,7 +214,7 @@ metadata and identical DOS oracle hashes: `steps.bin`
 | Exact schedule matches | 75 / 75 |
 | Deduplicated capture | `certsample` → `certN2.route` |
 
-The five remaining unexplained first differences are preserved below. The
+The wall-alias builds' five remaining unexplained first differences are preserved below. The
 sprite fields remain unexplained; no additional LASERSITE exception is implied
 by these results. Debug and release agree on the affected captures and counts,
 although the first field can vary with build layout in `certcourse-N2`.
@@ -219,10 +273,10 @@ The EXEV reader was previously independently cross-checked against the
 reconstruction reader for all 2,064 demo-0 snapshots and the full field catalog.
 Portable primitives and WinMM VOC/MIDI lifecycle smoke tests also passed.
 
-Full captures and current reports are under
+Earlier foundation captures and reports are under
 `obj/lameduke/validation/shipped-foundation-debug` and
 `obj/lameduke/validation/shipped-foundation-release`. `comparison-reviewed.json`
-contains the current policy result; earlier raw reports remain beside it.
+contains that checkpoint's policy result; raw reports remain beside it.
 Matching hashed map receipts are under `maps-foundation-debug/map-sweep.json`
 and `maps-foundation-release/map-sweep.json` in that validation directory.
 Large/generated captures and game assets are not committed.

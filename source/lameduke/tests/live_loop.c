@@ -27,6 +27,8 @@ static char calls[512];
 static unsigned call_count, pumps, simulations, frames, menus_called;
 static unsigned timer_key_calls;
 static unsigned last_step_tics;
+static unsigned attract_begins;
+static int menu_result = -1;
 
 static void mark(char call)
 {
@@ -56,7 +58,15 @@ void cameratext(void) { mark('C'); }
 void overwritesprite(long x, long y, long t, long s, long o, long p)
 { (void)x; (void)y; (void)t; (void)s; (void)o; (void)p; mark('O'); }
 void pan3dsound(void) { mark('A'); }
-void menus(void) { ++menus_called; mark('M'); }
+void menus(void)
+{
+    ++menus_called;
+    mark('M');
+    if (menu_result >= 0) {
+        ps[myconnectindex].gm = menu_result;
+        menu_result = -1;
+    }
+}
 void getinput(short p)
 {
     (void)p;
@@ -81,6 +91,12 @@ void sendpacket(short p, unsigned char *data, short len)
 { (void)p; (void)data; (void)len; }
 void draw_pause_sign(void) { mark('Q'); }
 void playback(void) { mark('B'); }
+void ld_game_begin_attract(void)
+{
+    ++attract_begins;
+    totalclock = lockclock = 0; /* enterlevel(MODE_DEMO) rebase */
+    mark('B');
+}
 void enterlevel(unsigned char mode) { (void)mode; }
 void nextpage(void) { ++frames; mark('X'); }
 
@@ -207,6 +223,23 @@ int main(void)
     check(totalclock == before + 1, "live timer tick accelerated with MIDI enabled");
     check(timer_key_calls == i + 1, "live timer tick repeated the key ramp");
     check(strcmp(calls, "K") == 0, "live timer tick call order changed");
+
+    /* The original Demo menu action must hand control to the incremental
+       attract adapter instead of entering the blocking playback loop. */
+    ps[0].gm = MODE_GAME | MODE_MENU;
+    menu_result = MODE_DEMO;
+    clear_log(); call_at(5);
+    check(ld_game_live_frame() == 1, "Demo menu action did not return a transition frame");
+    check(attract_begins == 1 && strcmp(calls, "PNRMB") == 0,
+          "Demo menu did not begin attract mode in the original menu order");
+    check(ps[0].gm == MODE_DEMO, "Demo menu result was lost during attract startup");
+
+    /* The handoff rebases the live cursor after enterlevel resets both clocks. */
+    ps[0].gm = MODE_GAME;
+    i = simulations;
+    clear_log(); call_at(0);
+    check(ld_game_live_frame() == 0 && simulations == i && strcmp(calls, "P") == 0,
+          "live cadence did not rebase after returning from attract setup");
 
     puts("LameDuke live-loop cadence checks passed");
     return 0;

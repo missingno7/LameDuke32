@@ -153,6 +153,24 @@ serialization that retains the original layout. Widening every `long`, or
 allowing truncated native pointers, is not an acceptable shortcut. It is not
 claimed as implemented by this bootstrap.
 
+## Startup and original menu flow
+
+Default startup enters the original attract path, beginning with
+`MYDEMO_1.DMO` and cycling through 1–7, 0. `ld_attract.c` incrementally drives
+the existing `opendemoread`, `newgame`, `enterlevel`, simulation and presentation
+handlers. Escape and the original menus select New Game, episode and skill;
+returning from live play to the main menu starts a fresh attract sequence.
+Explicit `--load-map` and `--demo` remain diagnostic overrides.
+
+The adapter keeps stored input count N separate from the original outer limit
+N−1. The inner catch-up can consume record N when zero-tic inputs require it.
+It presents at most once before waiting for the next real clock interval;
+polling continues to pump events. This prevents repeated stateful renders in a
+fast native polling loop. Demo completion and the menu's Demo choice advance
+the original sequence after that wait. The original blocking `playback()` is
+not nested inside the native session loop, so quit handling and frame budgets
+remain effective. Controlled validation retains its separate clock path below.
+
 ## Playback order
 
 The original attract loop drains inputs while `totalclock > lockclock` and

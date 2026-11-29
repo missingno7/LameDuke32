@@ -10,6 +10,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "source" / "lameduke"
@@ -29,6 +30,9 @@ def main() -> int:
     parser.add_argument("--test-compat", action="store_true", help="build/run call-site legacy compatibility adapter checks")
     parser.add_argument("--test-live", action="store_true", help="build/run native live-loop cadence checks")
     parser.add_argument("--test-input", action="store_true", help="build/run shared mouse and native input adapter checks")
+    parser.add_argument("--test-attract", action="store_true", help="build/run attract-loop cadence and transition checks")
+    parser.add_argument("--test-attract-assets", type=Path, metavar="DIR",
+                        help="build/run the original demo/menu flow with real read-only game assets")
     parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
     args = parser.parse_args()
     if args.clean:
@@ -54,6 +58,13 @@ def main() -> int:
               "-I" + str(SOURCE / "include"), "-I" + str(SOURCE / "engine"),
               "-I" + str(SOURCE / "game"),
               "-I" + str(SHARED_MOUSE_HEADER.parent)]
+    if args.test_attract:
+        test_exe = OBJECTS / "attract-test.exe"
+        command = [compiler, *common, "-Wall", "-Wextra", "-Werror",
+                   str(SOURCE / "tests" / "attract.c"),
+                   str(SOURCE / "game" / "ld_attract.c"), "-o", str(test_exe)]
+        subprocess.run(command, check=True)
+        return subprocess.run([str(test_exe)], check=False).returncode
     if args.test_input:
         shared_tests = SHARED_MOUSE.parent.parent / "tests"
         cases = [
@@ -156,6 +167,16 @@ def main() -> int:
         return 1
     if args.compile_only:
         return 0
+    if args.test_attract_assets:
+        test_exe = OBJECTS / "attract-integration-test.exe"
+        userdir = Path(tempfile.mkdtemp(prefix="attract-game-", dir=OBJECTS))
+        command = [compiler, *common, "-g", "-static-libgcc",
+                   str(SOURCE / "tests" / "attract_integration.c"),
+                   *(str(obj) for obj, _ in results if obj != OBJECTS / "platform" / "main.o"),
+                   "-o", str(test_exe), "-lgdi32", "-luser32", "-lwinmm", "-lm"]
+        subprocess.run(command, check=True)
+        return subprocess.run([str(test_exe), str(args.test_attract_assets.resolve()), str(userdir)],
+                              check=False).returncode
     output = ROOT / "lameduke32.exe"
     command = [compiler, "-g", "-static-libgcc", "-o", str(output),
                *(str(obj) for obj, _ in results), "-lgdi32", "-luser32", "-lwinmm", "-lm"]

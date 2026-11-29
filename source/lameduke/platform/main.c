@@ -62,6 +62,7 @@ static void usage(void)
          "  --debug                Original /d behavior (used by DOS comparison captures)\n"
          "  --trace                Log simulation/render boundaries to stderr\n"
          "  --help                 Show this help\n"
+         "With no map or demo override, run the original attract demos and menus.\n"
          "Demo validation uses controlled historical 120 Hz timer pulses at frame return.");
 }
 
@@ -141,9 +142,15 @@ int main(int argc, char **argv)
     if (debug) ud.debug = 1;
     ld_timer_stop();
     if (demo) ld_game_start_demo(demo[0], demo[1], demo[2], count);
-    else ld_game_start_demo(map_episode, map_level, 1, 0);
-    if (!demo && !validate_map) { ps[0].gm = MODE_GAME; recstat = 0; }
-    printf("Loaded: %d sectors, %d walls, %d extras\n", numsectors, numwalls, numextras);
+    else if (map) {
+        ld_game_start_demo(map_episode, map_level, 1, 0);
+        if (!validate_map) { ps[0].gm = MODE_GAME; recstat = 0; }
+    } else {
+        ld_game_begin_attract();
+        puts("Starting original attract demos and menus...");
+    }
+    if (demo || map)
+        printf("Loaded: %d sectors, %d walls, %d extras\n", numsectors, numwalls, numextras);
     if (state_path) {
         if (!ldv_register_game_state()) ld_fatal("cannot register game state extents");
         if (!ldv_open(state_path, demo_path)) ld_fatal("cannot open state output");
@@ -196,15 +203,20 @@ int main(int argc, char **argv)
         QueryPerformanceCounter(&live_origin);
         ld_timer_start_live();
         while (!ld_quit_requested() && !(ps[0].gm & MODE_END) && frames < limit) {
-            if (ld_game_live_frame()) {
+            int attract = ld_game_attract_active();
+            diagnostic_cursor = frames;
+            if (attract ? ld_game_attract_frame() : ld_game_live_frame()) {
                 ++frames;
-                if (trace) fprintf(stderr, "live %u clock %ld/%ld\n", frames, totalclock, lockclock);
+                if (trace) fprintf(stderr, "%s %u clock %ld/%ld mode %u episode %u level %u\n",
+                    attract ? "attract" : "live", frames, totalclock, lockclock,
+                    (unsigned)ps[0].gm, (unsigned)ps[0].volume, (unsigned)ps[0].level);
             }
             ld_sleep(1);
         }
         ld_timer_stop();
         QueryPerformanceCounter(&live_end);
-        printf("Live: %u frames, clock %ld/%ld, %.3f seconds\n", frames, totalclock, lockclock,
+        printf("%s: %u frames, clock %ld/%ld, %.3f seconds\n", map ? "Live" : "Session",
+               frames, totalclock, lockclock,
                (double)(live_end.QuadPart-live_origin.QuadPart)/live_frequency.QuadPart);
     }
     if (state_path && !ldv_close()) result = 3;

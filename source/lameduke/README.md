@@ -47,6 +47,8 @@ dedicated checks:
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-platform
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-compat
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-live
+& C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-attract
+& C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-attract-assets D:\Games\LameDuke
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-input
 ```
 
@@ -54,6 +56,18 @@ dedicated checks:
 
 Pass `--data` a directory containing the original game data. Keep `--userdir`
 in a writable location outside that data directory.
+
+Start the original attract sequence, then press Escape for the original menu:
+
+```powershell
+.\lameduke32.exe --data D:\Games\LameDuke --userdir obj\lameduke\user
+```
+
+With no map or demo override, startup loads `MYDEMO_1.DMO` and cycles
+1, 2, 3, 4, 5, 6, 7, 0, as the original executable does. The original new-game,
+episode and skill menus enter gameplay; quitting to the main menu restarts
+attract playback. This uses the historical game handlers. A shared native
+launcher and user-map browser remain later infrastructure work.
 
 Load and render a map headlessly, then write a PPM screenshot from the indexed framebuffer:
 
@@ -93,10 +107,14 @@ away, minimizing or moving the window releases the desktop cursor. Returning
 restores capture without carrying a held button into a menu selection. Original
 mouse sensitivity, turn/forward behavior and menu cursor remain in the game.
 Interactive play uses 30 paired simulation/render updates per second on a
-120 Hz game clock, independently of `--sound`. `--trace` logs the live frame
-clocks; `--steps 60` runs two seconds of live frames for a pacing check.
-Visible demo playback is paced using the original clock profile; headless playback
-runs without the wall-clock delay and keeps the same simulation/render schedule.
+120 Hz game clock, independently of `--sound`. `--trace` logs session frame
+clocks. An explicit `--load-map L1.MAP --steps 60` runs two seconds of live
+frames for a pacing check. Default attract playback uses recorded input tics
+on the real 120 Hz clock, with event pumping between due frames. `--steps N`
+limits presented frames for this interactive session, including headless runs.
+Explicit `--demo` validation uses its separate controlled clock: visible
+playback is paced; headless playback omits wall-clock waiting while retaining
+the same simulation/render schedule.
 
 ## Validation
 
@@ -156,6 +174,8 @@ optional `--allow-cosmetic` validation policy classifies only the reviewed
 hidden-marker coordinate/size fields and their proven retained free-slot
 values; all gameplay fields stay strict. Raw reports remain available.
 Shared-infrastructure integration has begun with the Windows mouse service.
+A real shared AudioLib pilot now exercises original VOC/MIDI assets with
+DirectSound/MME, while the game's production audio adapter remains separate.
 Additional recordings have separate measured results and unresolved cases in
 the validation notes below.
 The comparison profile uses the original `/d` debug behavior and disables
@@ -166,6 +186,8 @@ The pinned bootstrap results are in
 alias is now explicit and removes demo 0's later actor-animation difference.
 The original narrow-return/wide-test behavior of `checkhitceiling` is also
 explicit; it removes demo 6's later world, actor, player and RNG differences.
+The sliding-door `wall[-1]` alias is represented explicitly too; all five
+additional L4 Jellyfish captures now compare fully strict equal.
 Potential reconstruction issues and original-bug evidence are kept in
 [RECON_FEEDBACK.md](../../docs/lameduke/RECON_FEEDBACK.md).
 

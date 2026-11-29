@@ -28,7 +28,6 @@ extern void menus(void);
 extern void getinput(short player);
 extern void keytimerstuff(void);
 extern void sync(void);
-extern void playback(void);
 extern void draw_pause_sign(void);
 extern int strget(long x, long y, long shade, long limit);
 extern void sendpacket(short player, unsigned char *buffer, short length);
@@ -213,7 +212,8 @@ int ld_game_live_frame(void)
         ps[myconnectindex].gm &= ~MODE_TYPE;
         menus();
         if (ps[myconnectindex].gm & MODE_DEMO) {
-            playback();
+            ld_game_begin_attract();
+            live_clock_started = 0;
             return 1;
         }
     }
