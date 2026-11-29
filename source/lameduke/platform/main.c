@@ -3,6 +3,7 @@
 #include "ld_game.h"
 #include "ld_validation.h"
 #include "ld_runtime.h"
+#include "timer_counter.h"
 #include "records.h"
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -27,13 +28,12 @@ static void shutdown_application(void)
 static uint32_t read_u32(const unsigned char *p)
 { return (uint32_t)p[0] | (uint32_t)p[1]<<8 | (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24; }
 
-static void pace_demo(LARGE_INTEGER origin, LARGE_INTEGER frequency, uint32_t ticks)
+static void pace_demo(uint64_t origin, uint64_t frequency, uint32_t ticks)
 {
-    LARGE_INTEGER now;
     do {
-        QueryPerformanceCounter(&now);
-        if ((double)(now.QuadPart-origin.QuadPart)*ld_timer_hz() >=
-            (double)ticks*frequency.QuadPart) break;
+        uint64_t now = timerGetPerformanceCounter();
+        if ((double)(now-origin)*ld_timer_hz() >=
+            (double)ticks*frequency) break;
         ld_sleep(1);
     } while (!ld_quit_requested());
 }
@@ -175,9 +175,8 @@ int main(int argc, char **argv)
     }
     if (validate_map) ld_game_render_frame();
     else if (demo) {
-        LARGE_INTEGER playback_origin, playback_frequency;
-        QueryPerformanceFrequency(&playback_frequency);
-        QueryPerformanceCounter(&playback_origin);
+        uint64_t playback_frequency = timerGetPerformanceFrequency();
+        uint64_t playback_origin = timerGetPerformanceCounter();
         /* Original attract loop: drain due inputs, render only while the
          * simulation is caught up, then deliver real historical ISR pulses at
          * nextpage return until totalclock > lockclock. Zero-tic inputs may
@@ -218,9 +217,8 @@ int main(int argc, char **argv)
         }
         printf("Playback: %u simulation steps (outer limit %u), %u frames, clock %ld/%ld\n", cursor, count-1, frames, totalclock, lockclock);
     } else {
-        LARGE_INTEGER live_origin, live_end, live_frequency;
-        QueryPerformanceFrequency(&live_frequency);
-        QueryPerformanceCounter(&live_origin);
+        uint64_t live_frequency = timerGetPerformanceFrequency();
+        uint64_t live_origin = timerGetPerformanceCounter(), live_end;
         ld_timer_start_live();
         while (!ld_quit_requested() && !(ps[0].gm & MODE_END) && frames < limit) {
             int attract = ld_game_attract_active();
@@ -234,10 +232,10 @@ int main(int argc, char **argv)
             ld_sleep(1);
         }
         ld_timer_stop();
-        QueryPerformanceCounter(&live_end);
+        live_end = timerGetPerformanceCounter();
         printf("%s: %u frames, clock %ld/%ld, %.3f seconds\n", map ? "Live" : "Session",
                frames, totalclock, lockclock,
-               (double)(live_end.QuadPart-live_origin.QuadPart)/live_frequency.QuadPart);
+               (double)(live_end-live_origin)/live_frequency);
     }
     if (state_path && !ldv_close()) result = 3;
     if (schedule && fclose(schedule)) result = 3;

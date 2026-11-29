@@ -4,21 +4,9 @@
 #define timer_h_
 
 #include "compat.h"
+#include "timer_counter.h"
 
-// for compatibility
-#define timerUninit()
-
-enum buildtimertype
-{
-    TIMER_AUTO = 0,
-    TIMER_QPC,
-    TIMER_SDL,
-    TIMER_RDTSC,
-    NUMTIMERS,
-};
-
-uint64_t timerGetPerformanceCounter(void);
-uint64_t timerGetPerformanceFrequency(void);
+void timerUninit(void);
 
 int  timerInit(int const tickspersecond);
 void timerUpdateClock(void);

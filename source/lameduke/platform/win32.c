@@ -8,7 +8,6 @@
 #include <errno.h>
 
 int ld_headless;
-uint32_t ld_libc_rand_state = 1;
 static HWND window;
 static unsigned char framebuffer[640 * 480];
 static uint32_t rgbframe[640 * 480], colors[256];
@@ -16,17 +15,12 @@ static unsigned video_width = 320, video_height = 200;
 static BITMAPINFO bitmap;
 static char data_root[4096], user_root[4096], map_alias[4096];
 static char map_alias_name[16];
-static int quitting, timer_running, timer_live;
-static LARGE_INTEGER frequency, timer_origin;
-static uint64_t timer_delivered;
-static unsigned timer_rate = 120, timer_divisor = 1;
+static int quitting;
 static short mouse_x, mouse_y, mouse_buttons;
 static int mouse_available;
 static winmouse_state_t mouse;
 static unsigned mouse_suspended;
 extern volatile unsigned char keystatus[256];
-extern void timerhandler(void);
-extern void ld_game_timer_tick(void);
 extern void ld_audio_poll(void);
 extern void ld_game_reset_mouse(void);
 
@@ -166,13 +160,6 @@ void ld_set_map_alias(const char *path, const char *legacy_name)
     strcpy(map_alias, path); strcpy(map_alias_name, legacy_name);
 }
 
-int ld_rand(void)
-{
-    ld_libc_rand_state = ld_libc_rand_state * UINT32_C(1103515245) + UINT32_C(12345);
-    return (ld_libc_rand_state >> 16) & 32767;
-}
-void ld_srand(unsigned seed) { ld_libc_rand_state = seed; }
-
 static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp)
 {
     switch (message) {
@@ -245,7 +232,6 @@ int ld_platform_init(const char *data, const char *userdir, int headless)
         !user_length || user_length >= sizeof(user_root)) { errno = ENAMETOOLONG; return -1; }
     if (within_directory(user_root, data_root)) { errno = EINVAL; return -1; }
     make_directories(user_root);
-    QueryPerformanceFrequency(&frequency);
     memset(&bitmap, 0, sizeof(bitmap));
     bitmap.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     bitmap.bmiHeader.biWidth = 320; bitmap.bmiHeader.biHeight = -200;
@@ -322,31 +308,6 @@ void ld_video_present_size(const unsigned char *pixels, unsigned width, unsigned
     ld_pump_events();
 }
 
-void ld_timer_start(void)
-{
-    QueryPerformanceCounter(&timer_origin); timer_delivered = 0; timer_live = 0; timer_running = 1;
-}
-void ld_timer_start_live(void)
-{
-    QueryPerformanceCounter(&timer_origin); timer_delivered = 0; timer_live = 1; timer_running = 1;
-}
-void ld_timer_stop(void) { timer_running = 0; }
-void ld_timer_tick(void) { timerhandler(); }
-double ld_timer_hz(void) { return (double)timer_rate / timer_divisor; }
-
-void ld_timer_set_bios_chain(int enabled)
-{
-    unsigned rate = enabled ? 1193182u : 120u;
-    unsigned divisor = enabled ? 65536u : 1u;
-    if (timer_rate == rate && timer_divisor == divisor) return;
-    /* TaskMan captures INT 8 when the first MIDI task starts. Its old-vector
-     * chain runs once per 65536 PIT clocks; the game's handler itself still
-     * performs the original six clock/input updates when music is enabled. */
-    if (timer_running && !timer_live) ld_pump_events();
-    timer_rate = rate; timer_divisor = divisor;
-    if (!timer_live) { QueryPerformanceCounter(&timer_origin); timer_delivered = 0; }
-}
-
 void ld_pump_events(void)
 {
     MSG message;
@@ -356,16 +317,7 @@ void ld_pump_events(void)
         TranslateMessage(&message); DispatchMessageA(&message);
     }
     winmouse_recenter(&mouse);
-    if (timer_running) {
-        LARGE_INTEGER now; uint64_t due;
-        QueryPerformanceCounter(&now);
-        due = (uint64_t)(now.QuadPart - timer_origin.QuadPart) * (timer_live ? LD_CLOCK_HZ : timer_rate) /
-              ((uint64_t)frequency.QuadPart * (timer_live ? 1u : timer_divisor));
-        while (timer_delivered < due) {
-            ++timer_delivered;
-            if (timer_live) ld_game_timer_tick(); else ld_timer_tick();
-        }
-    }
+    ld_clock_poll();
 }
 
 int ld_quit_requested(void) { return quitting; }
@@ -395,7 +347,7 @@ void ld_fatal(const char *message)
 
 void ld_platform_shutdown(void)
 {
-    timer_running = 0;
+    ld_timer_stop();
     winmouse_shutdown(&mouse); clear_mouse(); mouse_available = 0;
     if (window) { DestroyWindow(window); window = NULL; }
 }

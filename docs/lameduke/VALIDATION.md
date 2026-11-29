@@ -3,6 +3,63 @@
 This is a measured checkpoint for the historical game/renderer baseline.
 Shared NBlood/Rednukem service integration is progressing incrementally.
 
+## Shared host-counter cutover
+
+The existing SDL2/QPC/RDTSC counter implementations are extracted into the
+world-independent `timer_counter.cpp` service. LameDuke's private QPC sampling
+is removed. Historical pulse delivery and libc RNG now belong to game units,
+while the modern engine retains its distinct clock/fraction/callback adapter.
+Both consumers use the shared counter lifecycle. The Win32 window/events/video
+backend is still pending SDL2 integration; no replacement window backend or
+automatic private fallback is introduced by this cutover.
+
+| Check | Result |
+|---|---|
+| New debug vs pre-cutover gameplay-foundation debug | **83/83 equal**, complete numeric/auxiliary state and exact schedules; existing typed-pointer normalization only |
+| New optimized vs pre-cutover gameplay-foundation optimized | **83/83 equal**, same comparison policy and no cosmetic mask |
+| DOS shipped corpus, each build | 8/8 complete with exact schedules; 1 strict equal, 7 cosmetic-only |
+| DOS additional corpus, each build | 75 unique complete schedules; 52 strict equal, 18 cosmetic-only, the same 5 documented original-UB deviations |
+| Playable v5 maps, optimized | 29/29 load/render |
+| Shared counter + real modern clock, WIN and SDL2 profiles, x86/x64 | Pass monotonicity/rate, selector checks, SDL reference ownership, clock fractions, tick/callback accounting, CVAR hand-off, rate changes and shutdown/reinit |
+| Linux x64/LP64 shared counter | Builds/runs with GCC 15.2 and the existing RDTSC backend; Linux SDL2 check pending unavailable development files |
+| Real-assets attract/menu and platform/input contracts | Pass original demo transitions, menus/live return, path/timer cadence and shared/modern mouse checks |
+| Real AudioLib and live production run | Device/voice/MIDI restart checks pass; hidden live `--sound` run completes 60 frames, clock 240/240 in 2.003 s, exit 0 |
+| Existing ports | NBlood, Rednukem and PCExhumed Windows x64 SDL/OpenGL builds link with `LTO=0`; native Win32 frontend also compiles |
+
+The raw additional DOS aggregates still say `failed` and the five intentional
+cases retain their raw `unexplained` classification. Neither exclusions nor the
+comparison policy were widened. Modern `timerUpdateClock` and callback-setting
+bodies are unchanged; modern timer shutdown now explicitly releases its counter
+ownership and clears callbacks, and frontend initialization propagates failures.
+The 100 ms TSC calibration retains its sampling/overhead adjustment but uses a
+host monotonic reference instead of depending on ENet/Build state.
+
+Archives and matching receipts under `obj/lameduke/`:
+
+- `lameduke32-shared-counter-debug.exe`, SHA-256
+  `ad434fcf3e07ef048c88a26876a7b48323ef7479cf2af327e775b2c4447d4e03`.
+- `lameduke32-shared-counter-release.exe`, SHA-256
+  `6833895606d341f075d684bb953771bd00f847fbc4a4ec01c69146ef7f108d1e`.
+- `build-shared-counter-{debug,release}.json` records Make-derived component
+  membership and C/C++ commands, plus sources, headers, objects and product
+  hashes. `shared-counter-product-control.json` verifies all 54 declared objects
+  match the linked graph and no-op builds preserve object timestamps.
+
+Full corpus receipts are under `validation/` in
+`{shipped,additional,baseline-cross}-shared-counter-{debug,release}/`, plus
+`maps-shared-counter-release/`. Counter/modern-clock test receipts are in
+`shared-counter/check-kh1eh9de/receipt.json` (x86) and
+`shared-counter/check-3vlwp35r/receipt.json` (x64). The Linux ELF64 executable,
+source hashes, command, compiler and output are retained in
+`shared-counter/linux/receipt.json`. No Linux packages were installed; both
+available Ubuntu environments lack the SDL2 development metadata.
+
+Further logs use the `shared-counter-` prefix: `modern-build.log`,
+`winlayer-compile.log`, `platform-final.log`, `input-final.log`, `attract.log`,
+`audio.log` and `live-audio.{stdout,stderr}.log`. Windows project XML parses and
+both Apple source phases include the extracted counter. These checks certify
+the service boundary, not a complete x64 LameDuke or Linux game frontend.
+
 ## Shared build and application runtime checkpoint
 
 The product now uses the common GNUmakefile/Common.mak graph. World-independent

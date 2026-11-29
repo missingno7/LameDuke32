@@ -396,7 +396,9 @@
 		20A63CD723BF23690007D142 /* tilepacker.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 20A63CD623BF23690007D142 /* tilepacker.cpp */; };
 		20A63CD823BF23690007D142 /* tilepacker.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 20A63CD623BF23690007D142 /* tilepacker.cpp */; };
 		20A63CDA23BF23700007D142 /* timer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 20A63CD923BF23700007D142 /* timer.cpp */; };
+		A1D10C0A2026112900000071 /* timer_counter.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1D10C0A2026112900000070 /* timer_counter.cpp */; };
 		20A63CDB23BF23700007D142 /* timer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 20A63CD923BF23700007D142 /* timer.cpp */; };
+		A1D10C0A2026112900000072 /* timer_counter.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1D10C0A2026112900000070 /* timer_counter.cpp */; };
 		20A63CDD23BF23750007D142 /* vfs.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 20A63CDC23BF23750007D142 /* vfs.cpp */; };
 		20A63CDE23BF23750007D142 /* vfs.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 20A63CDC23BF23750007D142 /* vfs.cpp */; };
 		20A63CE023BF23810007D142 /* zpl.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 20A63CDF23BF23810007D142 /* zpl.cpp */; };
@@ -979,6 +981,7 @@
 		20A63CD323BF23600007D142 /* softsurface.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = softsurface.cpp; sourceTree = "<group>"; };
 		20A63CD623BF23690007D142 /* tilepacker.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = tilepacker.cpp; sourceTree = "<group>"; };
 		20A63CD923BF23700007D142 /* timer.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = timer.cpp; sourceTree = "<group>"; };
+		A1D10C0A2026112900000070 /* timer_counter.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = timer_counter.cpp; sourceTree = "<group>"; };
 		20A63CDC23BF23750007D142 /* vfs.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = vfs.cpp; sourceTree = "<group>"; };
 		20A63CDF23BF23810007D142 /* zpl.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = zpl.cpp; sourceTree = "<group>"; };
 		20A63CF223BF26520007D142 /* events_defs.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = events_defs.h; sourceTree = "<group>"; };
@@ -1523,6 +1526,7 @@
 				20A63CD623BF23690007D142 /* tilepacker.cpp */,
 				2044C99B1E08A74100A8C543 /* tiles.cpp */,
 				20A63CD923BF23700007D142 /* timer.cpp */,
+				A1D10C0A2026112900000070 /* timer_counter.cpp */,
 				20A63CDC23BF23750007D142 /* vfs.cpp */,
 				0008E91F19F1AC540091588D /* voxmodel.cpp */,
 				0008E92219F1AC540091588D /* xxhash.c */,
@@ -2615,6 +2619,7 @@
 				0008E96D19F1AC540091588D /* mdsprite.cpp in Sources */,
 				0008E96019F1AC540091588D /* defs.cpp in Sources */,
 				20A63CDA23BF23700007D142 /* timer.cpp in Sources */,
+				A1D10C0A2026112900000071 /* timer_counter.cpp in Sources */,
 				20B02C4C23BF30DF00896299 /* miniz_tdef.c in Sources */,
 				2044C99C1E08A74100A8C543 /* tiles.cpp in Sources */,
 				20A63CD123BF23570007D142 /* sjson.cpp in Sources */,
@@ -2779,6 +2784,7 @@
 				0013829D19F361B60007DA6C /* textfont.cpp in Sources */,
 				204D6B611C98973F001FA505 /* ProcessRGB.cpp in Sources */,
 				20A63CDB23BF23700007D142 /* timer.cpp in Sources */,
+				A1D10C0A2026112900000072 /* timer_counter.cpp in Sources */,
 				20A63CE123BF23810007D142 /* zpl.cpp in Sources */,
 				0013829E19F361B60007DA6C /* mdsprite.cpp in Sources */,
 				0013829F19F361B60007DA6C /* defs.cpp in Sources */,

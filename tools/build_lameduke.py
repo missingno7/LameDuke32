@@ -136,11 +136,20 @@ def main() -> int:
         subprocess.run(command, check=True)
         return subprocess.run([str(test_exe)], check=False).returncode
     if args.test_platform:
+        plan = native_build.build(compiler, args.release, args.jobs, "lameduke-counter")
         test_exe = OBJECTS / "platform-test.exe"
-        command = [compiler, *common, "-Wall", "-Wextra", "-Werror",
-                   str(SOURCE / "tests" / "platform_paths.c"),
-                   str(SOURCE / "platform" / "win32.c"), str(SHARED_MOUSE),
-                   "-o", str(test_exe), "-luser32", "-lgdi32"]
+        objects = []
+        for name, source in (("paths", SOURCE / "tests" / "platform_paths.c"),
+                             ("platform", SOURCE / "platform" / "win32.c"),
+                             ("clock", SOURCE / "game" / "ld_clock.c"),
+                             ("mouse", SHARED_MOUSE)):
+            obj = OBJECTS / ("platform-test-" + name + ".o")
+            subprocess.run([compiler, *common, "-Wall", "-Wextra", "-Werror", "-c", str(source),
+                            "-o", str(obj)], check=True)
+            objects.append(obj)
+        command = [*plan["compilers"]["CXX"]["command"], *(str(obj) for obj in objects),
+                   *(str(obj) for obj in native_build.objects(plan, ("counter",))),
+                   "-o", str(test_exe), *native_build.link_flags(plan)]
         subprocess.run(command, check=True)
         return subprocess.run([str(test_exe)], check=False).returncode
     if args.test_compat:
@@ -214,8 +223,9 @@ def main() -> int:
         plan = native_build.build(compiler, args.release, args.jobs, "lameduke-audio")
         metadata = plan["components"]["ldbridge"]
         test_exe = OBJECTS / "audio-integration-test.exe"
-        command = [*metadata["compile"], str(SOURCE / "tests" / "audio_integration.cpp"),
-                   *(str(p) for p in native_build.objects(plan, ("ldbridge", "ldaudio", "host", "startup"))),
+        command = [*metadata["compile_cxx"], str(SOURCE / "tests" / "audio_integration.cpp"),
+                   *(str(p) for p in native_build.objects(plan, tuple(
+                       name for name in plan["components"] if name not in ("lameduke_game", "ldplatform", "ldmouse")))),
                    "-o", str(test_exe), *native_build.link_flags(plan)]
         subprocess.run(command, check=True)
         return subprocess.run([str(test_exe), str(args.test_audio_assets.resolve())],

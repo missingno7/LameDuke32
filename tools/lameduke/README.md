@@ -9,6 +9,26 @@ records the effective components/commands, compiler versions, source/header/obje
 hashes and executable hash. Debug/release profiles remain separate, and normal
 make dependency files track historical nested source directories as well as
 shared headers. `--clean` preserves archived executables and validation receipts.
+Component membership is derived from the calculated dependency graph, including
+transitive AudioLib dependencies. Receipts capture both C and C++ commands.
+
+## Shared performance counter and modern clock checks
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\test_counter.py
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\test_counter.py --cc C:/msys64/mingw64/bin/gcc.exe
+```
+
+These use the common make components for native Windows and SDL2 builds. The
+real counter checks cover selector validation, monotonicity, elapsed time,
+idempotent initialization and preserving another SDL timer-subsystem owner.
+The modern-clock harness links real `timer.cpp`, counters, ENet and host services
+without world/renderer objects. Its only substitutions are test-owned clock
+storage and OSD registration/parser callbacks; it verifies logical tick/callback
+accounting, fractional state, CVAR hand-off, rate changes, shutdown and restart.
+Each run retains configuration, executable/input hashes and output under
+`obj/lameduke/shared-counter/`. Test-specific backend selection is restored to
+the regular product profile before returning, without publishing a test game.
 
 ## Deterministic native behavior
 

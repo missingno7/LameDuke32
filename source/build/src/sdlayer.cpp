@@ -725,7 +725,11 @@ int32_t initsystem(void)
     SDL_SetThreadPriority(SDL_THREAD_PRIORITY_HIGH);
 #endif
 
-    timerInit(CLOCKTICKSPERSECOND);
+    if (timerInit(CLOCKTICKSPERSECOND) != 0)
+    {
+        LOG_F(ERROR, "Timer initialization failed: %s.", SDL_GetError());
+        return -1;
+    }
 
     frameplace = 0;
     lockcount = 0;

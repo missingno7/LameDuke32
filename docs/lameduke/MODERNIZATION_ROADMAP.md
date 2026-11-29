@@ -5,6 +5,8 @@ architecture, not a claim that these integrations are implemented.
 
 Confirmed release choices: Windows x64 first, Linux portability checked early;
 a versioned native save format, with original DOS save import deferred.
+SDL2 is the approved platform integration path. A completed service cutover
+removes its superseded production implementation without a private fallback.
 The reconstruction repository remains read-only.
 
 Implementation checkpoint after acceptance: the shared make component graph,
@@ -15,6 +17,69 @@ the full x64 game, shared window frontend and settings/content models remain
 pending. See [ARCHITECTURE.md](ARCHITECTURE.md) for the implemented boundaries
 and [VALIDATION.md](VALIDATION.md) for checkpoint evidence. The assessment below
 records the reviewed baseline and intended acceptance gates.
+
+The next completed service cutover extracts existing host counters from the
+modern clock/OSD implementation. LameDuke's QPC implementation is removed;
+historical pulse delivery and libc RNG move into game-owned units. Counter
+selection/initialization is shared with the existing ports and exercised in
+SDL2/native Windows builds. Metadata membership now follows Make's actual
+dependency graph instead of a second fixed list. SDL2 remains the preferred
+window/frontend integration path; the private Win32 window, input event loop,
+presentation and file resolver are still scheduled for removal.
+
+## Integration requirement and remaining bootstrap ownership
+
+Clarified against `5bbe1ac6f`: the destination is a game integrated into the
+shared NBlood runtime, not a separate platform implementation hosted in this
+repository. The historical world does not require historical host services.
+No further user-facing features should extend the private Win32 backend,
+CRT asset resolver, private input polling or legacy configuration persistence.
+
+The last cutover is a useful shared-code boundary, not completion of native
+platform integration. Existing ports consume the extracted host/startup-output
+components, and Make now owns product compilation/linking. However, LameDuke
+still owns its OS frontend, and its configuration/publish/receipt steps require
+Python. Those remaining distinctions must be assessed individually:
+
+| Current ownership | Required destination / retirement condition |
+|---|---|
+| `platform/win32.c` window, message loop, DIB conversion/presentation, focus and device polling | Reuse the existing shared frontend, with SDL2 the recommended initial path. Extract world-independent interfaces from that frontend and migrate its existing consumers too. Remove the LameDuke Win32 implementation at cutover; do not create a new private SDL backend. |
+| Host timing / historical pulse scheduling | Private QPC sampling is retired. Shared host counters feed game-owned `ld_clock.c`; `ld_random.c` owns the prototype RNG. Keep this separation while replacing the remaining window/event/delay services, without binding historical clocks to modern `ClockTicks totalclock`. |
+| CRT path resolver, `open`/`fopen` macros and map filename alias | Shared VFS/search paths and explicit writable-profile APIs, plus one content/level request model. Migrate asset readers to real shared handles; remove the old resolver and alias without retaining a production fallback. |
+| Packed legacy settings and direct scan-code/mouse polling | Shared configuration parser/CVAR infrastructure and MACT bindings/device state. One settings owner, with a bounded projection into legacy gameplay fields. No private config parser, second live settings file or separate modern input manager. |
+| `shared_audio.cpp` driver constants and `ldaudio` capability profile | Retain only the historical sound/voice semantic translation. Use shared device/configuration services and AudioLib capability/dependency definitions. Separate compilation directories are legitimate; independent source filters, device policy and codec option inventories should not proliferate. |
+| Python configure/publish steps | Compilation/linking belong to Make, and metadata membership/commands now derive from its computed graph and compilation rules. Generalize the remaining build invalidation/publication policy through shared make rules/tooling. Retain Python for validation, hashes and orchestration. |
+| `platform/runtime.cpp` startup ownership and console output sink | Application orchestration is legitimate game glue. As the shared frontend is integrated, consume its common startup/logging/shutdown lifecycle; do not grow a parallel runtime framework here. |
+| Old save records and DOS compiler/header shims | Native versioned state with fixed-width values and explicit references; a later read-only DOS importer. Remove obsolete host/ABI macros as call sites migrate. Retain deliberate numerical compatibility operations that affect historical behavior. |
+
+The main refactoring obstacles are concrete: `sdlayer.cpp` owns modern-world
+initialization and drawing hooks; `timer.cpp` updates the modern clock object;
+OSD combines CVAR dispatch with renderer-dependent drawing; MACT consumes those
+platform/OSD APIs; and the shared surface code still includes broad Build types
+and palette state. Refactor those responsibilities in their existing shared
+implementations. Dummy modern world globals, duplicated service bodies and
+permanent fallback chains are not acceptable ways to satisfy their dependencies.
+
+Game-specific action definitions, command translation, asset definitions,
+menu appearance/callbacks, native save schema and v5 renderer/editor integration
+remain appropriate. They encode actual game differences. Sharing infrastructure
+does not mean copying Rednukem's gameplay/configuration schema or importing its
+entire menu graph.
+
+There is no fundamental architectural blocker and no unresolved product choice
+requiring user clarification. Bounded shared-code refactoring is already within
+the intended scope; existing consumers must remain buildable and be validated.
+SDL2 is the recommended backend direction given the existing default and early
+Linux requirement. Windows x64 remains the first complete release target.
+
+The next foundation work should establish the shared platform boundary and
+portable state contracts together. Pointer-independent trace export precedes
+pointer-width changes, but completing the entire x64 world is not a prerequisite
+for extracting shared frontend/timing/VFS services. The first platform cutover
+should prove the existing classic framebuffer and controls on shared services,
+then remove the private backend before adding new display/input UI features.
+Each service cutover must preserve the original differential corpus and avoid
+leaving two production authorities for the migrated service.
 
 ## Assessment
 

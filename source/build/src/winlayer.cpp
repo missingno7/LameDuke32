@@ -470,7 +470,11 @@ int32_t initsystem(void)
 
     memset(curpalette, 0, sizeof(palette_t) * 256);
 
-    timerInit(CLOCKTICKSPERSECOND);
+    if (timerInit(CLOCKTICKSPERSECOND) != 0)
+    {
+        LOG_F(ERROR, "Timer initialization failed.");
+        return -1;
+    }
 
     frameplace=0;
     lockcount=0;

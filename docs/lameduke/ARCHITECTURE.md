@@ -43,6 +43,9 @@ the selected validated product is published as `lameduke32.exe`. A stable
 configuration manifest invalidates objects when commands, compilers, component
 membership or build rules change; normal dependency files track headers.
 Build receipts include commands, source/header/object hashes and product hashes.
+Their component membership now comes directly from the computed dependency
+graph, including transitive dependencies; there is no second fixed inventory.
+Both C and C++ commands are captured through the common compilation rules.
 
 The first backend uses Win32 DIB presentation behind a small interface.
 Effects and MIDI now use shared AudioLib through the historical game adapter.
@@ -99,7 +102,7 @@ Build's world or gameplay for LameDuke's.
 | Existing component | Integration constraint |
 |---|---|
 | RR/NBlood build graph | The shared graph now supports an explicit world dependency and separate host/startup-output components. LameDuke selects only its historical world; modern targets retain their normal engine dependency. |
-| `baselayer.cpp`, `winlayer.cpp`, `rawinput.cpp`, `timer.cpp` | Their frontends use modern Build globals and initialization. In particular, modern `ClockTicks totalclock` is incompatible with the historical `long totalclock`. Raw mouse hardware/cursor operations have been extracted into `winmouse.c`, with separate game adapters; the other platform services still require boundaries. |
+| `baselayer.cpp`, `winlayer.cpp`, `rawinput.cpp`, `timer.cpp` | Their frontends use modern Build globals and initialization. Modern `ClockTicks totalclock` remains distinct from historical simulation clocks. Hardware counter implementations are now in shared `timer_counter.cpp`, without world/OSD objects. Raw mouse hardware/cursor operations use shared `winmouse.c`; window/event/presentation services still require extraction. |
 | `audiolib` | The production adapter links shared VOC/MIDI and real host services. Legacy symbols are prefixed, loaded-data lengths explicit, and callbacks delivered on the game thread. Four-voice ordering/identity stays historical. Optional SF2 can be omitted without changing card indices; native driver selection is separate from game clocks. |
 | `mact`, RR/Duke input code | They depend on modern baselayer/game state. Reuse follows the platform boundary; game input formulas and recorded input records stay historical. |
 | `startwin.game.cpp`, modern menu file browsers | These depend on each game's configuration, GRP/VFS scanning and menu types. Launcher and user-map UI follow those native service integrations. |
@@ -110,6 +113,30 @@ and reruns the gameplay baseline. The raw mouse service is the first such
 component. AudioLib now has its production signature and ownership adapter too. Production adapters provide real host services;
 test stubs must not become platform implementations. No shared modern world or
 collision objects are needed for this step.
+
+### Shared host time and historical pulse delivery
+
+`timer_counter.h` exposes the existing performance-counter implementations as
+a small C ABI, independent of modern Build's world, clock object and OSD.
+The modern timer retains its logical clock/fraction/callback implementation and
+`sys_timer` CVAR, applying its selection through the shared counter service.
+Both modern frontends propagate timer initialization failure. Modern timer
+shutdown now clears callbacks and releases its counter subsystem ownership;
+reinitialization reacquires it without registering another CVAR.
+
+LameDuke initializes/releases that same service at application scope. Its
+production code contains no QPC sampling implementation. Historical pulse
+delivery lives in `game/ld_clock.c`, using the shared counter/frequency, and the
+prototype libc RNG lives in `game/ld_random.c`. Both are game semantics rather
+than OS backend responsibilities. The controlled DOS pulse schedule remains
+unchanged. The private Win32 window/events/presentation and file resolver remain
+pending retirement; this counter cutover does not claim they are integrated.
+
+The shared counter retains SDL2/QPC/RDTSC selection and the existing 100 ms TSC
+sampling/overhead adjustment. Its calibration reference uses a standard host
+monotonic clock to avoid importing ENet or Build clock state. SDL initialization
+failure returns an error; it does not activate a private replacement backend.
+Initialization is idempotent and owns one SDL timer-subsystem reference.
 
 ### Shared mouse boundary
 

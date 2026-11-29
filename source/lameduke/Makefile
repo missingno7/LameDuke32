@@ -3,7 +3,7 @@
 ifneq ($(PLATFORM),WINDOWS)
     $(error The LameDuke platform frontend is currently Windows-only)
 endif
-ifneq (,$(filter-out lameduke-audio cleanlameduke,$(MAKECMDGOALS)))
+ifneq (,$(filter-out lameduke-audio lameduke-counter lameduke-host cleanlameduke,$(MAKECMDGOALS)))
     ifneq ($(BITS),32)
         $(error LameDuke world pointers are not x64-safe yet; select an i686 compiler)
     endif
@@ -17,7 +17,7 @@ lameduke_world :=
 lameduke_game := lameduke32
 lameduke_game_output_dir := $(obj)/
 lameduke_game_proper := LameDuke32
-lameduke_game_deps := ldplatform ldbridge ldaudio host startup ldmouse
+lameduke_game_deps := ldplatform ldbridge ldaudio host startup counter ldmouse
 lameduke_game_ldflags := -Wl,--subsystem,console -Wl,--gc-sections -ldsound -lavrt
 lameduke_game_objs := $(patsubst $(lameduke_src)/%,%,$(wildcard \
     $(lameduke_src)/*.c $(lameduke_src)/engine/*.c $(lameduke_src)/game/*.c))
@@ -55,6 +55,7 @@ ldaudio := ldaudio
 ldaudio_src := $(audiolib_src)
 ldaudio_obj := $(obj)/ldaudio
 ldaudio_objs := $(filter-out fx_cvars.cpp driver_sf2.cpp,$(audiolib_objs))
+ldaudio_deps := $(audiolib_deps)
 ldaudio_cflags := $(ldbridge_cflags)
 
 ldmouse := ldmouse
@@ -62,28 +63,28 @@ ldmouse_src := $(engine_src)
 ldmouse_obj := $(obj)/mouse
 ldmouse_objs := winmouse.c
 
-.PHONY: lameduke32 lameduke-objects lameduke-audio cleanlameduke lameduke-config lameduke-force
+.PHONY: lameduke32 lameduke-objects lameduke-audio lameduke-counter lameduke-host cleanlameduke lameduke-config lameduke-force
 lameduke32: lameduke32$(EXESUFFIX)
 lameduke32$(EXESUFFIX): $(obj)/lameduke32$(EXESUFFIX) lameduke-config
 	"$(PYTHON)" -B tools/lameduke/build_metadata.py --publish
 lameduke-objects: $(foreach i,$(call getdeps,lameduke,game),$(call expandobjs,$i))
-lameduke-audio: $(foreach i,ldbridge ldaudio host startup,$(call expandobjs,$i))
+lameduke-audio: $(foreach i,$(call expanddeps,ldbridge ldaudio host startup counter),$(call expandobjs,$i))
+lameduke-counter: $(call expandobjs,counter)
+lameduke-host: $(foreach i,host startup counter,$(call expandobjs,$i))
 
 # The configuration file changes only when the actual common build commands,
 # compiler or component membership change. Its timestamp invalidates objects
 # across flag/toolchain changes; dependency files handle individual headers.
 export LD_BUILD_ROOT := $(obj)
-export LD_BUILD_COMPONENTS := lameduke_game ldplatform ldbridge ldaudio host startup ldmouse
+export LD_BUILD_COMPONENTS := $(sort $(call getdeps,lameduke,game))
 export LD_BUILD_CC := $(CC)
 export LD_BUILD_CXX := $(CXX)
 export LD_BUILD_OUTPUT := $(obj)/lameduke32$(EXESUFFIX)
 export LD_BUILD_LINK = $(LINKER) -o $(LD_BUILD_OUTPUT) $(foreach i,$(call getdeps,lameduke,game),$(call expandobjs,$i)) $(GUI_LIBS) $(lameduke_game_ldflags) $(LIBDIRS) $(LIBS)
 $(foreach i,$(LD_BUILD_COMPONENTS),$(eval export LD_COMPONENT_$(i)_SOURCES = $(call expandsrcs,$i)))
 $(foreach i,$(LD_BUILD_COMPONENTS),$(eval export LD_COMPONENT_$(i)_OBJECTS = $(call expandobjs,$i)))
-export LD_COMPONENT_lameduke_game_COMPILE = $(lameduke_cc) $(lameduke_cflags)
-export LD_COMPONENT_ldplatform_COMPILE = $(ldplatform_cc) $(ldplatform_cflags)
-export LD_COMPONENT_ldmouse_COMPILE = $(COMPILER_C) $(ldmouse_cflags)
-$(foreach i,ldbridge ldaudio host startup,$(eval export LD_COMPONENT_$(i)_COMPILE = $$(COMPILER_CXX) $$($(i)_cflags)))
+$(foreach i,$(LD_BUILD_COMPONENTS),$(eval export LD_COMPONENT_$(i)_COMPILE_C = $$(call component_cc,$i) $$($(i)_cflags)))
+$(foreach i,$(LD_BUILD_COMPONENTS),$(eval export LD_COMPONENT_$(i)_COMPILE_CXX = $$(COMPILER_CXX) $$($(i)_cflags)))
 
 lameduke-config: $(obj)/configuration.json
 $(obj)/configuration.json: lameduke-force | $(lameduke_obj)

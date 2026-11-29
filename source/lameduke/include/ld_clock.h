@@ -7,6 +7,9 @@
  * game updates. Recorded demos keep their own variable synctics instead. */
 enum { LD_CLOCK_HZ = 120, LD_LIVE_HZ = 30, LD_LIVE_TICS = LD_CLOCK_HZ / LD_LIVE_HZ };
 
+/* Called by the platform after events; only the game owns pulse delivery. */
+void ld_clock_poll(void);
+
 static inline int ld_live_clock_due(uint32_t now, uint32_t *cursor)
 {
     uint32_t elapsed = now - *cursor;

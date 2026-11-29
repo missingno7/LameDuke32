@@ -2,6 +2,7 @@
 #define LD_PLATFORM_IMPLEMENTATION
 #include "ld_platform.h"
 #include "ld_clock.h"
+#include "timer_counter.h"
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
@@ -45,6 +46,7 @@ int main(void)
 {
     char asset[4096], proof[4096];
     int fd; char value; FILE *file;
+    check(timerInitCounter() == 0, "shared counter initialization failed");
     _mkdir("obj/lameduke/path-test");
     _mkdir("obj/lameduke/path-test/assets");
     _fullpath(asset, "obj/lameduke/path-test/assets/source.bin", sizeof(asset));
@@ -106,6 +108,7 @@ int main(void)
           "user overlay inside the asset root must be rejected");
     check(_access("obj/lameduke/path-test/assets/blocked-user", 0) == -1,
           "rejected overlay modified the asset tree");
+    timerUninitCounter();
     puts("LameDuke platform path and timer checks passed");
     return 0;
 }

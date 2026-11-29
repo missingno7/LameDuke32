@@ -40,7 +40,8 @@ def configuration() -> dict:
             raise ValueError("source/object membership differs for " + name)
         components[name] = {
             "sources": sources, "objects": objects,
-            "compile": shlex.split(os.environ[prefix + "_COMPILE"]),
+            "compile_c": shlex.split(os.environ[prefix + "_COMPILE_C"]),
+            "compile_cxx": shlex.split(os.environ[prefix + "_COMPILE_CXX"]),
         }
     compilers = {}
     for key in ("CC", "CXX"):
@@ -50,7 +51,7 @@ def configuration() -> dict:
             "version": subprocess.check_output(command + ["--version"], text=True).splitlines()[0],
             "machine": subprocess.check_output(command + ["-dumpmachine"], text=True).strip(),
         }
-    return {"format": "LameDuke32 common make configuration v1",
+    return {"format": "LameDuke32 common make configuration v2",
             "components": components, "compilers": compilers,
             "link_command": shlex.split(os.environ["LD_BUILD_LINK"]),
             "build_tools": {p.relative_to(ROOT).as_posix(): sha256(p) for p in BUILD_TOOLS}}
@@ -103,7 +104,7 @@ def main() -> int:
     for directory in ("source/lameduke", "source/build/include", "source/audiolib"):
         headers += [p for p in (ROOT / directory).rglob("*") if p.is_file()
                     and p.suffix.lower() in {".h", ".hh", ".hpp", ".inl", ".inc"}]
-    record.update({"format": "LameDuke32 common make build receipt v1",
+    record.update({"format": "LameDuke32 common make build receipt v2",
                    "machine": record["compilers"]["CC"]["machine"],
                    "compiler": record["compilers"]["CC"]["version"],
                    "sources": {p: sha256(ROOT / p) for p in sources},

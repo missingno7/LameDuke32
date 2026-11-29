@@ -14,6 +14,9 @@ void timerhandler(void) {}
 void ld_game_timer_tick(void) {}
 void ld_audio_poll(void) {}
 void ld_game_reset_mouse(void) { ++latch_resets; }
+/* This test injects input events, not elapsed wall time. */
+void ld_clock_poll(void) {}
+void ld_timer_stop(void) {}
 
 static int test_init(winmouse_state_t *s, HWND hwnd)
 { memset(s, 0, sizeof(*s)); s->window = hwnd; s->initialized = 1; return 1; }

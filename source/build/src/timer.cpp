@@ -10,13 +10,6 @@
 
 #include <time.h>
 
-#ifdef _WIN32
-# include "winbits.h"
-# include <mmsystem.h>
-#endif
-
-#include <atomic>
-
 #if defined RENDERTYPESDL && (SDL_MAJOR_VERSION >= 2)
 # define HAVE_TIMER_SDL
 #endif
@@ -40,69 +33,6 @@ uint64_t   clockLastSampleTime;
 static int clockTicksPerSecond;
 
 static void(*usertimercallback)(void);
-
-#ifdef HAVE_TIMER_RDTSC
-static uint64_t tsc_freq;
-
-static FORCE_INLINE ATTRIBUTE((flatten)) void timerFenceRDTSC(void)
-{
-#if defined __SSE2__
-    // On Intel, LFENCE serializes the instruction stream and MFENCE does not.
-    // On AMD, MFENCE is dispatch serializing. LFENCE is not, unless:
-    // - The processor is AMD family 0Fh/11h, or
-    // - The processor is AMD family 10h/12h/14h or later, and MSR (Model Specific Register) C001_1029[1] is set by the kernel
-    // https://hadibrais.wordpress.com/2018/05/14/the-significance-of-the-x86-lfence-instruction/
-    // https://stackoverflow.com/a/50332912
-
-#if 0
-    // MFENCE before LFENCE is preferable when using both.
-    // https://www.felixcloutier.com/x86/rdtsc
-    _mm_mfence();
-#else
-    // The above conditions are reasonable assumptions to make for using only LFENCE.
-    // In the future, we may want to detect CPUs requiring MFENCE and switch to that if necessary.
-#endif
-
-    _mm_lfence();
-
-#elif defined EDUKE32_CPU_X86
-    // 32-bit x86 without SSE2 uses CPUID.
-    // Use inline assembly to avoid the compiler optimizing out the intrinsic versions.
-# if defined _MSC_VER
-    __asm
-    {
-        xor eax, eax
-        cpuid
-    }
-# else
-    asm volatile
-    (
-        "xor %%eax, %%eax\n"
-        "cpuid"
-        ::: "eax", "ebx", "ecx", "edx"
-    );
-# endif
-#else
-    // Everything else gets this.
-# if defined __GNUC__
-    __sync_synchronize();
-# else
-    std::atomic_thread_fence(memory_order_seq_cst);
-# endif
-#endif
-}
-
-static FORCE_INLINE ATTRIBUTE((flatten)) uint64_t timerSampleRDTSC(void)
-{
-    timerFenceRDTSC();  // We need to serialize the instruction stream before executing RDTSC.
-    uint64_t const result = eduke32_rdtsc();
-    timerFenceRDTSC();  // Some sources suggest serialization is also necessary or desirable after RDTSC.
-    // If this code is ever changed to run by itself in a loop in its own thread, only one fence should be needed.
-
-    return result;
-}
-#endif
-
 
 // returns ticks since epoch in the format and frequency specified
 template<typename T> T timerGetTicks(T freq)
@@ -141,79 +71,6 @@ ATTRIBUTE((flatten)) void timerUpdateClock(void)
             usertimercallback();
 }
 
-static inline int timerGetCounterType(void)
-{
-    switch (sys_timer)
-    {
-#ifdef HAVE_TIMER_SDL
-        default:
-        case TIMER_AUTO:
-        case TIMER_SDL:
-            return TIMER_SDL;
-#endif // HAVE_TIMER_SDL
-#ifdef _WIN32
-#if !defined HAVE_TIMER_SDL
-        default:
-        case TIMER_AUTO:
-#endif // !HAVE_TIMER_SDL
-        case TIMER_QPC:
-            return TIMER_QPC;
-#endif // _WIN32
-#ifdef HAVE_TIMER_RDTSC
-#if !defined _WIN32 && !defined HAVE_TIMER_SDL
-        default:
-        case TIMER_AUTO:
-#endif // !_WIN32 && !HAVE_TIMER_SDL
-        case TIMER_RDTSC:
-            return TIMER_RDTSC;
-#endif
-    }
-}
-
-uint64_t timerGetPerformanceCounter(void)
-{
-    switch (timerGetCounterType())
-    {
-        default:
-#ifdef HAVE_TIMER_SDL
-        case TIMER_SDL: return SDL_GetPerformanceCounter();
-#endif
-#ifdef _WIN32
-        case TIMER_QPC:
-        {
-            LARGE_INTEGER li;
-            QueryPerformanceCounter(&li);
-            return li.QuadPart;
-        }
-#endif // _WIN32
-#ifdef HAVE_TIMER_RDTSC
-        case TIMER_RDTSC: return timerSampleRDTSC();
-#endif
-    }
-}
-
-uint64_t timerGetPerformanceFrequency(void)
-{
-    switch (timerGetCounterType())
-    {
-        default:
-#ifdef HAVE_TIMER_SDL
-        case TIMER_SDL: return SDL_GetPerformanceFrequency();
-#endif
-#ifdef _WIN32
-        case TIMER_QPC:
-        {
-            LARGE_INTEGER li;
-            QueryPerformanceFrequency(&li);
-            return li.QuadPart;
-        }
-#endif // _WIN32
-#ifdef HAVE_TIMER_RDTSC
-        case TIMER_RDTSC: return tsc_freq;
-#endif
-    }
-}
-
 static int osdcmd_sys_timer(osdcmdptr_t parm)
 {
     static char constexpr const *s[] = { "auto", "QPC", "SDL", "RDTSC" };
@@ -222,20 +79,7 @@ static int osdcmd_sys_timer(osdcmdptr_t parm)
     if (r != OSDCMD_OK)
         goto print_and_return;
 
-#ifndef _WIN32
-    if (sys_timer == TIMER_QPC)
-        sys_timer = TIMER_AUTO;
-#endif
-#ifndef HAVE_TIMER_SDL
-    if (sys_timer == TIMER_SDL)
-        sys_timer = TIMER_AUTO;
-#endif
-#ifndef HAVE_TIMER_RDTSC
-    if (sys_timer == TIMER_RDTSC)
-        sys_timer = TIMER_AUTO;
-#endif
-    if ((unsigned)sys_timer >= NUMTIMERS)
-        sys_timer = TIMER_AUTO;
+    sys_timer = timerSetCounterType(sys_timer);
 
     if (sys_timer != TIMER_AUTO || !OSD_ParsingScript())
 print_and_return:
@@ -273,23 +117,11 @@ int timerInit(int const tickspersecond)
 
         OSD_RegisterCvar(&sys_timer_cvar, osdcmd_sys_timer);
 
-#ifdef HAVE_TIMER_SDL
-        SDL_InitSubSystem(SDL_INIT_TIMER);
-#endif
-#ifdef HAVE_TIMER_RDTSC
-        if (tsc_freq == 0)
-        {
-            auto const calibrationEndTime = timerGetFractionalTicks() + 100.0;
-            auto const samplePeriodBegin  = timerSampleRDTSC();
-            do { } while (timerGetFractionalTicks() < calibrationEndTime);
-            auto const samplePeriodEnd = timerSampleRDTSC();
-            auto const timePerSample   = timerSampleRDTSC() - samplePeriodEnd;
-
-            tsc_freq = (samplePeriodEnd - samplePeriodBegin - timePerSample) * 10;
-        }
-#endif
         initDone = 1;
     }
+
+    if (timerInitCounter() != 0) return -1;
+    sys_timer = timerSetCounterType(sys_timer);
 
     clockTicksPerSecond = tickspersecond;
     clockLastSampleTime = timerGetNanoTicks();
@@ -297,6 +129,13 @@ int timerInit(int const tickspersecond)
     usertimercallback = nullptr;
 
     return 0;
+}
+
+void timerUninit(void)
+{
+    clockTicksPerSecond = 0;
+    usertimercallback = nullptr;
+    timerUninitCounter();
 }
 
 void(*timerSetCallback(void(*callback)(void)))(void)

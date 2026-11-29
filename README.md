@@ -59,7 +59,10 @@ are included. Renderer-effect separation precedes widescreen and independent
 presentation. An isolated shared-VFS probe passes in both optimization modes;
 production file access has not switched yet.
 Shared allocator/division-table lifetime now belongs to the application and
-survives audio device restarts. Portable state export and historical pointer
+survives audio device restarts. Host performance counters are shared with the
+existing ports; historical pulse scheduling and RNG remain game-owned.
+The private window/event/presentation backend still awaits SDL2 integration.
+Portable state export and historical pointer
 migration remain necessary before the full game can build as x64.
 
 See the [validation results](docs/lameduke/VALIDATION.md),

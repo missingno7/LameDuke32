@@ -10,7 +10,8 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def build(compiler: str, release: bool, jobs: int, target: str = "lameduke32") -> dict:
+def build(compiler: str, release: bool, jobs: int, target: str = "lameduke32",
+          make_options: dict[str, str] | None = None) -> dict:
     cc = Path(compiler).resolve()
     cxx = cc.with_name("g++.exe" if os.name == "nt" else "g++")
     # Make runs on the host; it need not have the target compiler's bitness.
@@ -30,6 +31,7 @@ def build(compiler: str, release: bool, jobs: int, target: str = "lameduke32") -
         # Use the existing Common.mak native-cmd recipes. They do not require
         # an MSYS POSIX process or its shared-memory namespace.
         command += ["SHELL=cmd.exe", "HAVE_SH=0"]
+    command += [name + "=" + value for name, value in (make_options or {}).items()]
     environment = os.environ.copy()
     environment["PATH"] = str(cc.parent) + os.pathsep + environment.get("PATH", "")
     subprocess.run(command, cwd=ROOT, env=environment, check=True)

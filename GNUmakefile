@@ -4,7 +4,7 @@
 
 # LameDuke uses the same component rules with a separate historical world and
 # object profile. Do not mix incompatible platform profiles in one invocation.
-lameduke_goals := lameduke32 lameduke32.exe lameduke-objects lameduke-audio cleanlameduke
+lameduke_goals := lameduke32 lameduke32.exe lameduke-objects lameduke-audio lameduke-counter lameduke-host cleanlameduke
 ifneq (,$(filter $(lameduke_goals),$(MAKECMDGOALS)))
 ifneq (,$(filter-out $(lameduke_goals),$(MAKECMDGOALS)))
 $(error Build historical and modern targets in separate make invocations)
@@ -52,6 +52,9 @@ $(addprefix $($(call parent,$1)_obj)/,$(addsuffix .$o,$(basename $($1_objs) $($1
 endef
 define expandsrcs
 $(addprefix $($(call parent,$1)_src)/,$($1_objs)) $(addprefix $($(call parent,$1)_rsrc)/,$($1_rsrc_objs)) $(addprefix $($(call parent,$1)_obj)/,$($1_gen_objs))
+endef
+define component_cc
+$(if $($1_cc),$($1_cc),$(COMPILER_C))
 endef
 define expanddeps
 $(strip $1 $(foreach j,$1,$(call $0,$($j_deps))))
@@ -288,6 +291,11 @@ startup_src := $(host_src)
 startup_obj := $(obj)/startup
 startup_objs := startup_output.cpp
 
+counter := build
+counter_src := $(host_src)
+counter_obj := $(obj)/counter
+counter_objs := timer_counter.cpp
+
 engine := build
 
 engine_root := $(source)/$(engine)
@@ -297,7 +305,7 @@ engine_obj := $(obj)/$(engine)
 
 engine_cflags :=
 
-engine_deps := host startup
+engine_deps := host startup counter
 
 ifneq (1,$(SDL_TARGET))
     engine_deps += imgui
@@ -341,6 +349,7 @@ engine_excl := \
     $(engine_editor_objs) \
     $(host_objs) \
     $(startup_objs) \
+    $(counter_objs) \
 
 ifeq (1,$(USE_OPENGL))
     engine_deps += glad
@@ -1306,6 +1315,7 @@ libraries := \
     audiolib \
     host \
     startup \
+    counter \
     engine \
     glad \
     imgui \
@@ -1462,7 +1472,7 @@ $$($1_obj)/%.$$o: $$($1_src)/%.yasm | $$($1_obj)
 $$($1_obj)/%.$$o: $$($1_src)/%.c | $$($1_obj)
 	$$(COMPILE_STATUS)
 	$$(call MKDIR,$$(dir $$@))
-	$$(RECIPE_IF) $$(if $$($1_cc),$$($1_cc),$$(COMPILER_C)) $$($1_cflags) -c $$< -o $$@ $$(RECIPE_RESULT_COMPILE)
+	$$(RECIPE_IF) $$(call component_cc,$1) $$($1_cflags) -c $$< -o $$@ $$(RECIPE_RESULT_COMPILE)
 
 $$($1_obj)/%.$$o: $$($1_src)/%.cpp | $$($1_obj)
 	$$(COMPILE_STATUS)
