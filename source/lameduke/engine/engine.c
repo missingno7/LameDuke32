@@ -2324,7 +2324,7 @@ void initengine()
     pointhighlight = -1;
     linehighlight = -1;
     highlightcnt = 0;
-    moustat = 0;
+    moustat = (short)ld_mouse_available();
     for(i=0;i<=MAXYDIM+1;i++)
         lastx[i] = -1L;
     resettiming();
@@ -5773,8 +5773,7 @@ rotatepoint(long xpivot, long ypivot, long x, long y, short daang, long *x2, lon
 
 getmousevalues(short *mousx, short *mousy, short *bstatus)
 {
-	readmousexy(mousx,mousy);
-	readmousebstatus(bstatus);
+	ld_mouse_read(mousx,mousy,bstatus);
 }
 
 printscreeninterrupt()

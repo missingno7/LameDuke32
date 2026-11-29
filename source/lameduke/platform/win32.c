@@ -16,6 +16,7 @@ static int quitting, timer_running;
 static LARGE_INTEGER frequency, timer_origin;
 static uint64_t timer_delivered;
 static short mouse_x, mouse_y, mouse_buttons;
+static int mouse_available;
 extern volatile unsigned char keystatus[256];
 extern void timerhandler(void);
 extern void ld_audio_poll(void);
@@ -38,21 +39,43 @@ static int absolute_path(const char *path)
     return path[0] == '/' || path[0] == '\\' || (path[0] && path[1] == ':');
 }
 
+static int within_directory(const char *path, const char *directory)
+{
+    size_t length = strlen(directory);
+    if (_strnicmp(path, directory, length)) return 0;
+    if (length && (directory[length-1] == '\\' || directory[length-1] == '/')) return 1;
+    return path[length] == 0 || path[length] == '\\' || path[length] == '/';
+}
+
+static int join_path(char *output, size_t size, const char *directory, const char *path)
+{
+    size_t root_length = strlen(directory), path_length = strlen(path);
+    if (path_length >= size || root_length >= size-path_length-1) {
+        errno = ENAMETOOLONG; return -1;
+    }
+    memcpy(output, directory, root_length);
+    output[root_length] = '/';
+    memcpy(output+root_length+1, path, path_length+1);
+    return 0;
+}
+
 static int resolve_path(char *result, size_t size, const char *path, int writing)
 {
     char candidate[4096], full[4096];
+    DWORD resolved;
     if (!path || !path[0]) { errno = EINVAL; return -1; }
-    if (absolute_path(path)) snprintf(candidate, sizeof(candidate), "%s", path);
-    else snprintf(candidate, sizeof(candidate), "%s/%s", writing ? user_root : data_root, path);
-    if (!GetFullPathNameA(candidate, sizeof(full), full, NULL)) return -1;
+    if (absolute_path(path)) {
+        if (strlen(path) >= sizeof(candidate)) { errno = ENAMETOOLONG; return -1; }
+        strcpy(candidate, path);
+    } else if (join_path(candidate, sizeof(candidate), writing ? user_root : data_root, path)) return -1;
+    resolved = GetFullPathNameA(candidate, sizeof(full), full, NULL);
+    if (!resolved || resolved >= sizeof(full)) { errno = ENAMETOOLONG; return -1; }
     if (writing) {
-        size_t n = strlen(data_root);
-        if (!_strnicmp(full, data_root, n) && (full[n] == '\\' || full[n] == '/' || full[n] == 0)) {
+        if (within_directory(full, data_root)) {
             errno = EACCES; return -1;
         }
         if (!absolute_path(path)) {
-            n = strlen(user_root);
-            if (_strnicmp(full, user_root, n) || (full[n] != '\\' && full[n] != '/')) {
+            if (!within_directory(full, user_root) || !_stricmp(full, user_root)) {
                 errno = EACCES; return -1;
             }
         }
@@ -67,7 +90,7 @@ const char *ld_read_path(const char *path)
     char overlay[4096];
     if (map_alias[0] && !_stricmp(path, "L1.MAP")) path = map_alias;
     if (!absolute_path(path)) {
-        snprintf(overlay, sizeof(overlay), "%s/%s", user_root, path);
+        if (join_path(overlay, sizeof(overlay), user_root, path)) return NULL;
         if (GetFileAttributesA(overlay) != INVALID_FILE_ATTRIBUTES) {
             snprintf(result, sizeof(result), "%s", overlay); return result;
         }
@@ -129,7 +152,21 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wp, LPARAM l
     switch (message) {
     case WM_CLOSE: quitting = 1; return 0;
     case WM_DESTROY: quitting = 1; return 0;
-    case WM_KILLFOCUS: memset((void *)keystatus, 0, 256); return 0;
+    case WM_KILLFOCUS:
+        memset((void *)keystatus, 0, 256);
+        mouse_x = mouse_y = mouse_buttons = 0;
+        return 0;
+    case WM_INPUT: {
+        RAWINPUT raw; UINT bytes = sizeof(raw);
+        if (GetRawInputData((HRAWINPUT)lp, RID_INPUT, &raw, &bytes, sizeof(RAWINPUTHEADER)) != (UINT)-1 &&
+            raw.header.dwType == RIM_TYPEMOUSE && !(raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE)) {
+            int64_t x = (int64_t)mouse_x + raw.data.mouse.lLastX;
+            int64_t y = (int64_t)mouse_y + raw.data.mouse.lLastY;
+            mouse_x = (short)(x < SHRT_MIN ? SHRT_MIN : x > SHRT_MAX ? SHRT_MAX : x);
+            mouse_y = (short)(y < SHRT_MIN ? SHRT_MIN : y > SHRT_MAX ? SHRT_MAX : y);
+        }
+        return DefWindowProcA(hwnd, message, wp, lp);
+    }
     case WM_KEYDOWN: case WM_SYSKEYDOWN: case WM_KEYUP: case WM_SYSKEYUP: {
         unsigned scan = ((unsigned long)lp >> 16) & 127;
         if (lp & (1L << 24)) scan |= 128;
@@ -154,9 +191,13 @@ static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wp, LPARAM l
 
 int ld_platform_init(const char *data, const char *userdir, int headless)
 {
+    DWORD data_length, user_length;
     ld_headless = headless;
-    if (!GetFullPathNameA(data, sizeof(data_root), data_root, NULL) ||
-        !GetFullPathNameA(userdir, sizeof(user_root), user_root, NULL)) return -1;
+    data_length = GetFullPathNameA(data, sizeof(data_root), data_root, NULL);
+    user_length = GetFullPathNameA(userdir, sizeof(user_root), user_root, NULL);
+    if (!data_length || data_length >= sizeof(data_root) ||
+        !user_length || user_length >= sizeof(user_root)) { errno = ENAMETOOLONG; return -1; }
+    if (within_directory(user_root, data_root)) { errno = EINVAL; return -1; }
     make_directories(user_root);
     QueryPerformanceFrequency(&frequency);
     memset(&bitmap, 0, sizeof(bitmap));
@@ -180,6 +221,10 @@ int ld_video_init(void)
         WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
         rect.right-rect.left, rect.bottom-rect.top, NULL, NULL, wc.hInstance, NULL);
     if (!window) return -1;
+    {
+        RAWINPUTDEVICE mouse = {1, 2, 0, window};
+        mouse_available = RegisterRawInputDevices(&mouse, 1, sizeof(mouse)) != 0;
+    }
     ShowWindow(window, SW_SHOW); return 0;
 }
 
@@ -255,6 +300,7 @@ void ld_pump_events(void)
 }
 
 int ld_quit_requested(void) { return quitting; }
+int ld_mouse_available(void) { return mouse_available; }
 void ld_mouse_read(short *dx, short *dy, short *buttons)
 {
     *dx = mouse_x; *dy = mouse_y; *buttons = mouse_buttons; mouse_x = mouse_y = 0;

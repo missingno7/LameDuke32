@@ -23,6 +23,7 @@ def main() -> int:
     parser.add_argument("--clean", action="store_true")
     parser.add_argument("--compile-only", action="store_true")
     parser.add_argument("--test-primitives", action="store_true", help="build/run the x86 arithmetic and raster contract checks")
+    parser.add_argument("--test-platform", action="store_true", help="build/run asset and user-overlay path checks")
     parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
     args = parser.parse_args()
     if args.clean:
@@ -47,6 +48,13 @@ def main() -> int:
               "-Werror=pointer-to-int-cast", "-Werror=int-to-pointer-cast",
               "-I" + str(SOURCE / "include"), "-I" + str(SOURCE / "engine"),
               "-I" + str(SOURCE / "game")]
+    if args.test_platform:
+        test_exe = OBJECTS / "platform-test.exe"
+        command = [compiler, *common, "-Wall", "-Wextra", "-Werror",
+                   str(SOURCE / "tests" / "platform_paths.c"),
+                   str(SOURCE / "platform" / "win32.c"), "-o", str(test_exe), "-luser32", "-lgdi32"]
+        subprocess.run(command, check=True)
+        return subprocess.run([str(test_exe)], check=False).returncode
     if args.test_primitives:
         test_exe = OBJECTS / "primitives-test.exe"
         command = [compiler, *common, "-Wall", "-Wextra", "-Werror",
@@ -54,7 +62,16 @@ def main() -> int:
                    str(SOURCE / "tests" / "primitives.c"),
                    str(SOURCE / "engine" / "primitives.c"), "-o", str(test_exe)]
         subprocess.run(command, check=True)
-        return subprocess.run([str(test_exe)], check=False).returncode
+        result = subprocess.run([str(test_exe)], check=False)
+        if result.returncode:
+            return result.returncode
+        for mode in ("--trap-scale-overflow", "--trap-divscale-overflow"):
+            fault = subprocess.run([str(test_exe), mode], capture_output=True, timeout=10)
+            if fault.returncode & 0xffffffff != 0xc000001d:
+                print(f"{mode}: expected arithmetic trap, received {fault.returncode}", file=sys.stderr)
+                return 1
+        print("LameDuke IDIV overflow trap checks passed", flush=True)
+        return 0
     sources = sorted(SOURCE.rglob("*.c"))
     sources = [p for p in sources if "tests" not in p.parts]
     headers = sorted(SOURCE.rglob("*.h"))

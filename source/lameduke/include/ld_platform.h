@@ -52,6 +52,7 @@ void ld_timer_start(void);
 void ld_timer_stop(void);
 void ld_timer_tick(void);
 void ld_mouse_read(short *dx, short *dy, short *buttons);
+int ld_mouse_available(void);
 void ld_sleep(unsigned milliseconds);
 void ld_fatal(const char *message);
 int ld_save_screenshot(const char *path);

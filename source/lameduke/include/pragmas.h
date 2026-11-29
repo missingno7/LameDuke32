@@ -42,23 +42,35 @@ static inline long ld_doublemulscale(long a, long b, long c, long d, unsigned sh
     return ld_i32(shift < 64 ? (uint32_t)(bits >> shift) : 0);
 }
 
+/* x86 IDIV EDX:EAX,r/m32 faults when the quotient is not representable in
+   EAX. Compute the 64-bit quotient only after excluding its sole C overflow
+   case, then check the architectural 32-bit result range. */
+static inline int ld_idiv32_overflows(int64_t numerator,int32_t denominator)
+{
+    if(denominator==0 || (numerator==INT64_MIN && denominator==-1)) return 1;
+    int64_t quotient=numerator/denominator;
+    return quotient<INT32_MIN || quotient>INT32_MAX;
+}
+
+static inline long ld_idiv32_checked(int64_t numerator,int32_t denominator)
+{
+    if(ld_idiv32_overflows(numerator,denominator)) __builtin_trap();
+    return ld_i32((uint32_t)(numerator/denominator));
+}
+
 static inline long ld_divscale(long a, long b, unsigned shift)
 {
     /* SHLD/SAL construct sign-extended (a << shift), then IDIV truncates
        toward zero. The observable return value is EAX's low 32 bits. */
     int64_t n = (int64_t)(int32_t)a * (INT64_C(1) << (shift & 63));
-    int32_t d=(int32_t)b;
-    if(d==0 || (n==INT64_MIN && d==-1)) __builtin_trap();
-    return ld_i32((uint32_t)(n/d));
+    return ld_idiv32_checked(n,(int32_t)b);
 }
 
 #define scale(a,b,c) ld_scale((a),(b),0) /* replaced below by true signed division */
 static inline long ld_scale_div(long a, long b, long c)
 {
-    int32_t d=(int32_t)c;
     int64_t n=(int64_t)(int32_t)a*(int32_t)b;
-    if(d==0 || (n==INT64_MIN && d==-1)) __builtin_trap();
-    return ld_i32((uint32_t)(n/d));
+    return ld_idiv32_checked(n,(int32_t)c);
 }
 #undef scale
 #define scale(a,b,c) ld_scale_div((a),(b),(c))

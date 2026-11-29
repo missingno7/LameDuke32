@@ -3,6 +3,9 @@
 #include "pragmas.h"
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
 
 char gotpic[4096 >> 3];
 long asm1, asm2, asm3, asm4;
@@ -56,6 +59,12 @@ static void arithmetic(void)
     }
     check("doublemulscale sum",0,doublemulscale32(INT32_MAX,INT32_MAX,INT32_MAX,INT32_MAX),2147483646L);
     check("scale idiv",0,scale(-7,3,2),-10);
+    check("IDIV overflow predicate scale",0,
+          ld_idiv32_overflows((int64_t)INT32_MAX*INT32_MAX,1),1);
+    check("IDIV overflow predicate divscale",0,
+          ld_idiv32_overflows((int64_t)INT32_MAX*2,1),1);
+    check("IDIV valid edge predicate",0,
+          ld_idiv32_overflows((int64_t)INT32_MIN,1),0);
     check("klabs wrap",0,klabs(INT32_MIN),INT32_MIN);
     check("ksgn negative",0,ksgn(INT32_MIN),-1);
     check("unsigned minimum",0,umin(-1,1),1);
@@ -179,8 +188,17 @@ static void memory_primitives(void)
     check("rep movsb forward overlap",0,overlap[3],1);
 }
 
-int main(void)
+int main(int argc,char **argv)
 {
+    if(argc==2) {
+        SetErrorMode(SEM_FAILCRITICALERRORS|SEM_NOGPFAULTERRORBOX);
+        if(strcmp(argv[1],"--trap-scale-overflow")==0)
+            (void)scale(INT32_MAX,INT32_MAX,1);
+        else if(strcmp(argv[1],"--trap-divscale-overflow")==0)
+            (void)divscale(INT32_MAX,1,1);
+        else return 2;
+        return 0; /* Reaching this point means the IDIV overflow was missed. */
+    }
     arithmetic(); raster(); memory_primitives();
     puts("LameDuke primitive checks passed");
     return 0;

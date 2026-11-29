@@ -39,6 +39,13 @@ the target's `obj/lameduke` directory:
 & C:\msys64\mingw32\bin\mingw32-make.exe cleanlameduke PYTHON=C:/msys64/mingw64/bin/python.exe
 ```
 
+Arithmetic/raster contracts and asset-overlay isolation have dedicated checks:
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-primitives
+& C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-platform
+```
+
 ## Run
 
 Pass `--data` a directory containing the original game data. Keep `--userdir`
@@ -75,7 +82,10 @@ The trace and schedule are written inside `obj\lameduke\demo-user`.
 `--debug` selects the original `/d` game behavior used by the reference DOS
 captures. `--steps N` limits demo playback to a prefix for shorter debugging
 runs. `--sound` enables the native VOC and MIDI playback layer. `--help` lists
-the current command-line options.
+the current command-line options. Interactive runs read relative raw mouse
+movement through Win32 and save user settings in `--userdir` on normal exit.
+Visible demo playback follows the recorded 120 Hz timing; headless playback
+runs without the wall-clock delay and keeps the same simulation/render schedule.
 
 ## Validation
 
@@ -103,7 +113,7 @@ recording:
 ```
 
 To compare those traces against original DOS captures, add
-`--reference-work D:\Prog\lameduke_recon\build\exe` when that read-only
+`--reference-work D:\Prog\lameduke_recon\build\workers\audit-rerun2\exe` when that read-only
 reconstruction work tree contains the required calibration and `replay\cert0`
 through `replay\cert7` captures. For one trace, the lower-level comparator is:
 
@@ -111,8 +121,8 @@ through `replay\cert7` captures. For one trace, the lower-level comparator is:
 & C:\msys64\mingw64\bin\python.exe tools\lameduke\compare_native.py `
   obj\lameduke\demo-suite\demo-0\user\state.ldv `
   D:\Games\LameDuke\MYDEMO_0.DMO `
-  D:\Prog\lameduke_recon\build\exe\replay\cert0\o `
-  --reference-work D:\Prog\lameduke_recon\build\exe `
+  D:\Prog\lameduke_recon\build\workers\audit-rerun2\exe\replay\cert0\o `
+  --reference-work D:\Prog\lameduke_recon\build\workers\audit-rerun2\exe `
   --output obj\lameduke\demo-suite\demo-0\comparison.json
 ```
 
@@ -124,14 +134,20 @@ inventory and DOS harness instructions are documented in the separate
 
 ## Current status
 
-The native build displays all **29 version-5 maps** in the map validation
-sweep. Demo runs can complete, but full differential acceptance is still in
-progress. Recent comparisons remain different: demo 0 completes 2,064 playable
-inputs and first differs at cursor 94 in `sprite[158].x`; demo 1 first differs
-at cursor 369; demo 2 first differs at cursor 59. Other active demo-suite
-issues include a masked horizontal-line renderer failure and known uninitialized
-hitscan outputs. No broad comparison exclusions are applied, and these results
-do not establish zero divergence across the eight-demo suite.
+The native build loads and renders all **29 version-5 maps**. All **eight
+shipped demos** complete, including the 640×350 map view. Their complete
+frame/cursor/clock/IRQ schedules match the accepted DOS captures. Demo 3 also
+matches all 92 audited state extents for its full recording. The other seven
+still fail full-state comparison; no sprite fields or other ranges are
+excluded. Missed-ray stack values remain unresolved, and a later demo 6
+collision/geometry divergence is being investigated. The first milestone is
+not complete.
+
+The pinned bootstrap results are in
+[VALIDATION.md](../../docs/lameduke/VALIDATION.md). The original camera-index
+alias is now explicit and removes demo 0's later actor-animation difference.
+Potential reconstruction issues and original-bug evidence are kept in
+[RECON_FEEDBACK.md](../../docs/lameduke/RECON_FEEDBACK.md).
 
 See [the architecture notes](../../docs/lameduke/ARCHITECTURE.md) for the
 native module layout and [the compatibility record](../../docs/lameduke/COMPATIBILITY.md)
