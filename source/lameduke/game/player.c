@@ -17,6 +17,7 @@
 #define OTHERSHOTSPARK 1210
 #define CLUB 1230
 extern struct user_defs ud;         /* the 21-byte USERDEFS.TMP block defined by GLOBAL */
+extern short numsectors;
 
 /* dataown: one object, one name. Code uses the fields of GLOBAL's settings block ud directly; the unused
    externs user_visibility, mouse_sensitivity, sound_volume and disable_armor in player.h only keep this
@@ -60,19 +61,33 @@ void spawn_pistol_tracer(short snum)
     long sa;
     long hity;
     long hitz;
+    short ray_sect;
+    short ordinary_miss;
 
     weapon_pos = ps[snum].weapon_pos & 127;
     sa = ps[snum].ang - 16;
     sx = ps[snum].posx;
     sy = ps[snum].posy;
     sz = (ps[snum].posz + 5376) - (weapon_pos << 10);
+    ray_sect = ps[snum].cursectnum;
     hitscan(sx + (sintable[(TRACER_AIM_ANGLE(sa, weapon_pos) + 512) & 2047] >> 8),
         sy + (sintable[TRACER_AIM_ANGLE(sa, weapon_pos) & 2047] >> 8),
-        sz, ps[snum].cursectnum,
+        sz, ray_sect,
         sintable[(TRACER_AIM_ANGLE(sa, weapon_pos) + (syncangvel[snum] >> 3) + 512) & 2047],
         sintable[(TRACER_AIM_ANGLE(sa, weapon_pos) + (syncangvel[snum] >> 3)) & 2047],
         (100 - ps[snum].horiz) << 11, &hitsect, &hitwall, &hitspr,
         &hitx, &hity, &hitz);
+
+    /* A valid-sector miss has a defined -1 hitsect but unwritten hit XYZ.
+       Keep the normal hidden LASERSITE allocation while making only those
+       cosmetic coordinates deterministic. An invalid starting sector returns
+       before hitscan initializes any outputs and stays on the legacy path. */
+    ordinary_miss = (ray_sect >= 0 && ray_sect < numsectors && hitsect == -1);
+    if (ordinary_miss) {
+        hitx = sx;
+        hity = sy;
+        hitz = sz;
+    }
 
     sa = TRACER_AIM_ANGLE(sa, weapon_pos) + 1024;
     i = EGS(hitsect, hitx + (sintable[(sa + 512) & 2047] >> 8),
@@ -85,7 +100,9 @@ void spawn_pistol_tracer(short snum)
     if (sa > 32)
         sa = 32;
     sprite[i].xrepeat = sprite[i].yrepeat = sa;
-    if (sector[sprite[i].sectnum].floorz - 768 < sprite[i].z)
+    /* The miss's -1 sector is a hidden pseudo-sector; do not read
+       sector[-1].floorz (an out-of-bounds old-machine adjacency). */
+    if (!ordinary_miss && sector[sprite[i].sectnum].floorz - 768 < sprite[i].z)
         sprite[i].z -= 768;
 }
 

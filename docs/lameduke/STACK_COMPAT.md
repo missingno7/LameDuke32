@@ -1,5 +1,12 @@
 # Missed-ray stack compatibility evidence
 
+This document retains historical producer evidence. The native port now uses
+an explicit deterministic policy for ordinary hidden LASERSITE misses instead
+of reproducing DOS stack addresses and residues. See
+[COMPATIBILITY.md](COMPATIBILITY.md). Gameplay-dependent invalid-index paths
+remain strict; this evidence is not a requirement to build a whole DOS shadow
+stack before integrating shared native services.
+
 ## Decision
 
 The original values are available for the first missed-ray differences, but

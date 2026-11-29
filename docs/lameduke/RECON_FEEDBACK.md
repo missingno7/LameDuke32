@@ -118,6 +118,14 @@ explicit compatibility model, not modern uninitialized C. See
 [COMPATIBILITY.md](COMPATIBILITY.md) and the producer evidence in
 [STACK_COMPAT.md](STACK_COMPAT.md).
 
+The native source now uses muzzle coordinates for ordinary valid-sector
+misses, retains the same EGS allocation/list/lifetime and RNG behavior, and
+skips only the invalid-sector floor read for that hidden marker. This is an
+intentional cosmetic native policy, not a change requested in the historical
+reconstruction. Strict reports remain intact; the optional cosmetic classifier
+covers only the reviewed marker fields and retained free-slot values with
+observed provenance. It does not relax gameplay fields or invalid-start paths.
+
 ### O2 — sector-list index −1 aliases the saved keyboard vector
 
 In the accepted DOS layout, `headspritesect` is at runtime `0x410e3c`, directly
@@ -173,3 +181,10 @@ rate after the first song starts. The native bridge now models that cadence
 explicitly; the six-tick game handler remains unchanged. This was a native
 platform integration defect. The reference's TaskMan source already preserves
 the correct chaining behavior; see [COMPATIBILITY.md](COMPATIBILITY.md).
+
+The initial native interactive loop also called simulation and the stateful
+renderer as fast as the host could run, including zero-tic updates. Horizontal
+movement scaled with elapsed tics, while jumping, weapons and per-call sector
+logic ran too quickly. Live play now follows the later Duke/RR 30 Hz cadence
+with an audio-independent 120 Hz clock. This is native timing policy; the
+reconstruction's historical loop and recorded-demo ordering remain intact.

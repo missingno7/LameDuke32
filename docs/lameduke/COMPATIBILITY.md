@@ -13,13 +13,13 @@ history or on a prior renderer frame. A native compiler does not have the same
 frame layout or register allocation. The README for the reconstruction audit
 documents these sites in `D:\Prog\lameduke_recon\docs\BEHAVIOUR_OPEN.md`
 and the whole-program effects in `D:\Prog\lameduke_recon\docs\BEHAVIOUR_EXE.md`.
-The statements below preserve those findings and do not assign invented
-defaults to the values.
+Gameplay-dependent cases below retain the original evidence. The hidden
+LASERSITE miss has a separate, explicit cosmetic policy described below.
 
 | Site | Original cause and observable effect | Port policy |
 |---|---|---|
 | `player.c` `processinput`, crane movement | When `ps[p].on_crane >= 0`, the original bypasses assignments to the `clipmove` X/Y arguments. X reads caller-stack bytes at `S-152`; Y is the incoming ECX value. Both affect collision and player position. The shipped N2 crane route observed X=1,695,772 and Y=82 in its paired harness. | Keep this path visible in the full-state trace. Do not clear either argument or infer a universal value from one recording. Add an exact per-call compatibility input only after a paired original capture establishes that call's values. |
-| `player.c` tracer (`LASERSITE`) | A valid-sector hitscan miss writes `hitsect=-1` but leaves XYZ untouched. The tracer then adds aim/bob offsets and uses those locals for a LASERSITE sprite. An input-sector `-1` return also leaves `hitsect` untouched. The coordinates and sector reach sprite lists and can become invalid indices. | Preserve the renderer and simulation call order. Do not initialize the miss outputs to zero or add a miss guard. Log the raw input-sector and resulting EGS coordinates/sector at the call boundary; keep every state byte in comparison. |
+| `player.c` tracer (`LASERSITE`) | A valid-sector miss sets `hitsect=-1` but leaves XYZ unwritten. An invalid starting sector can also leave the hit sector unwritten. | For an ordinary miss starting in a valid sector, use muzzle coordinates, retain the original EGS allocation/status/list/lifetime and repeat-size computation, and skip the invalid `sector[-1].floorz` read. Valid hits and invalid-start paths retain their existing behavior. The hidden marker and its retained free-slot coordinates have the narrow cosmetic comparison policy below. |
 | `player.c` inlined pistol shot | A miss leaves `hitwall` unwritten; the first inlined pistol branch stores its low word into the spawned projectile's `yvel`. The original and reconstruction builds read different frame offsets. The original/rebuilt whole-game audit found a 128/0 difference at L3 cursor 71 and subsequent free-sprite changes. | This is a concrete known divergence, not an exclusion. Capture the original low word for each affected simulation call before choosing an adapter. Never force 128 for every miss. |
 | `game.c` bonus screen (`dobonus`) | `pct` is assigned only when `max_secret_rooms`, `max_squashable`, or `max_actors_killed` is nonzero, then read for the corresponding score. With a zero maximum, the previous stack word supplies a short percentage. The reconstruction source records that 26 of 321 audited runs awarded a different score as a long. | Do not initialize `pct` to zero or widen its history to a 32-bit value. Keep this outside demo-state equality claims until the affected screen is exercised and its original low-word input is captured. |
 | Build sector-list updates after invalid coordinates | Out-of-board player positions can yield sector -1 and later invalid sectors. Original unchecked list operations corrupt inactive wall-tail or adjacent state. The O1 trace reaches laser sectors -6996/-7016 and shows writes into wall tails, `hittype[-1][4]`, and `sprite[-1].x`; L2 has the same class of writes. | Leave these writes and their surrounding storage in the differential. Instrument the first invalid index and actual target address for diagnosis. Do not clamp indices or suppress the affected ranges. |
@@ -34,6 +34,42 @@ at one cursor must not become broad constants.
 
 ## Native comparison policy
 
+### Interactive game pacing
+
+The later Duke/RR/Blood ports use a 120 Hz clock and four-tic simulation
+updates (30 Hz). LameDuke's native live adapter follows that cadence, pairing
+one simulation update with one stateful render. `getinput` still samples the
+original controls, then the adapter supplies exactly four `synctics`.
+Polling between due frames does no game/render work. Menu time does not become
+one large movement step on return, and clock resets/wrap are handled.
+
+Live clock callbacks run once per 120 Hz tic and call the original keyboard
+ramp once, independent of audio. The original IRQ handler and recorded tics
+remain in the controlled replay path. This is a native timing decision based
+on the later ports, not a claim that the prototype already enforced 30 Hz.
+
+### Cosmetic missed-ray policy
+
+The hidden LASERSITE's unwritten coordinates came from DOS stack history.
+For a ray starting in a valid sector which reports `hitsect==-1`, the native
+port now uses muzzle coordinates before the same EGS call. This preserves
+sprite allocation, owner, status, pseudo-sector membership and lifetime.
+The marker has cstat 0 in a non-view sector; its CON code deletes it before
+actor movement, and its coordinates do not enter collision or damage. No RNG
+call is added or removed. Its post-spawn invalid-sector floor read is skipped.
+Valid-hit markers retain the real hit coordinates and the original floor test.
+Invalid starting sectors remain outside this cosmetic source adaptation.
+
+Strict comparison still reports every changed byte. The optional
+`--allow-cosmetic` policy classifies only LASERSITE x/y/z and x/y-repeat bytes
+when both records are nonblocking hidden markers (picnum 214, cstat 0,
+sector -1, status 5). Retained bytes in a free-list slot are eligible only
+with observed hidden-marker provenance; a valid-hit overwrite or reuse clears
+that provenance. Sector/status, owner, angle, links, actor state, clocks, RNG
+and every other byte remain strict. Malformed or unequal-length traces never
+pass through this policy. The raw strict result and first unexplained field
+remain visible alongside the cosmetic classification.
+
 ### Music and the physical timer
 
 The DOS TaskMan scheduler takes ownership of INT 8 when MIDI playback first
@@ -45,11 +81,13 @@ does not uninstall it. This is supported by the reference's
 `src/audiolib/midi.c`, `task_man.c` and `docs/COMMENTS.md`; it is source-derived
 evidence, not a new physical DOS timing measurement.
 
-The native bridge keeps 120 callbacks per second before the first successful
-song, then selects `1193182/65536` callbacks per second until audio shutdown.
+For legacy-timed replay, the native bridge keeps 120 callbacks per second
+before the first successful song, then selects `1193182/65536` callbacks per
+second until audio shutdown.
 WinMM handles MIDI independently; the platform pump models the old-handler
 cadence without reproducing individual MIDI service-IRQ spacing. Visible demo
-pacing uses that same clock profile. The accepted headless DOS comparisons use
+pacing uses that legacy clock profile. Live play uses the independent clock
+described above. The accepted headless DOS comparisons use
 audio disabled and controlled timer pulses, so their frame schedules are
 unaffected. Native timer-count and real MIDI lifecycle checks cover this
 transition; audio-enabled whole-game DOS equality is not claimed.

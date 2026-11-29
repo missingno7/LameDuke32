@@ -209,6 +209,78 @@ def first_field(name, left, right, byte_offset, fields, extent_width):
             "reference_value": struct.unpack_from("<" + fmt, right, lo)[0]}
 
 
+def _find_lasersites(data, sector, status):
+    """Find aligned LASERSITE records with the requested sector/status pair."""
+    sprite_stride = 38
+    lasersite = struct.pack("<h", 214)
+    found = set()
+    scan = 0
+    while True:
+        picnum_offset = data.find(lasersite, scan)
+        if picnum_offset < 0:
+            break
+        scan = picnum_offset + 1
+        if picnum_offset % sprite_stride != 16:
+            continue
+        record = picnum_offset - 16
+        if (data[record + 12] == 0 and
+                struct.unpack_from("<h", data, record + 28)[0] == sector and
+                struct.unpack_from("<h", data, record + 30)[0] == status):
+            found.add(record // sprite_stride)
+    return found
+
+
+def update_lasersite_provenance(previous, left, right):
+    """Track hidden LASERSITEs through free-list residency, clearing on reuse."""
+    hidden_left = _find_lasersites(left, -1, 5)
+    hidden_right = _find_lasersites(right, -1, 5)
+    free_left = _find_lasersites(left, 1024, 1024)
+    free_right = _find_lasersites(right, 1024, 1024)
+    hidden_both = hidden_left & hidden_right
+    free_both = free_left & free_right
+    updated = {}
+    sprite_stride = 38
+
+    def metadata(data, index):
+        record = index * sprite_stride
+        # Coordinates/repeats are the only cosmetic fields. Sector/status may
+        # make the one hidden-to-free transition; every other byte must retain
+        # the values observed when this row first acquired provenance.
+        return (data[record + 12:record + 14] + data[record + 16:record + 28] +
+                data[record + 32:record + 38])
+
+    # A current paired hidden row is a fresh observed miss and refreshes its
+    # metadata fingerprint, including when EGS reused the slot between frames.
+    for index in hidden_both:
+        current = (metadata(left, index), metadata(right, index))
+        updated[index] = current
+    # A freed row keeps provenance only while all non-cosmetic metadata stays
+    # exactly as it was for that same hidden marker in each snapshot.
+    for index in set(previous) & free_both:
+        if index in updated:
+            continue
+        current = (metadata(left, index), metadata(right, index))
+        if current == previous[index]:
+            updated[index] = current
+    return updated
+
+
+def mask_lasersite_coordinates(left, right, eligible):
+    """Return left with coordinates masked only for proven hidden-miss rows."""
+    masked = None
+    first_cosmetic = None
+    for index in sorted(eligible):
+        record = index * 38
+        for start, end in ((record, record + 12), (record + 14, record + 16)):
+            if left[start:end] != right[start:end]:
+                if first_cosmetic is None:
+                    first_cosmetic = next(i for i in range(start, end) if left[i] != right[i])
+                if masked is None:
+                    masked = bytearray(left)
+                masked[start:end] = right[start:end]
+    return (bytes(masked) if masked is not None else left), first_cosmetic
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("native", type=Path, help="native LDV0001 trace")
@@ -217,6 +289,8 @@ def main():
     p.add_argument("--reference-work", type=Path, required=True,
                    help="read-only reconstruction exe work root containing cal/original")
     p.add_argument("--output", type=Path)
+    p.add_argument("--allow-cosmetic", action="store_true",
+                   help="exit 0 for complete traces differing only in hidden LASERSITE x/y/z/repeats; raw strict status remains divergent")
     a = p.parse_args()
 
     ref_root = a.reference_work.resolve()
@@ -229,21 +303,34 @@ def main():
     WIDTHS = dos.WIDTHS
 
     compared = native_count = reference_count = 0
+    cosmetic_sprite_provenance = set()
     first_difference = None
+    first_unexplained_difference = None
+    first_cosmetic_difference = None
     counts = {}
+    unexplained_counts = {}
+    cosmetic_counts = {}
     decode_error = None
     input_count = None
     result = {"format": "LameDuke32 differential comparison v1",
               "native": str(a.native.resolve()), "reference": str(a.reference.resolve()),
               "demo": str(a.demo.resolve()), "status": "incomplete",
+              "strict_status": "incomplete", "classification": "incomplete",
+              "comparison_policy": "allow-hidden-lasersite-cosmetic" if a.allow_cosmetic else "strict",
               "expected_steps": None, "observed_steps": {"native": 0, "reference": 0, "paired": 0},
               "first_difference": None, "different_extents_by_step": counts,
+              "first_unexplained_difference": None,
+              "first_cosmetic_difference": None,
+              "unexplained_extents_by_step": unexplained_counts,
+              "cosmetic_extents_by_step": cosmetic_counts,
               "decode_error": None}
 
     def emit(exit_code):
         result["observed_steps"] = {"native": native_count, "reference": reference_count,
                                     "paired": compared}
         result["first_difference"] = first_difference
+        result["first_unexplained_difference"] = first_unexplained_difference
+        result["first_cosmetic_difference"] = first_cosmetic_difference
         result["decode_error"] = decode_error
         encoded = json.dumps(result, indent=2) + "\n"
         if a.output:
@@ -295,8 +382,17 @@ def main():
             if cursor != dos_cursor:
                 first_difference = {"cursor": compared, "field": "demo.cursor",
                                     "native": cursor, "reference": dos_cursor}
+                first_unexplained_difference = first_unexplained_difference or first_difference
                 break
             compared += 1
+            sprite_offset = positions["sprite"][0]
+            native_sprites = nstate[sprite_offset:sprite_offset + WIDTHS["sprite"]]
+            reference_sprites = bytes(dstate[dos_sym["sprite"] - dos_base:
+                                              dos_sym["sprite"] - dos_base + WIDTHS["sprite"]])
+            # Advance on every paired simulation return, even when the sprite
+            # extent is byte-identical, so a reused row clears old provenance.
+            cosmetic_sprite_provenance = update_lasersite_provenance(
+                cosmetic_sprite_provenance, native_sprites, reference_sprites)
             for name, width in WIDTHS.items():
                 nlo, _naddr = positions[name]
                 dlo = dos_sym[name] - dos_base
@@ -315,6 +411,25 @@ def main():
                     continue
                 counts[name] = counts.get(name, 0) + 1
                 diff = next(i for i in range(width) if left[i] != right[i])
+                compared_left = left
+                cosmetic_diff = None
+                if name == "sprite":
+                    compared_left, cosmetic_diff = mask_lasersite_coordinates(
+                        left, right, cosmetic_sprite_provenance)
+                if cosmetic_diff is not None:
+                    cosmetic_counts[name] = cosmetic_counts.get(name, 0) + 1
+                    if first_cosmetic_difference is None:
+                        details = first_field(name, left, right, cosmetic_diff, dos.FIELDS, width)
+                        first_cosmetic_difference = {"cursor": cursor, "extent": name,
+                                                     "byte_offset": cosmetic_diff, **details}
+                if compared_left != right:
+                    unexplained_counts[name] = unexplained_counts.get(name, 0) + 1
+                    unexplained_diff = next(i for i in range(width) if compared_left[i] != right[i])
+                    if first_unexplained_difference is None:
+                        details = first_field(name, compared_left, right, unexplained_diff,
+                                              dos.FIELDS, width)
+                        first_unexplained_difference = {"cursor": cursor, "extent": name,
+                                                        "byte_offset": unexplained_diff, **details}
                 if first_difference is None:
                     details = first_field(name, left, right, diff, dos.FIELDS, width)
                     first_difference = {"cursor": cursor, "extent": name,
@@ -335,13 +450,27 @@ def main():
                             f"observed {reference_count} steps, expected {minimum} or {maximum}"}
     if decode_error is not None:
         result["status"] = "incomplete"
+        result["strict_status"] = "incomplete"
+        result["classification"] = "incomplete"
         return emit(2)
     if native_count != reference_count:
-        first_difference = first_difference or {"cursor": compared, "field": "trace.length",
-                                                "native_steps": native_count,
-                                                "reference_steps": reference_count}
-    result["status"] = "divergent" if first_difference else "equal"
-    return emit(1 if first_difference else 0)
+        length_difference = {"cursor": compared, "field": "trace.length",
+                             "native_steps": native_count,
+                             "reference_steps": reference_count}
+        first_difference = first_difference or length_difference
+        first_unexplained_difference = first_unexplained_difference or length_difference
+    strict_divergent = first_difference is not None
+    result["status"] = "divergent" if strict_divergent else "equal"
+    result["strict_status"] = result["status"]
+    if first_unexplained_difference is not None:
+        result["classification"] = "unexplained"
+    elif first_cosmetic_difference is not None:
+        result["classification"] = "cosmetic_only"
+    else:
+        result["classification"] = "equal"
+    if a.allow_cosmetic and result["classification"] in {"equal", "cosmetic_only"}:
+        return emit(0)
+    return emit(1 if strict_divergent else 0)
 
 
 if __name__ == "__main__":

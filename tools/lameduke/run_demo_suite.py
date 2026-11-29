@@ -27,13 +27,17 @@ def main():
     p.add_argument("--timeout", type=int, default=15, help="seconds allowed per demo process")
     p.add_argument("--steps", type=int,
                    help="limit each replay to a prefix of this many simulation steps")
+    p.add_argument("--allow-cosmetic", action="store_true",
+                   help="accept complete traces whose only differences are hidden LASERSITE x/y/z/repeats; default remains strict")
     a = p.parse_args()
     exe, assets, output = a.exe.resolve(), a.assets.resolve(), a.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     if a.timeout < 1:
         p.error("--timeout must be positive")
     receipt = {"executable": str(exe), "executable_sha256": hashlib.sha256(exe.read_bytes()).hexdigest(),
-               "assets": str(assets), "status": "running", "demos": []}
+               "assets": str(assets), "status": "running",
+               "comparison_policy": "allow-hidden-lasersite-cosmetic" if a.allow_cosmetic else "strict",
+               "demos": []}
     out_receipt = output / "suite.json"
 
     def save_receipt():
@@ -88,6 +92,8 @@ def main():
             compare_cmd = [sys.executable, "-B", str(Path(__file__).with_name("compare_native.py")),
                            str(state), str(demo), str(reference_root), "--reference-work",
                            str(reference_work), "--output", str(compare_out)]
+            if a.allow_cosmetic:
+                compare_cmd.append("--allow-cosmetic")
             try:
                 comparison = subprocess.run(compare_cmd, capture_output=True, text=True,
                                             timeout=a.timeout)
@@ -105,7 +111,11 @@ def main():
                 try:
                     decoded = json.loads(compare_out.read_text(encoding="utf-8"))
                     case["comparison"]["status"] = decoded.get("status")
+                    case["comparison"]["strict_status"] = decoded.get("strict_status")
+                    case["comparison"]["classification"] = decoded.get("classification")
                     case["comparison"]["first_difference"] = decoded.get("first_difference")
+                    case["comparison"]["first_unexplained_difference"] = decoded.get("first_unexplained_difference")
+                    case["comparison"]["first_cosmetic_difference"] = decoded.get("first_cosmetic_difference")
                     case["comparison"]["decode_error"] = decoded.get("decode_error")
                 except (OSError, ValueError) as error:
                     case["comparison"]["report_error"] = str(error)

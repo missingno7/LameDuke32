@@ -21,6 +21,33 @@ Both streams must contain the same number of returns; an N−1/N pair fails at
 `trace.length` even when the shared prefix matches. Map-sweep receipts record
 the executable and each map's SHA-256 as well as the process results.
 
+The default comparison is strict. For analysis, `--allow-cosmetic` adds a
+separate classification for only those bytes belonging to a matching sprite
+record that has `picnum=214` (LASERSITE), `cstat=0`, `statnum=5`, and
+`sectnum=-1` in both traces. Only that record's `x`, `y`, `z`, `xrepeat`, and
+`yrepeat` bytes can be classified as cosmetic. Provenance is tracked on every
+paired simulation snapshot, including snapshots whose sprite bytes match. It
+persists only while that same row remains a hidden LASERSITE in both traces or
+enters both sprite free lists (`sectnum=statnum=1024`). Reuse, a valid-sector
+LASERSITE, or any other metadata state clears provenance; a later free row
+cannot reacquire it without a new paired hidden-miss observation. Bare free
+LASERSITEs are therefore strict. The raw `status` and
+`first_difference` remain divergent; `first_unexplained_difference` reports
+any other difference. The option exits successfully only for complete traces
+classified `equal` or `cosmetic_only`. `run_demo_suite.py --allow-cosmetic`
+applies the same opt-in policy, while preserving strict status and both first
+difference reports in every case receipt. No sprite rows or broader fields
+are excluded.
+
+The native pistol tracer gives an ordinary valid-sector miss deterministic
+coordinates at the muzzle before making the same hidden LASERSITE through
+`EGS`. It retains sprite allocation, list insertion, random calls, status and
+lifetime behavior. The post-`EGS` floor adjustment is skipped only for that
+miss, avoiding an invalid `sector[-1]` read. A hit and a ray begun in an
+invalid sector retain their existing path. The old DOS stack residue can
+change the listed cosmetic fields, but remains visible in the raw strict
+comparison.
+
 Run the shipped demo set and compare each recording against the matching
 accepted DOS capture:
 
@@ -39,6 +66,10 @@ reports for all eight demos, and keeps going after a failed case. The final
 equality and each first-difference report.
 The suite receipt is rewritten after each case so earlier results survive a
 later timeout or process failure.
+
+Add `--allow-cosmetic` to this command only when accepting the narrowly
+classified hidden LASERSITE coordinates is intended; the suite remains strict
+without it.
 
 Check the 29 playable version-5 maps:
 
