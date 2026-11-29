@@ -45,6 +45,7 @@ Arithmetic/raster contracts and asset-overlay isolation have dedicated checks:
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-primitives
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-platform
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-compat
+& C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-live
 ```
 
 ## Run
@@ -85,6 +86,9 @@ captures. `--steps N` limits demo playback to a prefix for shorter debugging
 runs. `--sound` enables the native VOC and MIDI playback layer. `--help` lists
 the current command-line options. Interactive runs read relative raw mouse
 movement through Win32 and save user settings in `--userdir` on normal exit.
+Interactive play uses 30 paired simulation/render updates per second on a
+120 Hz game clock, independently of `--sound`. `--trace` logs the live frame
+clocks; `--steps 60` runs two seconds of live frames for a pacing check.
 Visible demo playback is paced using the original clock profile; headless playback
 runs without the wall-clock delay and keeps the same simulation/render schedule.
 
@@ -140,10 +144,13 @@ shipped demos** complete, including the 640×350 map view. Their complete
 frame/cursor/clock/IRQ schedules match the accepted DOS captures. Demo 3 also
 matches all 92 audited state extents for its full recording. The other seven
 still fail full-state comparison; no sprite fields or other ranges are
-excluded. The remaining changed bytes are LASERSITE sprite positions and
-sizes produced from missed-ray stack values. Those values still need an
-explicit model of the original DOS stack writes. The first milestone is not
-complete.
+excluded in strict mode. Ordinary hidden LASERSITE misses now use explicit
+native coordinates while retaining sprite allocation and lifetime. The
+optional `--allow-cosmetic` validation policy classifies only the reviewed
+hidden-marker coordinate/size fields and their proven retained free-slot
+values; all gameplay fields stay strict. Raw reports remain available.
+Shared-infrastructure integration and additional-recording coverage remain
+separate work.
 The comparison profile uses the original `/d` debug behavior and disables
 audio, matching the accepted reference captures.
 

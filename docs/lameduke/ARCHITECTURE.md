@@ -35,6 +35,46 @@ separated without accidentally importing modern geometry or simulation.
 This is explicit bootstrap integration debt, not a new replacement platform
 framework. Polymost and editor support are outside this implementation.
 
+## Nativisation sequence
+
+The next integration follows Rednukem/NBlood's component and service boundaries.
+Shared build, platform, input, timing, filesystem and audio services should
+replace the bootstrap backend incrementally. Launcher, user-map browser and
+other native UI features belong to that integration, rather than additional
+standalone Win32 implementations. Their shared code currently depends on
+modern engine/game globals, so each dependency boundary must be established
+before linking it into the historical target.
+
+The original v5 world, collision, CON and gameplay remain authoritative. DOS
+machine details are represented explicitly where they affect those semantics;
+proven cosmetic accidents can use documented native behavior. Raw strict
+comparison remains available alongside the narrowly defined cosmetic policy.
+
+Renderer settings, real higher-resolution rendering and widescreen follow a
+stable shared-platform/gameplay baseline. Higher frame rates and interpolation
+follow separation of simulation-affecting render operations from presentation.
+Wall/camera animation, quote counters and renderer RNG use must be accounted
+for before adding extra frames. Polymost still needs an adaptation to the
+historical geometry and heightmaps. None of these stages substitutes modern
+Build's world or gameplay for LameDuke's.
+
+### Shared-code boundaries checked
+
+| Existing component | Integration constraint |
+|---|---|
+| RR/NBlood build graph | `getdeps` includes the full modern `engine` component. LameDuke needs a service-level dependency boundary so its historical engine remains the sole owner of its world. |
+| `baselayer.cpp`, `winlayer.cpp`, `rawinput.cpp`, `timer.cpp` | These use modern Build globals and initialization. In particular, modern `ClockTicks totalclock` is incompatible with the historical `long totalclock`. A typed adapter must separate platform clock/input/video state from the 1994 globals. |
+| `audiolib` | This is the clearest separable shared component. Its current FX/MUSIC signatures and sized data calls differ from the historical API, so the legacy entry points need an explicit adapter and non-conflicting symbols. The current WinMM definitions must leave the link when that backend is selected. |
+| `mact`, RR/Duke input code | They depend on modern baselayer/game state. Reuse follows the platform boundary; game input formulas and recorded input records stay historical. |
+| `startwin.game.cpp`, modern menu file browsers | These depend on each game's configuration, GRP/VFS scanning and menu types. Launcher and user-map UI follow those native service integrations. |
+
+The first shared-code integration should build a real shared component and its
+host dependencies in isolation, then connect it through the historical API
+adapter and rerun the gameplay baseline. AudioLib is a practical candidate for
+that build/link experiment. Production adapters must provide real host services;
+test stubs must not become platform implementations. No shared modern world or
+collision objects are needed for this step.
+
 ## Integer and pointer contract
 
 The bootstrap intentionally targets **Windows x86**. Its ABI requires 32-bit
@@ -63,6 +103,12 @@ inner catch-up loop can consume the last stored input too when the preceding
 input has zero tics. Both the input drain and final rendered frame preserve
 that detail. The mask clearing `0x00180000` matches original playback. State is
 sampled immediately after `domovethings`, before the next rendered frame.
+
+Interactive play uses the later ports' 120 Hz clock and four-tic updates (30
+simulation/render pairs per second). The live adapter fixes `synctics` to four
+and keeps audio independent of the game clock. Event pumping continues between
+due updates; zero-tic polling does no simulation or stateful rendering work.
+Controlled demos retain their recorded variable tics and render ordering.
 
 ## Storage and unsupported boundaries
 

@@ -1,83 +1,90 @@
-# Native software-port validation
+# Native foundation validation
 
-This is a measured bootstrap result, not completion of the first milestone.
+This is a measured checkpoint for the historical game/renderer baseline.
+Shared NBlood/Rednukem platform integration remains the next architectural step.
 
-Debug executable SHA-256: `60fffd573933d25a00acf422677621985b9f019d737d5445bbb58c2b2646acfe`.
+Debug executable SHA-256: `e8d561eecc92703c9a626cee8210cc1cb2c6f647a2e2a86cf0036ee2e5b4f725`.
 
-Optimized executable SHA-256: `f70b2f60ad005ee7591ac7a3cc93557c7ee15edb11c6ced59246adb152dda214`.
+Optimized executable SHA-256: `c8bf986b63c06f2c35966b179fbc9246aa7ed311205a6054fe8c77e0ad3934c4`.
 
-Builds: Windows x86, MinGW-w64 i686, default `-O0` and `--release`/`-O2`.
-The reference reconstruction and original assets remained read-only.
-Replay profile: native `--debug`, matching the accepted original DOS `/d`
-captures, with audio disabled and a separate user directory for each case.
+Both are Windows x86 MinGW-w64 builds (`-O0` / `-O2`). The current root
+executable is the tested debug build; both binaries are archived under
+`obj/lameduke/lameduke32-foundation-*.exe`.
 
-All 29 playable v5 maps load and render. All eight shipped demos complete
-natively, including demo 5's 640×350 map-view transition. Every demo's
-rendered-frame/input-cursor/clock/IRQ schedule matches its accepted DOS capture.
+The original assets and `D:\Prog\lameduke_recon` remained read-only. Replay
+uses native `--debug`, matching the accepted DOS `/d` captures, audio disabled,
+and separate writable user directories. Each build completed and compared
+18,688 simulation returns. All eight rendered-frame/cursor/clock/IRQ schedules
+match, and all 29 originally playable v5 maps load and render.
 
-| Demo | Native / DOS steps | Full state | Changed steps | First difference |
-|---|---:|---|---:|---|
-| 0 | 2064 / 2064 | divergent | 7 | cursor 94: `sprite[158].x` |
-| 1 | 2959 / 2959 | divergent | 209 | cursor 369: `sprite[486].x` |
-| 2 | 212 / 212 | divergent | 68 | cursor 59: `sprite[163].x` |
-| 3 | 773 / 773 | equal | 0 | None |
-| 4 | 2217 / 2217 | divergent | 29 | cursor 1791: `sprite[504].x` |
-| 5 | 1648 / 1648 | divergent | 11 | cursor 68: `sprite[294].x` |
-| 6 | 5266 / 5266 | divergent | 111 | cursor 33: `sprite[299].x` |
-| 7 | 3549 / 3549 | divergent | 105 | cursor 69: `sprite[268].x` |
+| Demo | Paired steps | Raw strict result | Reviewed classification | First raw difference |
+|---|---:|---|---|---|
+| 0 | 2064 | divergent | cosmetic_only | cursor 94: `sprite[158].x` |
+| 1 | 2959 | divergent | cosmetic_only | cursor 369: `sprite[486].x` |
+| 2 | 212 | divergent | cosmetic_only | cursor 59: `sprite[163].x` |
+| 3 | 773 | equal | equal | None |
+| 4 | 2217 | divergent | cosmetic_only | cursor 1791: `sprite[504].x` |
+| 5 | 1648 | divergent | cosmetic_only | cursor 68: `sprite[294].x` |
+| 6 | 5266 | divergent | cosmetic_only | cursor 33: `sprite[299].x` |
+| 7 | 3549 | divergent | cosmetic_only | cursor 69: `sprite[268].x` |
 
-Each build exported and compared 18,688 native simulation returns. Both builds
-have the counts, schedules and first differences above. Demo 3 is
-equal across all 92 audited extents for its entire recording. The other seven
-remain divergent; these are failures, not accepted/masked comparisons.
+The explicit `--allow-cosmetic` policy accepts all eight complete traces in
+both builds. All 91 non-sprite extents remain strict and equal throughout.
+Within the sprite extent, only reviewed hidden LASERSITE x/y/z and repeat-size
+bytes differ. Retained free-list bytes are eligible only after an observed
+paired hidden marker, with provenance cleared on reuse or changed metadata.
+All owner, sector/status, collision flags, links, actor state, clocks, RNG and
+other fields remain strict. There is no unexplained first difference.
 
-The debug trace was additionally scanned across every changed sprite record.
-All changed bytes belong to tile 214 (LASERSITE): `x`, `y`, `z`, `xrepeat` or
-`yrepeat`. All 91 other audited extents match throughout all eight recordings.
-These are full comparisons, not comparisons with the LASERSITE rows excluded.
-The separate later actor difference in demo 0 and world/actor/player/RNG
-differences in demo 6 disappeared after the confirmed camera-array alias and
-`checkhitceiling` return-register adapters. The remaining original stack
-producer model has not been implemented. Native C stack residue remains an
-unresolved compatibility problem; identifying the affected sprites does not
-turn these failed comparisons into passes.
+Raw strict status and the first changed field remain in every report: strict
+byte equality is still 1/8, not 8/8. The native ordinary-miss fallback is an
+intentional cosmetic policy, not a reconstruction correction. See
+[COMPATIBILITY.md](COMPATIBILITY.md) for the source cause, limits and rules.
+Invalid-start paths and gameplay-dependent invalid-memory cases are not
+included in this exception.
 
-Validation tools passed identical/one-byte-negative controls, typed-array
-field controls, malformed/truncated/missing-extent controls, unequal N−1/N
-length controls, and suite timeout continuation controls. The EXEV reader was independently cross-checked against
-the reconstruction reader for all 2,064 states of demo 0, byte for byte over
-the complete 1,874,384-byte data object. Portable primitives passed direct x86
-arithmetic and raster/VGA planar contract tests. WinMM VOC/MIDI had native
-playback/callback/stop smoke checks. Path-overlay isolation and call-site
-compatibility adapter checks also pass. Timer checks cover 120 Hz, the BIOS
-chain profile and transitions while running. A real MIDI lifecycle check
-confirmed that init/failed play keep 120 Hz, successful play installs the BIOS
-profile, pause/stop retain it, and shutdown restores 120 Hz. Visible demo
-prefixes ran with audio disabled and enabled; both bare and absolute map paths
-were exercised. Audio-enabled whole-game DOS equality was not tested.
-All eight demos also completed in a separate default-settings playback smoke
-run without `--debug`; that run was not a DOS state comparison.
+## Live timing
 
-Receipts and full native traces are under
-`obj/lameduke/validation/shipped-final-debug` and
-`obj/lameduke/validation/shipped-final-release`; both suite receipts retain
-`status: failed` and exit 1. The matching hashed map receipts are under
-`obj/lameduke/validation/maps-final-debug/map-sweep.json` and
-`obj/lameduke/validation/maps-final-release/map-sweep.json`. The additional
-debug sprite-field diagnostics are `demo-*/sprite-fields.json` under the debug
-suite directory, generated by the local scratch script
-`obj/lameduke/classify_sprite_differences.py`. Large/generated traces and game
-assets are not committed. Run commands are in the
-[native guide](../../source/lameduke/README.md) and
-[validation guide](../../tools/lameduke/README.md).
+Live play now has a sound-independent 120 Hz clock and four-tic updates
+(30 paired simulation/render frames per second), following the later ports.
+Zero-tic polling does no game or stateful renderer work. The final optimized
+60-frame GUI checks measured 2.017 seconds without sound and 2.004 seconds
+with sound; both consumed exactly 240 simulation tics. Results are in
+`obj/lameduke/live-pacing/final/cli-results.json`.
 
-Known original/reconstruction issues and evidence are tracked in
-[RECON_FEEDBACK.md](RECON_FEEDBACK.md), [COMPATIBILITY.md](COMPATIBILITY.md),
-and [STACK_COMPAT.md](STACK_COMPAT.md). No 64-bit build or claim of complete
-demo equivalence is made by this bootstrap.
+A separate actual-game harness ran scripted movement, jumping and firing for
+240 frames with the music option off/on; the semantic timelines matched byte
+for byte. An explicit moving-floor fixture also matched: sector 0 moved from
+8192 to 10240 at 32 units/tic, advancing 128 units per four-tic frame. These
+are native input/timing checks, not additional DOS equivalence claims. Receipts
+are `obj/lameduke/live-pacing/receipt.json` and `moving-floor-receipt.json`.
 
-Default-settings playback logs are in
-`obj/lameduke/validation/default-playback/suite.json`. The real MIDI lifecycle
-smoke source and executable are `obj/lameduke/audio_profile_smoke.c` and
-`audio-profile-smoke.exe`. Additional reconstruction recordings have not been
-certified; the shipped full-state failures remain the acceptance gate.
+## Controls and receipts
+
+`--test-live` checks real wrapper call order, no work before a deadline,
+paired catch-up frames, menu/resume timing, reset/wrap, and one live key/clock
+tick with music enabled. `--test-platform` checks callback rates, mode changes
+and asset-overlay isolation. These pass in debug and optimized modes.
+
+Comparator controls cover identical traces, individual negative fields,
+malformed/truncated/missing extents, unequal N-1/N lengths, and earlier first
+difference preservation. Cosmetic controls cover each of the five eligible
+fields, hidden-to-free provenance, changed hidden angles, valid-hit reuse,
+non-LASERSITE records, owner/sector/status/collision flags and free-state
+metadata changes. Unreviewed differences and incomplete traces still fail.
+The EXEV reader was previously independently cross-checked against the
+reconstruction reader for all 2,064 demo-0 snapshots and the full field catalog.
+Portable primitives and WinMM VOC/MIDI lifecycle smoke tests also passed.
+
+Full captures and current reports are under
+`obj/lameduke/validation/shipped-foundation-debug` and
+`obj/lameduke/validation/shipped-foundation-release`. `comparison-reviewed.json`
+contains the current policy result; earlier raw reports remain beside it.
+Matching hashed map receipts are under `maps-foundation-debug/map-sweep.json`
+and `maps-foundation-release/map-sweep.json` in that validation directory.
+Large/generated captures and game assets are not committed.
+
+The bootstrap remains Windows x86. Additional reconstruction recordings and
+full gameplay routes have not been certified. Launcher/settings, user-map UI,
+higher resolutions, widescreen and interpolation follow the shared-service
+integration stages in [ARCHITECTURE.md](ARCHITECTURE.md).
