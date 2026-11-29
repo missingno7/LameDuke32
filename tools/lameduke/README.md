@@ -17,6 +17,9 @@ loop can consume one final zero-tic input before leaving playback.
 Complete equal traces exit 0, complete divergent traces exit 1, and malformed
 or truncated traces exit 2 with an `incomplete` receipt. The latter retains
 matched-step counts, any earlier first difference, and the decoder error.
+Both streams must contain the same number of returns; an N−1/N pair fails at
+`trace.length` even when the shared prefix matches. Map-sweep receipts record
+the executable and each map's SHA-256 as well as the process results.
 
 Run the shipped demo set and compare each recording against the matching
 accepted DOS capture:

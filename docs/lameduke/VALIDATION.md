@@ -1,47 +1,64 @@
-# Native bootstrap validation
+# Native software-port validation
 
 This is a measured bootstrap result, not completion of the first milestone.
 
-Executable SHA-256: `82639da156dba67062403eacb39f4f10aab020b22d199702bcf990ad65dff868`.
+Debug executable SHA-256: `b56980553a42ba308a6bad583487c0534d2b8bba2e17f914a1bd6796bb302b3b`.
 
-Build: Windows x86, MinGW-w64 i686, the default unoptimized bootstrap flags.
+Optimized executable SHA-256: `935f8d7a7cede879b9719a0a12bc6f4968ffdf515dce7c76202ceaee0d09227d`.
+
+Builds: Windows x86, MinGW-w64 i686, default `-O0` and `--release`/`-O2`.
 The reference reconstruction and original assets remained read-only.
 
 All 29 playable v5 maps load and render. All eight shipped demos complete
 natively, including demo 5's 640×350 map-view transition. Every demo's
 rendered-frame/input-cursor/clock/IRQ schedule matches its accepted DOS capture.
 
-| Demo | Native / DOS steps | Full state | First difference |
-|---|---:|---|---|
-| 0 | 2064 / 2064 | divergent | cursor 94: `sprite[158].x` |
-| 1 | 2959 / 2959 | divergent | cursor 369: `sprite[486].x` |
-| 2 | 212 / 212 | divergent | cursor 59: `sprite[163].x` |
-| 3 | 773 / 773 | equal | None |
-| 4 | 2217 / 2217 | divergent | cursor 1791: `sprite[504].x` |
-| 5 | 1648 / 1648 | divergent | cursor 68: `sprite[294].x` |
-| 6 | 5266 / 5266 | divergent | cursor 33: `sprite[299].x` |
-| 7 | 3549 / 3549 | divergent | cursor 69: `sprite[268].x` |
+| Demo | Native / DOS steps | Full state | Changed steps | First difference |
+|---|---:|---|---:|---|
+| 0 | 2064 / 2064 | divergent | 7 | cursor 94: `sprite[158].x` |
+| 1 | 2959 / 2959 | divergent | 209 | cursor 369: `sprite[486].x` |
+| 2 | 212 / 212 | divergent | 68 | cursor 59: `sprite[163].x` |
+| 3 | 773 / 773 | equal | 0 | None |
+| 4 | 2217 / 2217 | divergent | 29 | cursor 1791: `sprite[504].x` |
+| 5 | 1648 / 1648 | divergent | 11 | cursor 68: `sprite[294].x` |
+| 6 | 5266 / 5266 | divergent | 111 | cursor 33: `sprite[299].x` |
+| 7 | 3549 / 3549 | divergent | 105 | cursor 69: `sprite[268].x` |
 
-18,688 native simulation returns were exported and compared. Demo 3 is
+Each build exported and compared 18,688 native simulation returns. Both builds
+have the counts, schedules and first differences above. Demo 3 is
 equal across all 92 audited extents for its entire recording. The other seven
 remain divergent; these are failures, not accepted/masked comparisons.
 
-The initial differences involve missed-ray LASERSITE coordinates. Separate
-later actor/geometry/RNG differences are still under investigation. Their
-relationship to the original invalid-memory paths must be demonstrated, not
-assumed. Native C stack residue remains an unresolved compatibility problem.
+The debug trace was additionally scanned across every changed sprite record.
+All changed bytes belong to tile 214 (LASERSITE): `x`, `y`, `z`, `xrepeat` or
+`yrepeat`. All 91 other audited extents match throughout all eight recordings.
+These are full comparisons, not comparisons with the LASERSITE rows excluded.
+The separate later actor difference in demo 0 and world/actor/player/RNG
+differences in demo 6 disappeared after the confirmed camera-array alias and
+`checkhitceiling` return-register adapters. The remaining original stack
+producer model has not been implemented. Native C stack residue remains an
+unresolved compatibility problem; identifying the affected sprites does not
+turn these failed comparisons into passes.
 
 Validation tools passed identical/one-byte-negative controls, typed-array
-field controls, malformed/truncated/missing-extent controls, and suite timeout
-continuation controls. The EXEV reader was independently cross-checked against
+field controls, malformed/truncated/missing-extent controls, unequal N−1/N
+length controls, and suite timeout continuation controls. The EXEV reader was independently cross-checked against
 the reconstruction reader for all 2,064 states of demo 0, byte for byte over
 the complete 1,874,384-byte data object. Portable primitives passed direct x86
 arithmetic and raster/VGA planar contract tests. WinMM VOC/MIDI had native
-playback/callback/stop smoke checks.
+playback/callback/stop smoke checks. Path-overlay isolation and call-site
+compatibility adapter checks also pass. A visible demo prefix was paced to
+its recorded 120 Hz timing; both bare and absolute map paths were exercised.
 
 Receipts and full native traces are under
-`obj/lameduke/validation/shipped-bootstrap`; the map receipt is under
-`obj/lameduke/maps-reviewed/map-sweep.json`. Large/generated traces and game
+`obj/lameduke/validation/shipped-compat-reviewed` and
+`obj/lameduke/validation/shipped-release-review`; both suite receipts retain
+`status: failed` and exit 1. The matching hashed map receipts are under
+`obj/lameduke/validation/maps-compat-reviewed/map-sweep.json` and
+`obj/lameduke/validation/maps-release-review/map-sweep.json`. The additional
+debug sprite-field diagnostics are `demo-*/sprite-fields.json` under the debug
+suite directory, generated by the local scratch script
+`obj/lameduke/classify_sprite_differences.py`. Large/generated traces and game
 assets are not committed. Run commands are in the
 [native guide](../../source/lameduke/README.md) and
 [validation guide](../../tools/lameduke/README.md).

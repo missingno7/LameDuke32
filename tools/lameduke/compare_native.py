@@ -336,7 +336,7 @@ def main():
     if decode_error is not None:
         result["status"] = "incomplete"
         return emit(2)
-    if abs(native_count-reference_count) > 1:
+    if native_count != reference_count:
         first_difference = first_difference or {"cursor": compared, "field": "trace.length",
                                                 "native_steps": native_count,
                                                 "reference_steps": reference_count}

@@ -12,6 +12,7 @@ static uint32_t rgbframe[640 * 480], colors[256];
 static unsigned video_width = 320, video_height = 200;
 static BITMAPINFO bitmap;
 static char data_root[4096], user_root[4096], map_alias[4096];
+static char map_alias_name[16];
 static int quitting, timer_running;
 static LARGE_INTEGER frequency, timer_origin;
 static uint64_t timer_delivered;
@@ -88,7 +89,7 @@ const char *ld_read_path(const char *path)
 {
     static char result[4096];
     char overlay[4096];
-    if (map_alias[0] && !_stricmp(path, "L1.MAP")) path = map_alias;
+    if (map_alias[0] && !_stricmp(path, map_alias_name)) path = map_alias;
     if (!absolute_path(path)) {
         if (join_path(overlay, sizeof(overlay), user_root, path)) return NULL;
         if (GetFileAttributesA(overlay) != INVALID_FILE_ATTRIBUTES) {
@@ -135,9 +136,12 @@ int ld_unlink(const char *path)
     return _unlink(result);
 }
 
-void ld_set_map_alias(const char *path)
+void ld_set_map_alias(const char *path, const char *legacy_name)
 {
-    snprintf(map_alias, sizeof(map_alias), "%s", path ? path : "");
+    if (!path) { map_alias[0] = map_alias_name[0] = 0; return; }
+    if (!legacy_name || strlen(path) >= sizeof(map_alias) ||
+        strlen(legacy_name) >= sizeof(map_alias_name)) ld_fatal("selected map path is too long");
+    strcpy(map_alias, path); strcpy(map_alias_name, legacy_name);
 }
 
 int ld_rand(void)

@@ -96,6 +96,42 @@ def mutate_first_extent_byte(path, extent_name, extent_byte_offset):
                 return
             f.seek(payload + size)
 
+
+def drop_final_native_step(path):
+    """Remove one complete record, leaving a syntactically valid LDV trace."""
+    starts = []
+    with path.open("r+b") as f:
+        if f.read(8) != b"LDV0001\0":
+            raise AssertionError("bad generated trace magic")
+        _state_size, extent_count, _demo_count = struct.unpack("<III", f.read(12))
+        for _ in range(extent_count):
+            name_len, _size, _base = struct.unpack("<HII", f.read(10))
+            f.seek(name_len, 1)
+        while True:
+            start = f.tell()
+            header = f.read(12)
+            if not header:
+                break
+            if len(header) != 12:
+                raise AssertionError("generated trace has a partial final header")
+            starts.append(start)
+            while True:
+                field = f.read(4)
+                if len(field) != 4:
+                    raise AssertionError("generated trace has a partial page list")
+                page, = struct.unpack("<I", field)
+                if page == 0xffffffff:
+                    break
+                length_raw = f.read(2)
+                if len(length_raw) != 2:
+                    raise AssertionError("generated trace has a partial page length")
+                length, = struct.unpack("<H", length_raw)
+                f.seek(length, 1)
+        if len(starts) < 2:
+            raise AssertionError("need multiple native steps for final-row control")
+        f.truncate(starts[-1])
+
+
 def mutate_missing_extent(path, old_name="ps", new_name="zz"):
     with path.open("r+b") as f:
         f.seek(12)
@@ -179,6 +215,27 @@ def main():
         if typed.get("native_value") == typed.get("reference_value"):
             raise AssertionError(f"typed {name} report does not show the differing values: {typed}")
         typed_controls[name] = typed
+    native_short = work / "native-missing-final-step.ldv"
+    shutil.copyfile(native_ok, native_short)
+    drop_final_native_step(native_short)
+    short_proc = compare(tool, native_short, a.demo.resolve(), a.reference.resolve(), reference_work)
+    if short_proc.returncode != 1:
+        raise AssertionError(f"one-row-short trace was not rejected\n{short_proc.stdout}\n{short_proc.stderr}")
+    short_diff = json.loads(short_proc.stdout)["first_difference"]
+    stored_count, = struct.unpack_from("<I", a.demo.resolve().read_bytes(), 3)
+    if (short_diff.get("field") != "trace.length" or
+            short_diff.get("native_steps") != stored_count - 1 or
+            short_diff.get("reference_steps") != stored_count):
+        raise AssertionError(f"wrong one-row-short report: {short_diff}")
+    native_short_early = work / "native-missing-final-step-with-early-diff.ldv"
+    shutil.copyfile(native_short, native_short_early)
+    mutate_first_extent_byte(native_short_early, "sprite", 0)
+    early_proc = compare(tool, native_short_early, a.demo.resolve(), a.reference.resolve(), reference_work)
+    if early_proc.returncode != 1:
+        raise AssertionError(f"early-diff/short trace was not rejected\n{early_proc.stdout}\n{early_proc.stderr}")
+    early_short_diff = json.loads(early_proc.stdout)["first_difference"]
+    if early_short_diff.get("field") != "sprite[0].x":
+        raise AssertionError(f"trace-length mismatch obscured earlier first difference: {early_short_diff}")
     shutil.copyfile(native_ok, truncated)
     with truncated.open("r+b") as f:
         f.truncate(truncated.stat().st_size - 17)
@@ -224,6 +281,8 @@ def main():
                       "truncated_schedule_after_prefix": "rejected with row-specific error",
                       "reported_first_difference": first,
                       "typed_first_difference_controls": typed_controls,
+                      "unequal_length_control": short_diff,
+                      "early_difference_preserved_with_unequal_length": early_short_diff,
                       "state_trace_bytes": native_ok.stat().st_size,
                       "retained_directory": str(work) if not cleanup else None}, indent=2))
     if cleanup:

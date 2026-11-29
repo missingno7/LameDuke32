@@ -44,6 +44,7 @@ Arithmetic/raster contracts and asset-overlay isolation have dedicated checks:
 ```powershell
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-primitives
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-platform
+& C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-compat
 ```
 
 ## Run
@@ -139,13 +140,16 @@ shipped demos** complete, including the 640×350 map view. Their complete
 frame/cursor/clock/IRQ schedules match the accepted DOS captures. Demo 3 also
 matches all 92 audited state extents for its full recording. The other seven
 still fail full-state comparison; no sprite fields or other ranges are
-excluded. Missed-ray stack values remain unresolved, and a later demo 6
-collision/geometry divergence is being investigated. The first milestone is
-not complete.
+excluded. The remaining changed bytes are LASERSITE sprite positions and
+sizes produced from missed-ray stack values. Those values still need an
+explicit model of the original DOS stack writes. The first milestone is not
+complete.
 
 The pinned bootstrap results are in
 [VALIDATION.md](../../docs/lameduke/VALIDATION.md). The original camera-index
 alias is now explicit and removes demo 0's later actor-animation difference.
+The original narrow-return/wide-test behavior of `checkhitceiling` is also
+explicit; it removes demo 6's later world, actor, player and RNG differences.
 Potential reconstruction issues and original-bug evidence are kept in
 [RECON_FEEDBACK.md](../../docs/lameduke/RECON_FEEDBACK.md).
 

@@ -117,18 +117,24 @@ int main(int argc, char **argv)
         printf("Demo: %u stored inputs; original outer playback limit %u\n", count, count-1);
     }
     if (map) {
-        unsigned episode_letter = (unsigned char)map[0];
+        const char *basename = map;
+        char legacy_name[] = "L1.MAP";
+        for (const char *p = map; *p; ++p)
+            if (*p == '/' || *p == '\\') basename = p+1;
+        unsigned episode_letter = (unsigned char)basename[0];
         unsigned char version[4]; FILE *file = fopen(map, "rb");
         if (!file || fread(version, 1, 4, file) != 4) ld_fatal("cannot read selected map");
         fclose(file);
         if (read_u32(version) != 5) ld_fatal("selected map is not version 5");
         /* Preserve the original episode/level selection for shipped names.
-         * WAR/custom paths use the reconstruction's private L1 alias route. */
+         * WAR/custom names use the reconstruction's private L1 alias route. */
         if (episode_letter >= 'l' && episode_letter <= 'o') episode_letter -= 'a'-'A';
-        if (strlen(map) == 6 && (episode_letter >= 'L' && episode_letter <= 'O') &&
-            map[1] >= '1' && map[1] <= '9' && !_stricmp(map+2, ".MAP")) {
-            map_episode = (uint8_t)(episode_letter-'L'); map_level = (uint8_t)(map[1]-'1');
-        } else ld_set_map_alias(map);
+        if (strlen(basename) == 6 && (episode_letter >= 'L' && episode_letter <= 'O') &&
+            basename[1] >= '1' && basename[1] <= '9' && !_stricmp(basename+2, ".MAP")) {
+            map_episode = (uint8_t)(episode_letter-'L'); map_level = (uint8_t)(basename[1]-'1');
+            legacy_name[0] = (char)episode_letter; legacy_name[1] = basename[1];
+        }
+        ld_set_map_alias(map, legacy_name);
     }
     puts("Initializing historical game, CON, ART, tables and renderer...");
     ld_game_init();

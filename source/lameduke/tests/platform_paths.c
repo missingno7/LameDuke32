@@ -34,6 +34,12 @@ int main(void)
     check(_read(fd, &value, 1) == 1 && value == 'A', "incorrect asset data");
     check(_write(fd, "Z", 1) == -1, "legacy asset descriptor is writable");
     _close(fd);
+    ld_set_map_alias(asset, "M2.MAP");
+    fd = ld_open("M2.MAP", O_RDONLY);
+    check(fd >= 0 && _read(fd, &value, 1) == 1 && value == 'A', "selected map alias failed");
+    _close(fd);
+    check(ld_open("L1.MAP", O_RDONLY) == -1, "map alias changed the wrong episode/level");
+    ld_set_map_alias(NULL, NULL);
     fd = ld_open("settings.tmp", O_CREAT|O_TRUNC|O_WRONLY, S_IREAD|S_IWRITE);
     check(fd >= 0, "cannot create user overlay");
     check(_write(fd, "B", 1) == 1, "cannot write user overlay"); _close(fd);

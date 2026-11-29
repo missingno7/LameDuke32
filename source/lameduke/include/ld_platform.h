@@ -64,7 +64,7 @@ int ld_rand(void);
 void ld_srand(unsigned seed);
 int ld_getch(void);
 int ld_kbhit(void);
-void ld_set_map_alias(const char *path);
+void ld_set_map_alias(const char *path, const char *legacy_name);
 
 /* Kept only for compiling unreachable legacy startup/editor paths. Native
  * engine/game implementations replace all hardware operations. */
