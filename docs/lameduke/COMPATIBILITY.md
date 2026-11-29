@@ -23,6 +23,7 @@ defaults to the values.
 | `player.c` inlined pistol shot | A miss leaves `hitwall` unwritten; the first inlined pistol branch stores its low word into the spawned projectile's `yvel`. The original and reconstruction builds read different frame offsets. The original/rebuilt whole-game audit found a 128/0 difference at L3 cursor 71 and subsequent free-sprite changes. | This is a concrete known divergence, not an exclusion. Capture the original low word for each affected simulation call before choosing an adapter. Never force 128 for every miss. |
 | `game.c` bonus screen (`dobonus`) | `pct` is assigned only when `max_secret_rooms`, `max_squashable`, or `max_actors_killed` is nonzero, then read for the corresponding score. With a zero maximum, the previous stack word supplies a short percentage. The reconstruction source records that 26 of 321 audited runs awarded a different score as a long. | Do not initialize `pct` to zero or widen its history to a 32-bit value. Keep this outside demo-state equality claims until the affected screen is exercised and its original low-word input is captured. |
 | Build sector-list updates after invalid coordinates | Out-of-board player positions can yield sector -1 and later invalid sectors. Original unchecked list operations corrupt inactive wall-tail or adjacent state. The O1 trace reaches laser sectors -6996/-7016 and shows writes into wall tails, `hittype[-1][4]`, and `sprite[-1].x`; L2 has the same class of writes. | Leave these writes and their surrounding storage in the differential. Instrument the first invalid index and actual target address for diagnosis. Do not clamp indices or suppress the affected ranges. |
+| `gamedef.c` `ifp pfacingframes` camera angle | `domovethings()` sets `ud.camerasprite=-1`, and the player CON actor evaluates `sprite[ud.camerasprite].ang`. In the original image `sprite` begins immediately after the 40,960-byte `extra` array; `sprite[-1].ang` is therefore `extra[MAXEXTRAS-2].tag[0]`. At demo 0 cursor 2029 that word is 0 and player angle is 918, so the original condition selects the facing frame. The native BSS predecessor contains 12,336, making the same masked angle fall in zone 7 and fail. This changes the player's action from PSTAND to PSTANDSHOOT. | `ld_legacy_sprite_angle(-1)` reads that exact adjacent extra tag; valid sprite indices still read their angle directly. The helper asserts the 20-byte layout relation at compile time. It does not default the aliased value to zero or alter other invalid indices. |
 | Renderer stack residue | Some rendering operations mutate game state or consume random values, and they run between simulation returns in the attract loop. | Keep the original displayrooms/weapon/status/FTA/palette sequence and frame cadence during validation. Headless mode omits only presentation, not renderer calls. |
 
 These records are witnesses from finite recordings and targeted controls, not
@@ -53,9 +54,9 @@ call boundary and include its raw source value in the trace. Broad exclusions,
 global zero initialization, a compiler-wide stack fill, and guards that change
 negative-index behavior would conceal the divergence instead of explaining it.
 
-Known witnesses are not silently resolved in this bootstrap. The next step is
-to run the eight shipped demos through the native renderer, record their first
-divergence without masking it, then use the reconstruction's per-entry stack
-and memory evidence to decide whether each difference has a stable, narrowly
-reproducible original input. Any difference without such evidence remains an
-open incompatibility.
+The camera-angle alias above is a confirmed, call-site-specific layout
+compatibility fix backed by the original and native cursor-2029 states. Other
+known witnesses remain open. Keep recording the first differing field without
+masking it, then use the reconstruction's per-entry stack and memory evidence
+to decide whether a difference has a stable, narrowly reproducible original
+input. Any difference without such evidence remains an open incompatibility.

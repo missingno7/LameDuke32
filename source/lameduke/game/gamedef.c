@@ -11,6 +11,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include "gamedef.h"
+#include "ld_compat.h"
 
 char *keyw[NUMKEYWORDS] = {
     "end", "actor", "addbatteryammo", "ifrnd", "enda",
@@ -1083,8 +1084,8 @@ case CON_IFP: {
         else if ((value & 1024) && ps[p].look_ang > 128)
             j = 1;
         else if ((unsigned short)value & 2048) {
-            /* Compiler-steered: retain the oracle's mask after the angle shift. */
-            if (((((sprite[i].ang + 3200 - sprite[ud.camerasprite].ang) & 2047) >> 8) & 7) < 2)
+            /* Original sprite[-1].ang aliases extra[MAXEXTRAS-2].tag[0]. */
+            if (((((sprite[i].ang + 3200 - ld_legacy_sprite_angle(ud.camerasprite)) & 2047) >> 8) & 7) < 2)
                 j = 1;
         } else if ((value & 4096) && ps[p].fire_flag)
             j = 1;

@@ -70,6 +70,34 @@ sprite-list links or cycles. Preserve this as original environment-dependent
 behavior in the reconstruction; the native adapter must represent it
 explicitly rather than clamp the sector or silently skip the write.
 
+### O3 — player `pfacingframes` reads the prior array at camera index −1
+
+The native run first showed a later divergence at demo 0 cursor 2029: player
+sprite 41 stayed on action PSTAND in the port while the original selected
+PSTANDSHOOT. The bytecode path is `GAME.CON`'s APLAYER `ifp pshooting`, then
+`ifp pfacingframes`, followed by `ifaction PSTAND action PSTANDSHOOT`. At this
+point `ud.camerasprite` is −1. The `ifp` implementation reads
+`sprite[ud.camerasprite].ang` for the facing test.
+
+The original runtime symbol table places `extra` at `0x390f10` and `sprite` at
+`0x39af10`. With 4,096 ten-byte extras and a 38-byte sprite whose `ang` field
+is at offset 18, `sprite[-1].ang` reads `sprite_base-20`, exactly
+`extra_base+40,940`, or `extra[4094].tag[0]`. The captured DOS state has
+`numextras=0`, that tag word 0, and player angle 918. The original masked
+facing expression is 22 (zone 0), so it passes. A debugger on the native
+baseline measured the unrelated predecessor word as 12,336; the same
+expression is 2,022 (zone 7), so it fails.
+
+The port now emulates this one original alias at the `pfacingframes` read via
+`ld_legacy_sprite_angle(-1)`, returning the current
+`extra[MAXEXTRAS-2].tag[0]` word. The layout is checked with compile-time
+`offsetof` assertions. Demo 0 then completed all 2,064 paired steps with no
+`hittype` differences; its first remaining difference is the known LASERSITE
+coordinate at cursor 94. This confirms an original out-of-bounds layout
+behavior, not a new reconstruction-logic defect; leave the reconstruction's
+script and interpreter behavior unchanged. The correction does not make the
+other demo differences disappear.
+
 ## Port-only issues, not reconstruction defects
 
 The native port had to restore Watcom's global packed-record setting with

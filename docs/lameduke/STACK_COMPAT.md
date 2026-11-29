@@ -35,13 +35,11 @@ offset. Do not treat the `cert2` and `cert1` cursor numbers as globally aligned
 timestamps across different replay harnesses.
 
 The other two rows are direct counterexamples to treating `hitx` as always a
-sprite number. Their values look like address-shaped renderer state, but the
-available read samples do not identify their writers. The audit tree contains
-no matching `origin.json` writer receipt for cert0/cursor94 or cert6/cursor33;
-the stock writer proof cited below is only cert2/cursor63. Possible stack
-overlap from `drawmaskwall`, other renderer primitives, and deeper callees
-with stack arguments remains unclassified. Do not assign those values to a
-guessed source expression.
+sprite number. Their values look like stack state, but come from different
+executed function frames. Bounded same-cursor last-writer receipts now exist
+for both samples in scratch under `obj/lameduke/stack-compat/oracle0` and
+`oracle6`; see the next section. Their variation rules out a model that only
+hooks `drawsprite` and `MVLINEASM1`.
 
 ## Proven producer writes
 
@@ -129,6 +127,55 @@ raster output and its returned texture position, but it does not preserve the
 old stack save. A compatibility hook at those source points can compute the
 three values without enumerating every DOS function frame.
 
+### Additional same-cursor writer receipts
+
+The existing writer observer was reused for the first missed-ray samples in
+`cert0` and `cert6`. These captures write only to task scratch under
+`obj/lameduke/stack-compat`; the reconstruction reference tree remains
+read-only.
+
+For `cert0`, cursor 94, the observer recorded these last writes before the
+ray loads:
+
+| Tracer slot | Original writer | Word | Proven write meaning |
+|---|---|---:|---|
+| `hitz` (`S-276`) | `lintersect+0x1cc`, `0x2290cd` | `0x000a0000` | Compiler temporary `[esp]`; `topt` cross-product numerator in this path |
+| `hity` (`S-272`) | `lintersect+0x118`, `0x229019` | `0` | Compiler temporary `[esp+4]`, holding `x4-x3` at the store |
+| `hitx` (`S-268`) | `lintersect+0x197`, `0x229098` | `0x00174000` | Compiler temporary `[esp+8]`, holding `(y3-y4)*(x2-x1)` at the store |
+
+These are consecutive temporary homes in the `lintersect` frame, overlapping
+the caller's unused output argument homes. They are not the outputs written
+through `intx`, `inty`, or `intz`; this execution leaves those outputs
+untouched. This receipt establishes the actual machine values and expressions,
+not portable C object values. A portable emulation must write explicit residue
+at the corresponding logical DOS stack offsets when it executes the same
+`lintersect` path.
+
+For `cert6`, cursor 33, the final writes come from `clipmove`:
+
+| Tracer slot | Original writer | Word | Proven write meaning |
+|---|---|---:|---|
+| `hitx` (`S-268`) | `clipmove+7`, `0x229263` | `0x0039b446` | Prologue `push edx`, the `y` pointer argument |
+| `hity` (`S-272`) | `clipmove+8`, `0x229264` | `0x0041d880` | Prologue `push ecx`, the `sectnum` pointer argument |
+| `hitz` (`S-276`) | `clipmove+0x2b5`, `0x229511` | `0x00229516` | Return address after `call inside` in the final sector search |
+
+The source call is `clipmove(&sprite[spritenum].x, &sprite[spritenum].y,
+&daz, &dasectnum, ...)` in `movesprite`; the original register convention puts
+the `y` pointer in EDX and the `sectnum` pointer in ECX. The `inside` call is
+the final fallback loop `inside(*x,*y,j)`. Its return address is an original
+linked address and therefore must come from the selected legacy address
+profile. The two pointer values, especially the stack-local `&dasectnum`,
+depend on actual arguments and logical frame placement.
+
+Together these receipts show that the precise producer is execution-dependent:
+ordinary local temporaries in a geometry helper, saved register arguments in
+movement code, and a legacy return address can all reach the same
+`processinput` stack homes. Renderer-only shadow writes are incomplete. The
+appropriate abstraction is explicit logical DOS stack or equivalent typed
+shadow memory updated by relevant function prologues, locals, and calls. It
+must mark a slot unknown when a native path has no proven/modelled write;
+native C automatic storage is never a fallback.
+
 This is a concrete candidate for a narrow shadow model, not a verified
 general solution yet. It must be restricted to the matching renderer nesting
 and call path, preserve write ordering, use the original linked address
@@ -151,17 +198,21 @@ demo cursor, zeroing the outputs, or suppressing the resulting sprite
 difference would replace original behavior rather than model its producer.
 
 For the currently investigated cursor 59 and cursor 369 cases, the exact
-load values are captured. A same-cursor last-writer trace is absent for these
-two cases, so a portable per-render producer model is not yet verified. The
-cursor-63 trace proves the producer classes and shows what such a model needs
-to represent; it does not prove that every render path leaves the same
-classes or values at these homes.
+load values are captured, while their individual last writers remain
+unverified. Same-cursor receipts for cursors 94 and 33 prove that multiple
+non-renderer producer classes also write these homes. A portable per-render
+producer model is therefore insufficient; a broader logical stack model has
+not yet been implemented or validated.
 
 ## Read-only source evidence
 
-All evidence cited here was read from `D:\Prog\lameduke_recon`; that
-repository was not modified. The main artifacts are `docs/BEHAVIOUR_OPEN.md`,
+The observer inputs and original executable evidence were read from
+`D:\Prog\lameduke_recon`; that repository was not modified. New observer
+receipts and the small adapter are in `obj/lameduke/stack-compat/` in this
+repository. The main reference artifacts are `docs/BEHAVIOUR_OPEN.md`,
 `docs/BEHAVIOUR_EXE.md`, `build/workers/exeval/f2/stack-sites.json`,
 `build/workers/exeval/writers/original/origin.json`,
 `build/workers/exeval/writers/rebuilt/origin.json`, and
-`build/workers/exeval/follow1/pass1-BEHAVIOUR_EXE.md`.
+`build/workers/exeval/follow1/pass1-BEHAVIOUR_EXE.md`. The bounded new writer
+receipts are `obj/lameduke/stack-compat/oracle0/oracle0/origin.json` and
+`obj/lameduke/stack-compat/oracle6/oracle6/origin.json`.
