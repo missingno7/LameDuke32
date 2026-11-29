@@ -231,6 +231,38 @@ fully strict equal in debug and optimized builds, with no differing extents
 and matching schedules. The normalizer and cosmetic policy are unchanged.
 Receipts are under `obj/lameduke/validation/l4-wall-alias-{debug,release}`.
 
+### O5 — sector index −1 aliases the last sprite's bytes
+
+The original runtime bindings place `sprite` at `0x39af10` and `sector` at
+`0x3c0f10`: exactly 4096 packed 38-byte sprite records apart. Consequently,
+`sector[-1]` is the 37-byte view beginning one byte into sprite 4095. Full
+object-2 snapshots confirm this view at cursor 0 and before the failure points
+in `certflight-O1`, `certL2-slime-gate`, `certL3-DRONE1-2`, and `certnavL2`.
+Its only nonzero bytes in those snapshots are 4 at offsets 28 and 30: the
+high bytes of that free sprite's sector/status sentinels (1024). Its wall
+pointer and count are both zero.
+
+A larger native image exposed the previously accidental backing of the same
+negative C subscript. The intermediate native debug image placed the sector
+array at `0x867000`, after the `waloff` tail, `searchsector` and alignment.
+`getzrange` at L2 cursor 164 and `getcliplines` at L3 cursor 73 read wall bounds
+65535/65535 there and faulted while scanning unrelated wall storage. The other
+two invalid-start routes reached the same class of failure. This was a native
+layout defect after the already-known first divergences, not an AudioLib
+mixer fault or a reconstruction logic correction.
+
+`ld_legacy_sector(-1)` now maps the view to the actual native last sprite plus
+one byte. It does not return a zero-filled substitute or modify the sector
+index. Geometry query reads use this view, and their sector-list walks use the
+existing `headspritesect[-1]` saved-keyboard-vector adapter. Valid sector
+addresses are unchanged. The compatibility test verifies identity, sentinel
+fields and dynamic changes across the entire 37-byte backing view. All four
+focused recordings then complete with exact frame schedules; their previous
+unexplained first fields remain strict. Evidence includes
+`obj/lameduke/shared-audio/dos-sector-prefix.json` and
+`obj/lameduke/validation/native-audio-sector-focused-debug/additional-recordings.json`.
+No reconstruction source change is requested for this original adjacency.
+
 ## Port-only issues, not reconstruction defects
 
 The native port had to restore Watcom's global packed-record setting with
@@ -252,3 +284,11 @@ movement scaled with elapsed tics, while jumping, weapons and per-call sector
 logic ran too quickly. Live play now follows the later Duke/RR 30 Hz cadence
 with an audio-independent 120 Hz clock. This is native timing policy; the
 reconstruction's historical loop and recorded-demo ordering remain intact.
+
+
+The former native audio bootstrap also omitted authored VOC repeat blocks
+and could drop voice-steal callbacks. Those are port-only defects: the
+original ASS already implements the loops and callbacks. The native adapter
+now uses shared AudioLib with the original voice ordering and handle rules;
+[AUDIO.md](AUDIO.md) records the cause and the native presentation policy.
+No reconstruction audio source change is requested for these defects.

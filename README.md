@@ -8,8 +8,9 @@ prototype. The current bootstrap uses the historical game and engine sources
 behind a small platform layer, loads original assets directly, and validates
 the 29 playable version-5 maps. Default startup follows the original attract
 demos and menus. All eight shipped demos pass the reviewed
-cosmetic policy; raw strict reports retain those differences. Shared platform
-integration and validation of additional recordings are in progress. See
+cosmetic policy; raw strict reports retain those differences. Shared mouse and
+audio services are integrated; further platform work and additional recording
+validation continue. See
 the [LameDuke32 build and validation guide](source/lameduke/README.md) and its
 [compatibility notes](docs/lameduke/COMPATIBILITY.md).
 

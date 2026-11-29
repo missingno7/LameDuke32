@@ -117,10 +117,20 @@ void loadsounds(void)
         fp = open(sound_names[i], O_RDWR | O_BINARY, S_IREAD);
         if (fp != -1) {
             l = filelength(fp);
+#ifdef LAMEDUKE_NATIVE
+            if (l <= 0) gameexit("Invalid sound file length.");
+#endif
             data = bootleg_cache_alloc(l);
+#ifdef LAMEDUKE_NATIVE
+            if (read(fp, data, l) != l) gameexit("Cannot read complete sound file.");
+#else
             read(fp, data, l);
+#endif
             close(fp);
             sound_file_table[i].ptr = data;
+#ifdef LAMEDUKE_NATIVE
+            sound_file_table[i].length = l;
+#endif
         }
     }
 }
@@ -134,13 +144,32 @@ void playmusic(char *fn)
     if (MusicDevice == 0)
         return;
 
+#ifdef LAMEDUKE_NATIVE
+    /* AudioLib retains MIDI track pointers. Stop its worker before reusing
+     * this fixed game buffer for the next song. */
+    ld_music_stop_song();
+#endif
     fp = fopen(fn, "rb\0");
+#ifdef LAMEDUKE_NATIVE
+    if (!fp) gameexit("Cannot open music file.");
+#endif
     fseek(fp, 0, SEEK_END);
     l = ftell(fp);
+#ifdef LAMEDUKE_NATIVE
+    if (l <= 0 || l > (long)sizeof(music_buffer)) gameexit("Invalid music file length.");
+#endif
     fseek(fp, 0, SEEK_SET);
+#ifdef LAMEDUKE_NATIVE
+    if (fread(music_buffer, 1, l, fp) != (size_t)l) gameexit("Cannot read complete music file.");
+#else
     fread(music_buffer, 1, l, fp);
+#endif
     fclose(fp);
+#ifdef LAMEDUKE_NATIVE
+    ld_music_play_song(music_buffer, (uint32_t)l, 1);
+#else
     MUSIC_PlaySong(music_buffer, 1);
+#endif
 }
 
 /* Play sound num at map position x,y (owner sprite i, -1 = player 0). */
@@ -175,8 +204,14 @@ void xyzsound(short num, short i, long x, long y, long z)
     if ((sndist >> 6) > 255)
         return;
 
+#ifdef LAMEDUKE_NATIVE
+    voice = ld_fx_play_voc_3d(sound_file_table[num].ptr,
+                             (uint32_t)sound_file_table[num].length, 0,
+                             sndang >> 4, sndist >> 6, priority, num);
+#else
     voice = FX_PlayVOC3D(sound_file_table[num].ptr, 0, sndang >> 4,
                          sndist >> 6, priority, num);
+#endif
     if (voice > 0) {
         /* The prototype also stores Z in the Y field. */
         sound_voices[num].y = y;

@@ -28,11 +28,12 @@ isolated build recipe selected by `make lameduke32`; existing goals are left
 on their original path. Shared hardware services can be linked individually;
 the shared modern world and renderer are not linked into this target.
 
-The first backend uses Win32 DIB presentation and WinMM audio behind small
-interfaces. Raw mouse registration and cursor capture now use the shared
+The first backend uses Win32 DIB presentation behind a small interface.
+Effects and MIDI now use shared AudioLib through the historical game adapter.
+Raw mouse registration and cursor capture now use the shared
 `source/build/src/winmouse.c` service, also consumed by the modern Windows
-Raw Input frontend. The remaining NBlood platform and audiolib translation units
-depend on modern engine globals and a much larger C++ initialization graph.
+Raw Input frontend. The remaining NBlood platform frontends depend on modern
+engine globals and a larger C++ initialization graph.
 Bridging those services is desirable once their dependency boundary can be
 separated without accidentally importing modern geometry or simulation.
 This is explicit bootstrap integration debt, not a new replacement platform
@@ -67,15 +68,14 @@ Build's world or gameplay for LameDuke's.
 |---|---|
 | RR/NBlood build graph | `getdeps` includes the full modern `engine` component. LameDuke needs a service-level dependency boundary so its historical engine remains the sole owner of its world. |
 | `baselayer.cpp`, `winlayer.cpp`, `rawinput.cpp`, `timer.cpp` | Their frontends use modern Build globals and initialization. In particular, modern `ClockTicks totalclock` is incompatible with the historical `long totalclock`. Raw mouse hardware/cursor operations have been extracted into `winmouse.c`, with separate game adapters; the other platform services still require boundaries. |
-| `audiolib` | A real isolated Windows pilot now links and exercises VOC/MIDI using shared host services. OSD registration is separated from runtime FX code; optional SF2 can be omitted without changing card indices. Legacy FX/MUSIC signatures, sized data, callbacks and clock ownership still need an explicit production adapter. The bootstrap WinMM backend remains the game default. |
+| `audiolib` | The production adapter links shared VOC/MIDI and real host services. Legacy symbols are prefixed, loaded-data lengths explicit, and callbacks delivered on the game thread. Four-voice ordering/identity stays historical. Optional SF2 can be omitted without changing card indices; native driver selection is separate from game clocks. |
 | `mact`, RR/Duke input code | They depend on modern baselayer/game state. Reuse follows the platform boundary; game input formulas and recorded input records stay historical. |
 | `startwin.game.cpp`, modern menu file browsers | These depend on each game's configuration, GRP/VFS scanning and menu types. Launcher and user-map UI follow those native service integrations. |
 
 Shared-code integration builds real shared components and their host
 dependencies in isolation, then connects them through historical API adapters
 and reruns the gameplay baseline. The raw mouse service is the first such
-component. AudioLib's build/link pilot is also tested; its production signature
-and ownership adapter is a separate step. Production adapters provide real host services;
+component. AudioLib now has its production signature and ownership adapter too. Production adapters provide real host services;
 test stubs must not become platform implementations. No shared modern world or
 collision objects are needed for this step.
 
@@ -102,14 +102,15 @@ force-including historical ABI macros into it. The modern Windows build includes
 the same source; other render backends leave it out. Tests use controlled host
 calls to exercise cursor lifecycle without moving the user's desktop pointer.
 
-### AudioLib pilot
+### Shared AudioLib
 
 `tools/lameduke/probe_audiolib.py` builds the real shared AudioLib and its host
 dependencies without modern world, renderer or game objects. The host services
 are the existing allocator, logging, mutex, division/fixed-point support and
 task runtime. The task implementation is now in `async_support.cpp`, separate
 from `baselayer.cpp`; Windows error formatting is in `winerror.cpp`, separate
-from window/focus initialization. The original APIs and default modern source
+from window/focus initialization. Division tables are in `divsupport.cpp`,
+separate from the modern buffer primitives. The original APIs and default modern source
 lists are retained, including Windows and Apple project files.
 
 AudioLib's OSD cvar registration lives in `fx_cvars.cpp`, so a static runtime
@@ -134,10 +135,13 @@ receipt is `obj/lameduke/shared-audio/modern-compile-check/receipt.json`.
 Windows XML project files and both affected Apple source phases include the
 new units. These checks do not certify a full modern-port runtime.
 
-This is a service integration checkpoint. Selecting it as the game backend
-still requires namespaced legacy entry points, explicit loaded-data lengths,
-main-thread delivery of mixer callbacks, and the established sound-independent
-live clock. No production audio backend is switched by the probe.
+The production game now links those same services through `shared_audio.cpp`.
+It retains sized buffers, prefixed historical entry points, original voice
+ordering/identity and game-thread callbacks. The allocator lives across audio
+device restarts and is destroyed only at final process teardown. Audio mixing
+and MIDI sequencing do not drive the game clock. The pilot remains an isolated
+service check. See [AUDIO.md](AUDIO.md) for the corrected bootstrap defects,
+original semantics, native presentation policy and validation limits.
 
 ## Integer and pointer contract
 

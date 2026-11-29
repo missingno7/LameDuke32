@@ -13,6 +13,7 @@
 #include <fcntl.h>
 #include "build.h"
 #include "pragmas.h"
+#include "ld_compat.h"
 
 /* The historical renderer keeps its 320x200 indexed path and VGA planar
    drawing routines. Presentation converts the legacy planar pages only at
@@ -5431,8 +5432,8 @@ void getcliplines(long x, long y, long z, long goalx, long goaly, short sectnum,
 
 	while (clipsectcnt < clipsectnum)
 	{
-		startwall = sector[clipsectorlist[clipsectcnt]].wallptr;
-		endwall = startwall + sector[clipsectorlist[clipsectcnt]].wallnum-1;
+		startwall = ld_legacy_sector(clipsectorlist[clipsectcnt])->wallptr;
+		endwall = startwall + ld_legacy_sector(clipsectorlist[clipsectcnt])->wallnum-1;
 		for(j=startwall;j<=endwall;j++)
 		{
 			k = wall[j].point2;
@@ -5473,12 +5474,12 @@ void getcliplines(long x, long y, long z, long goalx, long goaly, short sectnum,
 				if ((cliptype == 1) && ((wall[j].cstat&64) > 0)) clipyou = 1;
 				if (editstatus == 0)
 				{
-					if ((sector[wall[j].nextsector1].ceilingstat&1) == 0)
-						if (z <= sector[wall[j].nextsector1].ceilingz+(ceildist-1)) clipyou = 1;
-					if ((sector[wall[j].nextsector1].floorstat&1) == 0)
+					if ((ld_legacy_sector(wall[j].nextsector1)->ceilingstat&1) == 0)
+						if (z <= ld_legacy_sector(wall[j].nextsector1)->ceilingz+(ceildist-1)) clipyou = 1;
+					if ((ld_legacy_sector(wall[j].nextsector1)->floorstat&1) == 0)
 					{
-						if (z >= sector[wall[j].nextsector1].floorz-(flordist-1)) clipyou = 1;
-						if ((cliptype == 2) && (z+scaredfallz < sector[wall[j].nextsector1].floorz)) clipyou = 1;
+						if (z >= ld_legacy_sector(wall[j].nextsector1)->floorz-(flordist-1)) clipyou = 1;
+						if ((cliptype == 2) && (z+scaredfallz < ld_legacy_sector(wall[j].nextsector1)->floorz)) clipyou = 1;
 					}
 				}
 
@@ -5510,7 +5511,7 @@ void getcliplines(long x, long y, long z, long goalx, long goaly, short sectnum,
 
 	for(i=0;i<clipsectnum;i++)
 	{
-		j = headspritesect[clipsectorlist[i]];
+		j = getsectorhead(clipsectorlist[i]);
 		while (j != -1)
 		{
 			cstat = sprite[j].cstat;
@@ -6389,8 +6390,8 @@ getzrange(long x, long y, long z, short sectnum,
 	xmin = x-((walldist<<1)+1); ymin = y-((walldist<<1)+1);
 	xmax = x+((walldist<<1)+1); ymax = y+((walldist<<1)+1);
 
-	*ceilz = sector[sectnum].ceilingz;
-	*florz = sector[sectnum].floorz;
+	*ceilz = ld_legacy_sector(sectnum)->ceilingz;
+	*florz = ld_legacy_sector(sectnum)->floorz;
 	*ceilhit = sectnum+16384; *florhit = sectnum+16384;
 
 	// Seed the queue before starting the wall scan.
@@ -6399,8 +6400,8 @@ getzrange(long x, long y, long z, short sectnum,
 
 	while (clipsectcnt < clipsectnum) //Collect sectors inside your square first
 	{
-		startwall = sector[clipsectorlist[clipsectcnt]].wallptr;
-		endwall = startwall + sector[clipsectorlist[clipsectcnt]].wallnum-1;
+		startwall = ld_legacy_sector(clipsectorlist[clipsectcnt])->wallptr;
+		endwall = startwall + ld_legacy_sector(clipsectorlist[clipsectcnt])->wallnum-1;
 		for(j=startwall;j<=endwall;j++)
 		{
 			if (wall[j].nextsector1 >= 0)
@@ -6497,7 +6498,7 @@ getzrange(long x, long y, long z, short sectnum,
 
 	for(i=0;i<clipsectnum;i++)
 	{
-		j = headspritesect[clipsectorlist[i]];
+		j = getsectorhead(clipsectorlist[i]);
 		while (j != -1)
 		{
 			cstat = sprite[j].cstat;

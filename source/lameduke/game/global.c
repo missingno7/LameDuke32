@@ -232,7 +232,9 @@ char killit_flag;
 void checksectors(short p);
 void allignwarpelevators(void);
 extern long ksqrt(long square);
+#ifndef LAMEDUKE_NATIVE
 extern long FX_SetVolume(long volume);
+#endif
 
 
 /* Initialised shared data, 2:023dc-02838, in definition order. The score block equals the two trailing

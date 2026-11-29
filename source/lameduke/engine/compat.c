@@ -21,6 +21,8 @@ typedef char ld_sector_ceiling_legacy_stride[
 typedef char ld_legacy_wall_adjacent_extent[
     sizeof(sector) == MAXSECTORS * sizeof(struct sectortype) &&
     sizeof(struct walltype) == 35 ? 1 : -1];
+typedef char ld_legacy_sector_sprite_tail_extent[
+    sizeof(struct spritetype) == 38 && sizeof(struct sectortype) == 37 ? 1 : -1];
 
 long ld_legacy_sprite_angle(short index)
 {
@@ -37,6 +39,15 @@ struct walltype *ld_legacy_wall(short index)
     if (index == -1)
         return (struct walltype *)((unsigned char *)sector + sizeof(sector) - sizeof(struct walltype));
     return &wall[index];
+}
+
+/* In the historical packed image, sector[-1] spans bytes 1..37 of the last
+ * sprite record. Keep this exact adjacent-record alias for observed reads. */
+struct sectortype *ld_legacy_sector(short index)
+{
+    if (index == -1)
+        return (struct sectortype *)((unsigned char *)&sprite[MAXSPRITES - 1] + 1);
+    return &sector[index];
 }
 
 /* PLAYER's original header declared this as long, but the callee returned

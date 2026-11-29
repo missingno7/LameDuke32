@@ -187,6 +187,15 @@ original assets:
 The pilot tests voice stop/natural-completion callbacks, MIDI pause/continue,
 and shutdown. Its build log and hashed receipt go under
 `obj/lameduke/shared-audio/pilot`. It omits optional SF2 and compressed codecs;
-normal port builds keep their defaults. This does not select AudioLib as the
-LameDuke game backend. See [ARCHITECTURE.md](../../docs/lameduke/ARCHITECTURE.md)
-for the remaining production adapter boundary.
+normal port builds keep their defaults. The game build now links this core
+through its production compatibility adapter. To test that adapter's authored
+loops, original voice rules, callback delivery and MIDI device lifecycle:
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe -B tools\build_lameduke.py `
+  --test-audio-assets D:\Games\LameDuke
+```
+
+This test opens real devices with a hidden window. A headless game run disables
+audio even if `--sound` is passed. See [AUDIO.md](../../docs/lameduke/AUDIO.md)
+for semantics and the validation boundary.

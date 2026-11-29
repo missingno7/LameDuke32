@@ -119,6 +119,9 @@
     <ClCompile Include="..\..\source\build\src\pragmas.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\source\build\src\divsupport.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\source\build\src\rawinput.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

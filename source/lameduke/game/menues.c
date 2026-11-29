@@ -11,8 +11,10 @@ extern struct menu menu_ordering, menu_scores;
 extern long current_menu;
 extern unsigned long syncbits[];
 extern short sound_volume, music_volume, mouse_sensitivity;
+#ifndef LAMEDUKE_NATIVE
 extern void FX_SetVolume(long volume);
 extern void MUSIC_SetVolume(long volume);
+#endif
 extern short menu_x, menu_y, menu_mouse, menu_drag, transition_zoom;
 extern short menu_zoom;
 

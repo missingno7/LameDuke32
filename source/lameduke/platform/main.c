@@ -192,7 +192,14 @@ int main(int argc, char **argv)
                 ld_game_render_frame(); ++frames;
                 if (trace) fprintf(stderr, "rendered %u\n", cursor);
                 if (schedule) fprintf(schedule, "%u\t%u\t%ld\t%ld\t%u\t%u\n", frames, cursor, totalclock, lockclock, ticks, ticks);
-                do { ld_timer_tick(); ++ticks; } while (totalclock <= lockclock);
+                do {
+                    /* Actual native audio has no DOS TaskMan BIOS-chain rate.
+                     * Keep audible replay at one game tic per 120 Hz pulse;
+                     * silent DOS validation still calls its original ISR. */
+                    if (ld_sound_enabled && !headless) ld_game_timer_tick();
+                    else ld_timer_tick();
+                    ++ticks;
+                } while (totalclock <= lockclock);
                 if (!headless) pace_demo(playback_origin, playback_frequency, ticks);
             }
         }

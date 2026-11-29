@@ -332,7 +332,7 @@ def main() -> int:
 
         host_sources = [
             "async_support.cpp", "compat.cpp", "fix16.cpp", "loguru.cpp",
-            "mutex.cpp", "pragmas.cpp", "smmalloc.cpp", "smmalloc_generic.cpp",
+            "mutex.cpp", "divsupport.cpp", "smmalloc.cpp", "smmalloc_generic.cpp",
             "smmalloc_tls.cpp", "winerror.cpp",
         ]
         host_objects: list[Path] = []

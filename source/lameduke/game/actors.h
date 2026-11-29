@@ -56,7 +56,9 @@ extern void FTA(short quote);
 extern void spritesound(long sound, short i);
 extern void stopsound(long sound);
 extern void playmusic(char *name);
+#ifndef LAMEDUKE_NATIVE
 extern void MUSIC_SetVolume(long volume);
+#endif
 extern void shoot(short i, short tile, unsigned char trace);
 extern void kickview(short p, short i);
 extern void execute(short i, short p, long dist);

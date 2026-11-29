@@ -3,7 +3,76 @@
 This is a measured checkpoint for the historical game/renderer baseline.
 Shared NBlood/Rednukem service integration is progressing incrementally.
 
-## Original startup checkpoint
+## Shared native audio checkpoint
+
+The game now uses shared AudioLib for effects and MIDI through a sized native
+adapter. Windows x86 archives and matching build receipts are:
+
+- Debug: `obj/lameduke/lameduke32-native-audio-sector-debug.exe`, SHA-256
+  `3987e2bbe9cf0889b006d55688b99dca0e02c04a2ecd5e0741b38a4b6f547ce2`.
+- Optimized: `obj/lameduke/lameduke32-native-audio-sector-release.exe`, SHA-256
+  `507b150625c75a7db946db7594b4f3f1e218388a201ca7d7508b00c4c2688fb9`.
+
+The production bridge passes real DirectSound/MME checks in both optimization
+modes: authored ELEV2 looping beyond three sample durations, three natural
+completions for one sound ID queued until main-thread polling, synchronous
+stop/steal accounting, original four-voice priority and oldest-first selection,
+stale/invalid handles, independent pan updates, and MIDI position through
+play/pause/resume/stop and device restart. Logs, source hashes and standalone
+test executables are in `obj/lameduke/shared-audio/integration-results`.
+The allocator remains alive across device restart and is destroyed at final
+process teardown. Shared division-service units compile for Windows x86/x64;
+receipts are in `shared-audio/division-service-check` under the same object root.
+This does not certify a full modern-port runtime or exact DOS audio output.
+
+The final debug executable completed a real-clock, sound-enabled 2,100-frame
+session in 106.703 seconds, naturally advancing demo1 (L6) to demo2 (O4),
+including the next song load. The optimized executable also passed default
+attract and explicit demo playback with actual audio devices. Live 60-frame
+checks consumed 240 simulation tics in 2.002 seconds with sound and 2.024
+seconds silent. These runs used hidden normal windows, not `--headless`:
+MME initialization was observed and no window became visible. Commands,
+hashes and logs are in `obj/lameduke/shared-audio/sector-final-game/receipt.json`.
+The real original-menu integration also passes in both optimization modes;
+its logs are in `shared-audio/final-menu-tests` under the object root.
+
+| Final differential suite (both builds) | Strict equal | Cosmetic-only | Unexplained | Complete traces / exact schedules |
+|---|---:|---:|---:|---:|
+| Eight shipped demos | 1 | 7 | 0 | 8/8 |
+| 75 unique additional captures | 52 | 18 | 5 | 75/75 |
+
+The optional reviewed policy passes all eight shipped demos and 70 additional
+captures. The same five additional failures remain strict: course-N2 at cursor
+91; flight-O1 at 460; L2-slime-gate at 163; L3-DRONE1-2 at 71; navL2 at 391.
+Their exact fields and layout-sensitive values remain in the per-case reports.
+The aggregate additional receipts intentionally have `status=failed` for those
+five complete divergences. No comparison policy or extent changed. The final
+optimized map sweep passes all 29 boards.
+
+Receipts are under `obj/lameduke/validation/`:
+`shipped-native-audio-sector-{debug,release}/suite.json`,
+`additional-native-audio-sector-{debug,release}/additional-recordings.json`,
+and `maps-native-audio-sector-release/map-sweep.json`.
+
+During integration, the larger native layout exposed four access violations
+in these already-divergent extended routes. `sector[-1]` was reading unrelated
+native camera-buffer pointers. The original address map proves that this
+37-byte view aliases bytes 1–37 of sprite 4095. The collision query adapter now
+uses that actual backing record and its existing legacy sector-head view.
+The compatibility unit passes in both modes and all four focused recordings
+complete again with exact schedules. No invalid sector is mapped to a valid
+sector or replaced with a zero-filled object. See O5 in
+[RECON_FEEDBACK.md](RECON_FEEDBACK.md); the intermediate crash receipts remain
+under `*-native-audio-final-*` for provenance.
+
+The original assets and reconstruction tree remain read-only. DOS differential
+captures have audio disabled; they do not establish sound-enabled DOS state
+equality. [AUDIO.md](AUDIO.md) records the source defects, original voice rules,
+MIDI buffer lifetime, native presentation choices and gameplay coupling.
+The root executable is restored from the pinned debug archive above with its
+matching `obj/lameduke/build.json` and verified source/header/tool hashes.
+
+## Earlier original startup checkpoint
 
 Default launch now begins `MYDEMO_1.DMO` in MODE_DEMO and uses the original
 menus to enter a game. The tested Windows x86 archives are:
@@ -25,14 +94,16 @@ screen. Each run presents 2,089 attract frames and 9 live frames.
 Logs are under `obj/lameduke/validation/original-startup-tests`.
 
 Separate final-executable CLI checks use default startup without debug mode,
-with sound off and on, for both builds. All start on demo1's L6 map and return
+with `--sound` absent/present, for both builds. Since these runs are headless,
+audio is disabled in either case. All start on demo1's L6 map and return
 through the 12-frame budget in about 0.58 seconds. Their hashed commands and
 logs are in `obj/lameduke/validation/original-startup-cli/receipt.json`.
 These checks do not claim visible foreground cursor observation.
 
-A longer default session with sound enabled completed 2,100 frames in
+A longer headless default session with the `--sound` flag completed 2,100 frames in
 106.266 seconds and naturally advanced demo1 (L6) to demo2 (O4), using the
-real Windows performance-counter clock. Demo1 contains 12,540 recorded tics
+real Windows performance-counter clock; headless mode did not open audio
+devices. Demo1 contains 12,540 recorded tics
 (104.5 seconds at 120 Hz). This checks clock continuity across the original
 level setup, beyond the controlled-clock integration test. Its receipt is
 `obj/lameduke/validation/original-startup-clock-rollover/receipt.json`.
@@ -52,8 +123,8 @@ comparison policy changed. The aggregate additional receipt intentionally has
 `obj/lameduke/validation/shipped-original-startup-{debug,release}/suite.json`,
 `additional-original-startup-{debug,release}/additional-recordings.json`, and
 `maps-original-startup-release/map-sweep.json` in that validation directory.
-The root `lameduke32.exe` is restored from the pinned debug archive above,
-with its matching `obj/lameduke/build.json` and verified source/header hashes.
+At that checkpoint, the root `lameduke32.exe` was restored from its pinned
+debug archive with the matching build receipt and source/header hashes.
 
 ## Earlier foundation checkpoint
 

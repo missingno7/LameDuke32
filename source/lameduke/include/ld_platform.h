@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 #include <limits.h>
 #include <direct.h>
+#include "ld_audio_legacy.h"
 
 typedef char ld_long_must_be_32[sizeof(long) == 4 ? 1 : -1];
 typedef char ld_pointer_must_be_32[sizeof(void *) == 4 ? 1 : -1];

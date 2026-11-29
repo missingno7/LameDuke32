@@ -271,6 +271,8 @@ int ld_video_init(void)
     ShowWindow(window, SW_SHOW); return 0;
 }
 
+void *ld_audio_window_handle(void) { return window; }
+
 unsigned char *ld_framebuffer(void) { return framebuffer; }
 
 void ld_video_set_size(unsigned width, unsigned height)

@@ -29,7 +29,9 @@ extern int getangle(long x, long y);
 extern int getincangle(short a, long b, short shift);
 extern long ksqrt(long square);
 extern long krand(void);
+#ifndef LAMEDUKE_NATIVE
 extern long FX_SetVolume(long volume);
+#endif
 extern void spritesound(short sound, short i);
 /* PLAYER's draw calls use promoted arguments. */
 extern void myos();

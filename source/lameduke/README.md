@@ -16,7 +16,8 @@ user directory.
 ## Build on Windows
 
 The build uses MSYS2 MinGW-w64 i686 GCC at `C:\msys64\mingw32\bin\gcc.exe`
-and Python at `C:\msys64\mingw64\bin\python.exe`. From the repository root:
+with its matching `g++.exe`, and Python at
+`C:\msys64\mingw64\bin\python.exe`. From the repository root:
 
 ```powershell
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py
@@ -50,6 +51,8 @@ dedicated checks:
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-attract
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-attract-assets D:\Games\LameDuke
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-input
+# Opens real audio devices with a hidden test window:
+& C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-audio-assets D:\Games\LameDuke
 ```
 
 ## Run
@@ -99,7 +102,9 @@ The trace and schedule are written inside `obj\lameduke\demo-user`.
 
 `--debug` selects the original `/d` game behavior used by the reference DOS
 captures. `--steps N` limits demo playback to a prefix for shorter debugging
-runs. `--sound` enables the native VOC and MIDI playback layer. `--help` lists
+runs. `--sound` enables shared AudioLib VOC mixing and MIDI sequencing through
+native DirectSound/MME drivers. `--headless` disables audio even with `--sound`;
+use the explicit real-device test above for audio coverage. `--help` lists
 the current command-line options. Interactive runs use the shared Windows raw
 mouse/cursor service and save user settings in `--userdir` on normal exit.
 The game and original menus capture relative motion while focused; switching
@@ -174,8 +179,11 @@ optional `--allow-cosmetic` validation policy classifies only the reviewed
 hidden-marker coordinate/size fields and their proven retained free-slot
 values; all gameplay fields stay strict. Raw reports remain available.
 Shared-infrastructure integration has begun with the Windows mouse service.
-A real shared AudioLib pilot now exercises original VOC/MIDI assets with
-DirectSound/MME, while the game's production audio adapter remains separate.
+Shared AudioLib now supplies native effects/MIDI through an adapter retaining
+LameDuke's four-voice priorities, oldest-voice replacement and legacy handles.
+The separate pilot remains an isolated service check. See
+[AUDIO.md](../../docs/lameduke/AUDIO.md) for the original semantics, bootstrap
+fixes and deliberate native audio presentation choices.
 Additional recordings have separate measured results and unresolved cases in
 the validation notes below.
 The comparison profile uses the original `/d` debug behavior and disables

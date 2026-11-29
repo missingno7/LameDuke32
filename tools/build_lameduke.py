@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from lameduke import shared_audio_build
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "source" / "lameduke"
@@ -33,6 +34,8 @@ def main() -> int:
     parser.add_argument("--test-attract", action="store_true", help="build/run attract-loop cadence and transition checks")
     parser.add_argument("--test-attract-assets", type=Path, metavar="DIR",
                         help="build/run the original demo/menu flow with real read-only game assets")
+    parser.add_argument("--test-audio-assets", type=Path, metavar="DIR",
+                        help="exercise shared audio with real devices, a hidden window and original assets")
     parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
     args = parser.parse_args()
     if args.clean:
@@ -133,6 +136,15 @@ def main() -> int:
                 return 1
         print("LameDuke IDIV overflow trap checks passed", flush=True)
         return 0
+    if args.test_audio_assets:
+        cxx, audio_objects, _, metadata = shared_audio_build.build(compiler, args.release, args.jobs)
+        test_exe = OBJECTS / "audio-integration-test.exe"
+        command = [cxx, *metadata["flags"], str(SOURCE / "tests" / "audio_integration.cpp"),
+                   *(str(p) for p in audio_objects), "-o", str(test_exe),
+                   *shared_audio_build.link_flags()]
+        subprocess.run(command, check=True)
+        return subprocess.run([str(test_exe), str(args.test_audio_assets.resolve())],
+                              check=False).returncode
     sources = sorted(SOURCE.rglob("*.c"))
     sources = [p for p in sources if "tests" not in p.parts]
     sources.append(SHARED_MOUSE)
@@ -165,21 +177,25 @@ def main() -> int:
         results = list(pool.map(compile_one, sources))
     if any(code for _, code in results):
         return 1
+    cxx, audio_objects, audio_sources, audio_metadata = shared_audio_build.build(compiler, args.release, args.jobs)
     if args.compile_only:
         return 0
     if args.test_attract_assets:
         test_exe = OBJECTS / "attract-integration-test.exe"
         userdir = Path(tempfile.mkdtemp(prefix="attract-game-", dir=OBJECTS))
-        command = [compiler, *common, "-g", "-static-libgcc",
-                   str(SOURCE / "tests" / "attract_integration.c"),
+        harness = OBJECTS / "attract-integration.o"
+        subprocess.run([compiler, *common, "-c", str(SOURCE / "tests" / "attract_integration.c"),
+                        "-o", str(harness)], check=True)
+        command = [cxx, "-g", str(harness),
                    *(str(obj) for obj, _ in results if obj != OBJECTS / "platform" / "main.o"),
-                   "-o", str(test_exe), "-lgdi32", "-luser32", "-lwinmm", "-lm"]
+                   *(str(p) for p in audio_objects), "-o", str(test_exe),
+                   *shared_audio_build.link_flags()]
         subprocess.run(command, check=True)
         return subprocess.run([str(test_exe), str(args.test_attract_assets.resolve()), str(userdir)],
                               check=False).returncode
     output = ROOT / "lameduke32.exe"
-    command = [compiler, "-g", "-static-libgcc", "-o", str(output),
-               *(str(obj) for obj, _ in results), "-lgdi32", "-luser32", "-lwinmm", "-lm"]
+    command = [cxx, "-g", "-o", str(output), *(str(obj) for obj, _ in results),
+               *(str(p) for p in audio_objects), *shared_audio_build.link_flags()]
     print("LINK lameduke32.exe", flush=True)
     result = subprocess.run(command)
     if result.returncode:
@@ -187,8 +203,12 @@ def main() -> int:
     (OBJECTS / "build.json").write_text(json.dumps({
         "compiler": subprocess.check_output([compiler, "--version"], text=True).splitlines()[0],
         "machine": machine, "flags": common,
-        "sources": {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources},
+        "sources": {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources + audio_sources},
         "headers": {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in headers},
+        "shared_audio": audio_metadata,
+        "link_command": command,
+        "build_tools": {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
+                        for p in [Path(__file__).resolve(), Path(shared_audio_build.__file__).resolve()]},
         "executable_sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
     }, indent=2) + "\n")
     return 0

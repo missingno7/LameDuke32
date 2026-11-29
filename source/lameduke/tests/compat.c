@@ -2,6 +2,7 @@
  * wide EAX observed by PLAYER after a narrow ceiling helper return. */
 #include <stdio.h>
 #include <stdlib.h>
+#include <stddef.h>
 #include "build.h"
 #include "ld_compat.h"
 
@@ -84,6 +85,35 @@ int main(void)
         if (memcmp(before, after, 2) != 0 || memcmp(before + 6, after + 6, 2) != 0 ||
             memcmp(expected, &value, sizeof(value)) != 0) {
             fputs("wall[-1] tail alias touched neighboring bytes\n", stderr);
+            return 1;
+        }
+    }
+
+    {
+        struct sectortype *prior = ld_legacy_sector(-1);
+        unsigned char *expected = (unsigned char *)&sprite[MAXSPRITES - 1] + 1;
+        unsigned char pattern[sizeof(struct sectortype)];
+
+        memset(&sprite[MAXSPRITES - 1], 0, sizeof(sprite[MAXSPRITES - 1]));
+        sprite[MAXSPRITES - 1].sectnum = MAXSECTORS;
+        sprite[MAXSPRITES - 1].statnum = MAXSTATUS;
+        check("valid sector index preserves identity", (long)(uintptr_t)ld_legacy_sector(0),
+              (long)(uintptr_t)&sector[0]);
+        check("prior sector aliases last sprite tail", (long)(uintptr_t)prior,
+              (long)(uintptr_t)expected);
+        check("prior sector wallptr reads sprite x bytes", prior->wallptr, 0);
+        check("prior sector wallnum reads sprite x/y bytes", prior->wallnum, 0);
+        check("prior sector ceiling z packed view", prior->ceilingz, 0);
+        check("prior sector bytes retain MAXSECTORS sentinel",
+              expected[offsetof(struct spritetype, sectnum)], 4);
+        check("prior sector bytes retain MAXSTATUS sentinel",
+              expected[offsetof(struct spritetype, statnum)], 4);
+
+        for (unsigned i = 0; i < sizeof(pattern); ++i)
+            pattern[i] = (unsigned char)(i * 37 + 11);
+        memcpy(expected, pattern, sizeof(pattern));
+        if (memcmp(prior, pattern, sizeof(pattern)) != 0) {
+            fputs("sector[-1] does not alias the full 37-byte sprite tail\n", stderr);
             return 1;
         }
     }
