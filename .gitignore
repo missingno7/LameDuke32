@@ -1,5 +1,7 @@
 
 obj/
+/tools/__pycache__/
+/tools/lameduke/__pycache__/
 
 /eduke32
 /mapster32

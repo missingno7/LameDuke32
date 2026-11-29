@@ -1,0 +1,155 @@
+#include "ld_validation.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "ld_platform.h"
+
+#define LDV_MAX_EXTENTS 128
+#define LDV_PAGE 256u
+
+typedef struct { char name[64]; const uint8_t *address; uint32_t size; uint32_t offset; } extent_t;
+static extent_t extents[LDV_MAX_EXTENTS];
+static uint32_t extent_count, state_size, demo_count, cursor_next;
+static uint8_t *previous, *current;
+static FILE *out, *demo;
+
+/* Linker-visible state symbols are intentionally declared as byte arrays here:
+ * this translation unit only takes their addresses, and keeps the audited DOS
+ * extents independent of the individual source declarations. */
+#define LDV_EXTERN(name) extern uint8_t name[]
+LDV_EXTERN(ps); LDV_EXTERN(sprite); LDV_EXTERN(sector); LDV_EXTERN(wall);
+LDV_EXTERN(hittype); LDV_EXTERN(actorscrptr); LDV_EXTERN(script); LDV_EXTERN(scriptptr);
+LDV_EXTERN(insptr); LDV_EXTERN(parsing_actor); LDV_EXTERN(killit_flag); LDV_EXTERN(animwall);
+LDV_EXTERN(numanimwalls); LDV_EXTERN(animatesect); LDV_EXTERN(animateptr); LDV_EXTERN(animategoal);
+LDV_EXTERN(animatevel); LDV_EXTERN(animatecnt); LDV_EXTERN(msx); LDV_EXTERN(msy);
+LDV_EXTERN(tempwallptr); LDV_EXTERN(level_tick_state); LDV_EXTERN(randomseed); LDV_EXTERN(randomstash);
+LDV_EXTERN(lockclock); LDV_EXTERN(totalclock); LDV_EXTERN(totalclocklock); LDV_EXTERN(ud);
+LDV_EXTERN(neartagsprite); LDV_EXTERN(neartagsector); LDV_EXTERN(neartagwall); LDV_EXTERN(neartaghitdist);
+LDV_EXTERN(camsprite); LDV_EXTERN(numwalls); LDV_EXTERN(numsectors); LDV_EXTERN(spritepal);
+LDV_EXTERN(show2dwall); LDV_EXTERN(show2dsprite); LDV_EXTERN(headspritesect); LDV_EXTERN(headspritestat);
+LDV_EXTERN(prevspritesect); LDV_EXTERN(prevspritestat); LDV_EXTERN(nextspritesect); LDV_EXTERN(nextspritestat);
+LDV_EXTERN(user_quote); LDV_EXTERN(user_quote_time); LDV_EXTERN(hudpulse); LDV_EXTERN(syncbits);
+LDV_EXTERN(syncvel); LDV_EXTERN(syncsvel); LDV_EXTERN(syncangvel); LDV_EXTERN(synctics);
+LDV_EXTERN(screenpeek); LDV_EXTERN(numplayers); LDV_EXTERN(connecthead); LDV_EXTERN(myconnectindex);
+LDV_EXTERN(reccnt); LDV_EXTERN(recstat); LDV_EXTERN(music_fn); LDV_EXTERN(env_music_fn);
+LDV_EXTERN(typemessage); LDV_EXTERN(typemessageleng); LDV_EXTERN(current_menu); LDV_EXTERN(extra);
+LDV_EXTERN(numextras); LDV_EXTERN(vel); LDV_EXTERN(svel); LDV_EXTERN(angvel); LDV_EXTERN(connectpoint2);
+LDV_EXTERN(osyncbits); LDV_EXTERN(osyncvel); LDV_EXTERN(osyncsvel); LDV_EXTERN(osyncangvel);
+LDV_EXTERN(playerreadyflag); LDV_EXTERN(keystatus); LDV_EXTERN(labelcnt); LDV_EXTERN(warning);
+LDV_EXTERN(error); LDV_EXTERN(menu_x); LDV_EXTERN(menu_y); LDV_EXTERN(menu_zoom); LDV_EXTERN(menu_drag);
+LDV_EXTERN(menu_mouse); LDV_EXTERN(menu_previous_buttons); LDV_EXTERN(score_names); LDV_EXTERN(high_scores);
+LDV_EXTERN(parsing_state); LDV_EXTERN(brace_depth); LDV_EXTERN(checking_ifelse); LDV_EXTERN(cached_cansee);
+LDV_EXTERN(hit_sprite); LDV_EXTERN(fta_quotes);
+#undef LDV_EXTERN
+
+int ldv_register_game_state(void)
+{
+#define R(name, bytes) do { if (!ldv_register_extent(#name, name, (bytes))) return 0; } while (0)
+    R(ps,176u*17u); R(sprite,38u*4096u); R(sector,37u*1024u); R(wall,35u*8192u);
+    R(hittype,20u*4096u); R(actorscrptr,4u*4096u); R(script,4u*6144u); R(scriptptr,4);
+    R(insptr,4); R(parsing_actor,4); R(killit_flag,1); R(animwall,6u*256u); R(numanimwalls,2);
+    R(animatesect,2u*512u); R(animateptr,4u*512u); R(animategoal,4u*512u); R(animatevel,4u*512u);
+    R(animatecnt,4); R(msx,4u*1024u); R(msy,4u*1024u); R(tempwallptr,4); R(level_tick_state,1);
+    R(randomseed,4); if (!ldv_register_extent("libc_rand_state",&ld_libc_rand_state,4)) return 0;
+    R(randomstash,2); R(lockclock,4); R(totalclock,4); R(totalclocklock,4); R(ud,21);
+    R(neartagsprite,2); R(neartagsector,2); R(neartagwall,2); R(neartaghitdist,4); R(camsprite,2);
+    R(numwalls,2); R(numsectors,2); R(spritepal,4096); R(show2dwall,1024); R(show2dsprite,512);
+    R(headspritesect,2050); R(headspritestat,2050); R(prevspritesect,8192); R(prevspritestat,8192);
+    R(nextspritesect,8192); R(nextspritestat,8192); R(user_quote,4); R(user_quote_time,2); R(hudpulse,2);
+    R(syncbits,68); R(syncvel,17); R(syncsvel,17); R(syncangvel,17); R(synctics,1); R(screenpeek,2);
+    R(numplayers,2); R(connecthead,2); R(myconnectindex,2); R(reccnt,4); R(recstat,4); R(music_fn,520);
+    R(env_music_fn,130); R(typemessage,80); R(typemessageleng,1); R(current_menu,4); R(extra,40960);
+    R(numextras,2); R(vel,4); R(svel,4); R(angvel,4); R(connectpoint2,32); R(osyncbits,68);
+    R(osyncvel,17); R(osyncsvel,17); R(osyncangvel,17); R(playerreadyflag,16); R(keystatus,256);
+    R(labelcnt,4); R(warning,1); R(error,1); R(menu_x,2); R(menu_y,2); R(menu_zoom,2); R(menu_drag,2);
+    R(menu_mouse,2); R(menu_previous_buttons,2); R(score_names,396); R(high_scores,48); R(parsing_state,1);
+    R(brace_depth,1); R(checking_ifelse,1); R(cached_cansee,2); R(hit_sprite,2); R(fta_quotes,416);
+#undef R
+    return 1;
+}
+
+static int put_u16(FILE *f, uint16_t v) { uint8_t b[2]={(uint8_t)v,(uint8_t)(v>>8)}; return fwrite(b,1,2,f)==2; }
+static int put_u32(FILE *f, uint32_t v) { uint8_t b[4]={(uint8_t)v,(uint8_t)(v>>8),(uint8_t)(v>>16),(uint8_t)(v>>24)}; return fwrite(b,1,4,f)==4; }
+static uint32_t get_u32(const uint8_t *p) { return (uint32_t)p[0]|((uint32_t)p[1]<<8)|((uint32_t)p[2]<<16)|((uint32_t)p[3]<<24); }
+
+int ldv_register_extent(const char *name, const void *address, uint32_t size)
+{
+    size_t n;
+    if (out || !name || !address || !size || extent_count==LDV_MAX_EXTENTS) return 0;
+    n=strlen(name);
+    if (!n || n>=sizeof(extents[0].name) || state_size>UINT32_MAX-size) return 0;
+    for (uint32_t i=0;i<extent_count;i++) if (!strcmp(name,extents[i].name)) return 0;
+    memcpy(extents[extent_count].name,name,n+1);
+    extents[extent_count].address=(const uint8_t *)address;
+    extents[extent_count].size=size;
+    extents[extent_count].offset=state_size;
+    state_size+=size;
+    extent_count++;
+    return 1;
+}
+
+int ldv_open(const char *output_path, const char *demo_path)
+{
+    uint8_t header[7];
+    long length;
+    if (out || !extent_count || !state_size || !output_path || !demo_path) return 0;
+    demo=fopen(demo_path,"rb");
+    if (!demo) return 0;
+    if (fseek(demo,0,SEEK_END) || (length=ftell(demo))<7 || fseek(demo,0,SEEK_SET) || fread(header,1,7,demo)!=7) goto fail;
+    demo_count=get_u32(header+3);
+    if (!demo_count || (uint64_t)length!=7ull+8ull*demo_count) goto fail;
+    out=fopen(output_path,"wb");
+    if (!out) goto fail;
+    previous=(uint8_t *)calloc(state_size,1);
+    current=(uint8_t *)malloc(state_size);
+    if (!previous || !current) goto fail;
+    if (fwrite("LDV0001\0",1,8,out)!=8 || !put_u32(out,state_size) || !put_u32(out,extent_count) || !put_u32(out,demo_count)) goto fail;
+    for (uint32_t i=0;i<extent_count;i++) {
+        uint16_t n=(uint16_t)strlen(extents[i].name);
+        if ((uintptr_t)extents[i].address>UINT32_MAX || !put_u16(out,n) ||
+            !put_u32(out,extents[i].size) || !put_u32(out,(uint32_t)(uintptr_t)extents[i].address) ||
+            fwrite(extents[i].name,1,n,out)!=n) goto fail;
+    }
+    return 1;
+fail:
+    ldv_close();
+    return 0;
+}
+
+int ldv_step(uint32_t cursor, const uint8_t input8[8])
+{
+    uint8_t expected[8];
+    uint32_t bits;
+    if (!out || !input8 || cursor!=cursor_next || cursor>=demo_count) return 0;
+    for (uint32_t lane=0;lane<4;lane++) {
+        if (fseek(demo,(long)(7+(uint64_t)lane*demo_count+cursor),SEEK_SET) || fread(expected+lane,1,1,demo)!=1) return 0;
+    }
+    if (fseek(demo,(long)(7+4ull*demo_count+4ull*cursor),SEEK_SET) || fread(&bits,1,4,demo)!=4) return 0;
+    bits &= ~0x00180000u;
+    memcpy(expected+4,&bits,4);
+    if (memcmp(expected,input8,8)) return 0;
+    for (uint32_t i=0;i<extent_count;i++) memcpy(current+extents[i].offset,extents[i].address,extents[i].size);
+    if (!put_u32(out,cursor) || fwrite(input8,1,8,out)!=8) return 0;
+    for (uint32_t page=0;page<state_size;page+=LDV_PAGE) {
+        uint32_t n=state_size-page; if (n>LDV_PAGE) n=LDV_PAGE;
+        if (!memcmp(current+page,previous+page,n)) continue;
+        if (!put_u32(out,page) || !put_u16(out,(uint16_t)n) || fwrite(current+page,1,n,out)!=n) return 0;
+        memcpy(previous+page,current+page,n);
+    }
+    if (!put_u32(out,UINT32_MAX)) return 0;
+    cursor_next++;
+    return 1;
+}
+
+int ldv_close(void)
+{
+    int ok=1;
+    if (out) { if (fflush(out) || fclose(out)) ok=0; out=NULL; }
+    if (demo) { fclose(demo); demo=NULL; }
+    free(previous); previous=NULL; free(current); current=NULL;
+    return ok;
+}
+
+uint32_t ldv_demo_count(void) { return demo_count; }

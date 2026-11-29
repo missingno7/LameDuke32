@@ -1,0 +1,30 @@
+{
+  "reference": "D:/Prog/lameduke_recon",
+  "imported_on": "2026-11-29",
+  "note": "Source hashes at import; reference repository is never written by the port.",
+  "files": {
+    "src/engine/A.ASM": "94608468d10b27a0e9c7deb24434f3d67c36967a2f0dacbefb321adb081fea42",
+    "src/engine/BUILD.H": "ac725bae2928f14f8410a780825582fe3b8933014c947854a845cf39a33bb8e2",
+    "src/engine/BUILDLIC.TXT": "54856ef1e01f294f2aef48c2e094deceac489e9533be55f1c946da8a44808519",
+    "src/engine/ENGINE.C": "6a20c0f0de8b4b6b3d109f1441954b25f73c18949b394f29f9dec8fcdd083188",
+    "src/engine/PRAGMAS.H": "5e2fa0c74aef98e03d445b8fa6057c319cf2a9acacee3ac322e6f2808cb02a77",
+    "src/game/actors.c": "bd24e8616b20a3b9482c8f00512d46c9446550840722236a17750667ec105d4d",
+    "src/game/actors.h": "8058e7858d8a4315ccaf32fa736bed5a6047a9fa94736b17ccd5adf89b2dece5",
+    "src/game/build_v5.h": "630f24b545be096ac69d24b51d1745128e149b5e99fa80bf24c93889017c5a69",
+    "src/game/game.c": "c8137087d858eecca0b6f2af96d6624dcc42929f0e8d67a49e4b73c2d1b83b92",
+    "src/game/game.h": "99f30bf3dee80c50a2750fc5382cd82967eb6e6287f55ebdcf5ac2055f7183e1",
+    "src/game/gamedef.c": "74987d7531b3bcbf9cf994b134fbd45295836d23317ce4090c24d27262254789",
+    "src/game/gamedef.h": "56476ceee3e14ecb7fcbaa2180cf3c975cccffecffc16d9ea58222d8a5218ac0",
+    "src/game/menues.c": "5a9ff44246761137cacb2211c3bc0e30421cfc8bc87d52215fbd6b5b251ac906",
+    "src/game/menues.h": "71e618c0c9648992d6280a0fe985515c48fb561af81a7a229beb2941140a1b57",
+    "src/game/player.c": "de444f10d300baf7299d8f96ad49c9d508d6740648386a44484bc73d58a266d9",
+    "src/game/player.h": "4a32b75f884c21263b435eb2294cc40aa32945dec473c23449f5cce919f4c19b",
+    "src/game/premap.c": "676ee9f2b55796d87d2278b942401ab72b03aa2b9dff1e0f49436c0f21f1da71",
+    "src/game/records.h": "bc788187dfc221157dc12b10fc1094052d592521487d4b0fdc8b4f4bb137145e",
+    "src/game/sector.c": "1cfaf2016c92c0bf294817439934feb070386470f5f8d8587e124d0cae1c5347",
+    "src/game/sector.h": "14e8f631765bc30ebbefa8926e954f736a0134301313b80fd9f19df1ab33504e",
+    "src/game/sounds.c": "2111ea99787779891399105233bd19c19d014b7c8ff8bd141f339af1b351bf38",
+    "src/game/sounds.h": "5433cf48a270d3c2e8a1331c97259ca58c4685d86d843dad056de2841e41f0f5",
+    "src/global/global.c": "c4bbb334340679bde68d7c59b41094d0a32dbac2ccacd7d72f0c056a0238341d"
+  }
+}

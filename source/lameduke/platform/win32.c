@@ -1,0 +1,304 @@
+#define LD_PLATFORM_IMPLEMENTATION
+#include "ld_platform.h"
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <errno.h>
+
+int ld_headless;
+uint32_t ld_libc_rand_state = 1;
+static HWND window;
+static unsigned char framebuffer[640 * 480];
+static uint32_t rgbframe[640 * 480], colors[256];
+static unsigned video_width = 320, video_height = 200;
+static BITMAPINFO bitmap;
+static char data_root[4096], user_root[4096], map_alias[4096];
+static int quitting, timer_running;
+static LARGE_INTEGER frequency, timer_origin;
+static uint64_t timer_delivered;
+static short mouse_x, mouse_y, mouse_buttons;
+extern volatile unsigned char keystatus[256];
+extern void timerhandler(void);
+extern void ld_audio_poll(void);
+
+static void make_directories(const char *path)
+{
+    char copy[4096]; size_t i;
+    snprintf(copy, sizeof(copy), "%s", path);
+    for (i = 3; copy[i]; ++i) {
+        if (copy[i] == '/' || copy[i] == '\\') {
+            char saved = copy[i]; copy[i] = 0;
+            CreateDirectoryA(copy, NULL); copy[i] = saved;
+        }
+    }
+    CreateDirectoryA(copy, NULL);
+}
+
+static int absolute_path(const char *path)
+{
+    return path[0] == '/' || path[0] == '\\' || (path[0] && path[1] == ':');
+}
+
+static int resolve_path(char *result, size_t size, const char *path, int writing)
+{
+    char candidate[4096], full[4096];
+    if (!path || !path[0]) { errno = EINVAL; return -1; }
+    if (absolute_path(path)) snprintf(candidate, sizeof(candidate), "%s", path);
+    else snprintf(candidate, sizeof(candidate), "%s/%s", writing ? user_root : data_root, path);
+    if (!GetFullPathNameA(candidate, sizeof(full), full, NULL)) return -1;
+    if (writing) {
+        size_t n = strlen(data_root);
+        if (!_strnicmp(full, data_root, n) && (full[n] == '\\' || full[n] == '/' || full[n] == 0)) {
+            errno = EACCES; return -1;
+        }
+        if (!absolute_path(path)) {
+            n = strlen(user_root);
+            if (_strnicmp(full, user_root, n) || (full[n] != '\\' && full[n] != '/')) {
+                errno = EACCES; return -1;
+            }
+        }
+    }
+    if (strlen(full) >= size) { errno = ENAMETOOLONG; return -1; }
+    strcpy(result, full); return 0;
+}
+
+const char *ld_read_path(const char *path)
+{
+    static char result[4096];
+    char overlay[4096];
+    if (map_alias[0] && !_stricmp(path, "L1.MAP")) path = map_alias;
+    if (!absolute_path(path)) {
+        snprintf(overlay, sizeof(overlay), "%s/%s", user_root, path);
+        if (GetFileAttributesA(overlay) != INVALID_FILE_ATTRIBUTES) {
+            snprintf(result, sizeof(result), "%s", overlay); return result;
+        }
+    }
+    if (resolve_path(result, sizeof(result), path, 0)) return NULL;
+    return result;
+}
+
+int ld_open(const char *path, int flags, ...)
+{
+    char result[4096]; const char *readpath;
+    int mode = _S_IREAD | _S_IWRITE;
+    int writing = flags & (O_CREAT | O_TRUNC | O_APPEND | O_WRONLY);
+    if (flags & O_CREAT) {
+        va_list ap; va_start(ap, flags); mode = va_arg(ap, int); va_end(ap);
+    }
+    if (writing) {
+        if (resolve_path(result, sizeof(result), path, 1)) return -1;
+        return _open(result, flags | O_BINARY, mode);
+    }
+    readpath = ld_read_path(path);
+    if (!readpath) return -1;
+    /* DOS source uses O_RDWR for read-only asset loads. */
+    return _open(readpath, (flags & ~O_RDWR) | O_RDONLY | O_BINARY);
+}
+
+FILE *ld_fopen(const char *path, const char *mode)
+{
+    char result[4096]; const char *readpath;
+    if (strchr(mode, 'w') || strchr(mode, 'a') || strchr(mode, '+')) {
+        if (resolve_path(result, sizeof(result), path, 1)) return NULL;
+        return fopen(result, mode);
+    }
+    readpath = ld_read_path(path);
+    return readpath ? fopen(readpath, mode) : NULL;
+}
+
+int ld_unlink(const char *path)
+{
+    char result[4096];
+    if (resolve_path(result, sizeof(result), path, 1)) return -1;
+    return _unlink(result);
+}
+
+void ld_set_map_alias(const char *path)
+{
+    snprintf(map_alias, sizeof(map_alias), "%s", path ? path : "");
+}
+
+int ld_rand(void)
+{
+    ld_libc_rand_state = ld_libc_rand_state * UINT32_C(1103515245) + UINT32_C(12345);
+    return (ld_libc_rand_state >> 16) & 32767;
+}
+void ld_srand(unsigned seed) { ld_libc_rand_state = seed; }
+
+static LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wp, LPARAM lp)
+{
+    switch (message) {
+    case WM_CLOSE: quitting = 1; return 0;
+    case WM_DESTROY: quitting = 1; return 0;
+    case WM_KILLFOCUS: memset((void *)keystatus, 0, 256); return 0;
+    case WM_KEYDOWN: case WM_SYSKEYDOWN: case WM_KEYUP: case WM_SYSKEYUP: {
+        unsigned scan = ((unsigned long)lp >> 16) & 127;
+        if (lp & (1L << 24)) scan |= 128;
+        if (scan < 256) keystatus[scan] = !(lp & (1L << 31));
+        return 0;
+    }
+    case WM_LBUTTONDOWN: mouse_buttons |= 1; return 0;
+    case WM_LBUTTONUP: mouse_buttons &= ~1; return 0;
+    case WM_RBUTTONDOWN: mouse_buttons |= 2; return 0;
+    case WM_RBUTTONUP: mouse_buttons &= ~2; return 0;
+    case WM_PAINT: {
+        PAINTSTRUCT paint; RECT client;
+        HDC dc = BeginPaint(hwnd, &paint);
+        GetClientRect(hwnd, &client);
+        StretchDIBits(dc, 0, 0, client.right, client.bottom, 0, 0, video_width, video_height,
+                      rgbframe, &bitmap, DIB_RGB_COLORS, SRCCOPY);
+        EndPaint(hwnd, &paint); return 0;
+    }
+    }
+    return DefWindowProcA(hwnd, message, wp, lp);
+}
+
+int ld_platform_init(const char *data, const char *userdir, int headless)
+{
+    ld_headless = headless;
+    if (!GetFullPathNameA(data, sizeof(data_root), data_root, NULL) ||
+        !GetFullPathNameA(userdir, sizeof(user_root), user_root, NULL)) return -1;
+    make_directories(user_root);
+    QueryPerformanceFrequency(&frequency);
+    memset(&bitmap, 0, sizeof(bitmap));
+    bitmap.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bitmap.bmiHeader.biWidth = 320; bitmap.bmiHeader.biHeight = -200;
+    bitmap.bmiHeader.biPlanes = 1; bitmap.bmiHeader.biBitCount = 32;
+    bitmap.bmiHeader.biCompression = BI_RGB;
+    return 0;
+}
+
+int ld_video_init(void)
+{
+    WNDCLASSA wc; RECT rect = {0, 0, 960, 600};
+    if (ld_headless || window) return 0;
+    memset(&wc, 0, sizeof(wc));
+    wc.lpfnWndProc = window_proc; wc.hInstance = GetModuleHandleA(NULL);
+    wc.lpszClassName = "LameDuke32Historical"; wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+    RegisterClassA(&wc);
+    AdjustWindowRect(&rect, WS_OVERLAPPEDWINDOW, FALSE);
+    window = CreateWindowA(wc.lpszClassName, "LameDuke32 - 1994 software renderer",
+        WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+        rect.right-rect.left, rect.bottom-rect.top, NULL, NULL, wc.hInstance, NULL);
+    if (!window) return -1;
+    ShowWindow(window, SW_SHOW); return 0;
+}
+
+unsigned char *ld_framebuffer(void) { return framebuffer; }
+
+void ld_video_set_size(unsigned width, unsigned height)
+{
+    if (!((width == 320 && height == 200) || (width == 640 && (height == 350 || height == 480))))
+        ld_fatal("unsupported historical display dimensions");
+    video_width = width; video_height = height;
+    bitmap.bmiHeader.biWidth = (LONG)width;
+    bitmap.bmiHeader.biHeight = -(LONG)height;
+}
+
+void ld_video_palette16(const unsigned char *dac)
+{
+    unsigned i;
+    for (i = 0; i < 16; ++i) {
+        unsigned r = (dac[i*3] & 63) * 255 / 63;
+        unsigned g = (dac[i*3+1] & 63) * 255 / 63;
+        unsigned b = (dac[i*3+2] & 63) * 255 / 63;
+        colors[i] = (r << 16) | (g << 8) | b;
+    }
+}
+
+void ld_video_palette(const unsigned char *dac)
+{
+    unsigned i;
+    for (i = 0; i < 256; ++i) {
+        unsigned r = (dac[i*3] & 63) * 255 / 63;
+        unsigned g = (dac[i*3+1] & 63) * 255 / 63;
+        unsigned b = (dac[i*3+2] & 63) * 255 / 63;
+        colors[i] = (r << 16) | (g << 8) | b;
+    }
+}
+
+void ld_video_present(const unsigned char *pixels)
+{
+    ld_video_present_size(pixels, 320, 200);
+}
+
+void ld_video_present_size(const unsigned char *pixels, unsigned width, unsigned height)
+{
+    unsigned i;
+    ld_video_set_size(width, height);
+    if (pixels != framebuffer) memcpy(framebuffer, pixels, width * height);
+    for (i = 0; i < width * height; ++i) rgbframe[i] = colors[framebuffer[i]];
+    if (window) { InvalidateRect(window, NULL, FALSE); UpdateWindow(window); }
+    ld_pump_events();
+}
+
+void ld_timer_start(void)
+{
+    QueryPerformanceCounter(&timer_origin); timer_delivered = 0; timer_running = 1;
+}
+void ld_timer_stop(void) { timer_running = 0; }
+void ld_timer_tick(void) { timerhandler(); }
+
+void ld_pump_events(void)
+{
+    MSG message;
+    ld_audio_poll();
+    while (PeekMessageA(&message, NULL, 0, 0, PM_REMOVE)) {
+        if (message.message == WM_QUIT) quitting = 1;
+        TranslateMessage(&message); DispatchMessageA(&message);
+    }
+    if (timer_running) {
+        LARGE_INTEGER now; uint64_t due;
+        QueryPerformanceCounter(&now);
+        due = (uint64_t)(now.QuadPart - timer_origin.QuadPart) * 120 / frequency.QuadPart;
+        while (timer_delivered < due) { ++timer_delivered; ld_timer_tick(); }
+    }
+}
+
+int ld_quit_requested(void) { return quitting; }
+void ld_mouse_read(short *dx, short *dy, short *buttons)
+{
+    *dx = mouse_x; *dy = mouse_y; *buttons = mouse_buttons; mouse_x = mouse_y = 0;
+}
+void ld_sleep(unsigned milliseconds) { Sleep(milliseconds); ld_pump_events(); }
+int ld_kbhit(void)
+{
+    unsigned i; ld_pump_events();
+    for (i=0; i<256; ++i) if (keystatus[i]) return 1;
+    return 0;
+}
+int ld_getch(void)
+{
+    if (ld_headless) ld_fatal("keyboard confirmation requested during headless validation");
+    while (!ld_kbhit() && !quitting) ld_sleep(1);
+    return 13;
+}
+void ld_fatal(const char *message)
+{
+    fprintf(stderr, "LameDuke32: %s\n", message); fflush(stderr);
+    ld_platform_shutdown(); exit(3);
+}
+
+void ld_platform_shutdown(void)
+{
+    timer_running = 0;
+    if (window) { DestroyWindow(window); window = NULL; }
+}
+
+int ld_save_screenshot(const char *path)
+{
+    FILE *file = ld_fopen(path, "wb"); unsigned i;
+    if (!file) return -1;
+    fprintf(file, "P6\n%u %u\n255\n", video_width, video_height);
+    for (i=0; i<video_width*video_height; ++i) {
+        uint32_t rgb = colors[framebuffer[i]];
+        unsigned char triple[3] = {rgb>>16, rgb>>8, rgb};
+        if (fwrite(triple, 1, 3, file) != 3) { fclose(file); return -1; }
+    }
+    return fclose(file);
+}
+
+/* Vector symbols remain for excluded DOS startup paths. The portable raster
+ * unit models the VGA registers used by the game's sixteen-color map view. */
+unsigned inp(unsigned port) { (void)port; ld_fatal("unexpected DOS port input"); return 0; }
+void (*_dos_getvect(unsigned vector))(void) { (void)vector; return NULL; }
+void _dos_setvect(unsigned vector, void (*handler)(void)) { (void)vector; (void)handler; }

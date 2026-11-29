@@ -1,0 +1,91 @@
+# LameDuke32 validation tools
+
+`ld_validation.h` exposes a sparse native state trace. The trace records every
+registered extent by its audited name and size, its 32-bit runtime base (used
+only for typed pointer normalization), the zero-based DMO cursor, and the
+effective eight input bytes. Each step stores changed 256-byte pages from the
+complete concatenated state. Input bytes and cursors are checked against the
+original DMO while writing.
+
+`compare_native.py` reads the native trace and the reconstruction project's
+existing `EXEV0001` DOS trace. It requires all 92 audited extents, checks both
+input streams and cursor positions, normalizes only pointer fields whose
+semantics the reconstruction comparator already identifies, then reports the
+first differing structure field and array element. It accepts complete
+playbacks with `N−1` or `N` simulation returns because the original attract
+loop can consume one final zero-tic input before leaving playback.
+Complete equal traces exit 0, complete divergent traces exit 1, and malformed
+or truncated traces exit 2 with an `incomplete` receipt. The latter retains
+matched-step counts, any earlier first difference, and the decoder error.
+
+Run the shipped demo set and compare each recording against the matching
+accepted DOS capture:
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\run_demo_suite.py `
+  --exe .\lameduke32.exe `
+  --assets D:\Prog\lameduke_recon\assets `
+  --output obj/lameduke/validation/shipped `
+  --reference-work D:\Prog\lameduke_recon\build\workers\audit-rerun2\exe
+```
+
+The command uses the original debug startup mode, exports per-step state and a
+frame schedule under each case's writable user directory, writes comparison
+reports for all eight demos, and keeps going after a failed case. The final
+`suite.json` records executable and demo hashes, commands, logs, schedule
+equality and each first-difference report.
+The suite receipt is rewritten after each case so earlier results survive a
+later timeout or process failure.
+
+Check the 29 playable version-5 maps:
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\run_map_sweep.py `
+  --exe .\lameduke32.exe `
+  --assets D:\Prog\lameduke_recon\assets `
+  --output obj/lameduke/validation/maps
+```
+
+The accepted DOS schedule can be inspected or exported to JSON with
+`replay_schedule.py`. Its control point is each rendered frame's `nextpage`
+return: request timer IRQ0 while `totalclock <= lockclock`, allow the original
+timer handler to advance both clocks, and keep the original renderer calls in
+their recorded order.
+
+Run the positive and one-byte negative comparator controls against the
+original demo 0 trace. The negative controls also mutate `hittype[41][2]`
+and `headspritesect[421]` to verify that non-record array differences report
+the actual typed element and both values:
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\test_compare_native.py `
+  --reference-work D:\Prog\lameduke_recon\build\workers\audit-rerun2\exe `
+  --demo D:\Prog\lameduke_recon\assets\MYDEMO_0.DMO `
+  --reference D:\Prog\lameduke_recon\build\workers\audit-rerun2\exe\replay\cert0\o
+```
+
+Reference files are read-only inputs. Validation outputs belong under the
+working port's `obj/lameduke` directory.
+
+The dependency-free local DOS trace reader is cross-checked against the
+reconstruction's authoritative `compare_state.py` reader and field catalogue
+with:
+
+```powershell
+& C:\Users\jiriv\AppData\Local\Microsoft\WindowsApps\python.exe -B `
+  tools\lameduke\crosscheck_dos_readers.py `
+  --reference-work D:\Prog\lameduke_recon\build\workers\audit-rerun2\exe `
+  --demo D:\Prog\lameduke_recon\assets\MYDEMO_0.DMO `
+  --reference D:\Prog\lameduke_recon\build\workers\audit-rerun2\exe\replay\cert0\o `
+  --output obj\lameduke\dos-reader-crosscheck.json
+```
+
+The checked receipt records hashes of both reader sources, the field catalogue,
+DMO, and DOS steps capture. It verifies every byte of each complete object-2
+snapshot and every cursor, plus all 92 extent widths, field definitions, and
+compared symbol bases. The current receipt is in
+`obj/lameduke/dos-reader-crosscheck.json`.
+
+Build and command-line details are in the [port README](../../source/lameduke/README.md).
+Known renderer-kernel or memory-layout defects are documented in
+[reconstruction feedback](../../docs/lameduke/RECON_FEEDBACK.md).

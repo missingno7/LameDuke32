@@ -1,0 +1,176 @@
+/* Bootstrap CLI: the simulation and rasterizer stay in their historical units. */
+#include "ld_platform.h"
+#include "ld_game.h"
+#include "ld_validation.h"
+#include "records.h"
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+
+int ld_sound_enabled;
+static uint32_t diagnostic_cursor;
+extern long totalclock, lockclock, reccnt, recstat;
+extern short numsectors, numwalls, numextras;
+extern struct player_struct ps[17];
+extern struct user_defs ud;
+extern int ldv_register_game_state(void);
+extern void ld_audio_shutdown(void);
+
+static uint32_t read_u32(const unsigned char *p)
+{ return (uint32_t)p[0] | (uint32_t)p[1]<<8 | (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24; }
+
+static LONG WINAPI crash_report(EXCEPTION_POINTERS *exception)
+{
+    fprintf(stderr, "LameDuke32 native fault 0x%08lx at %p (cursor %u clocks %ld/%ld)\n",
+            exception->ExceptionRecord->ExceptionCode,
+            exception->ExceptionRecord->ExceptionAddress, diagnostic_cursor, totalclock, lockclock);
+    fprintf(stderr, "Image-relative address 0x%08lx (addr2line address 0x%08lx)\n",
+            (unsigned long)((uintptr_t)exception->ExceptionRecord->ExceptionAddress - (uintptr_t)GetModuleHandleA(NULL)),
+            (unsigned long)((uintptr_t)exception->ExceptionRecord->ExceptionAddress - (uintptr_t)GetModuleHandleA(NULL) + 0x400000));
+    if (exception->ExceptionRecord->NumberParameters >= 2)
+        fprintf(stderr, "Access %s at %p\n",
+            exception->ExceptionRecord->ExceptionInformation[0] ? "write" : "read",
+            (void *)exception->ExceptionRecord->ExceptionInformation[1]);
+    /* Keep completed state/schedule records available for a failing replay. */
+    fflush(NULL);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+
+static void usage(void)
+{
+    puts("LameDuke32 - December 1994 native software bootstrap (Win32/x86)\n"
+         "Usage: lameduke32 --data DIR [--demo FILE | --load-map MAP]\n"
+         "  --headless             Render offscreen; preserve rendering side effects\n"
+         "  --state-out FILE       Export each demo simulation return for comparison\n"
+         "  --schedule-out FILE    Export controlled frame/clock cadence\n"
+         "  --userdir DIR          Writable settings/save overlay (default obj/lameduke/user)\n"
+         "  --validate-map         Load/render the selected map, then exit\n"
+         "  --steps N              Limit demo steps or live frames for a smoke test\n"
+         "  --screenshot FILE.ppm  Save the final framebuffer (including the map view)\n"
+         "  --sound                Enable native VOC and MIDI audio\n"
+         "  --debug                Original /d behavior (used by DOS comparison captures)\n"
+         "  --trace                Log simulation/render boundaries to stderr\n"
+         "  --help                 Show this help\n"
+         "Demo validation uses controlled historical 120 Hz timer pulses at frame return.");
+}
+
+int main(int argc, char **argv)
+{
+    const char *data = ".", *userdir = "obj/lameduke/user", *demo_path = NULL;
+    const char *state_path = NULL, *map = NULL, *screenshot = NULL, *schedule_path = NULL;
+    int headless = 0, validate_map = 0, debug = 0, trace = 0, result = 0;
+    uint32_t limit = UINT32_MAX, cursor = 0, frames = 0, ticks = 0;
+    unsigned char *demo = NULL; uint32_t count = 0;
+    FILE *schedule = NULL;
+    SetUnhandledExceptionFilter(crash_report);
+    setvbuf(stdout, NULL, _IONBF, 0);
+    setvbuf(stderr, NULL, _IONBF, 0);
+    for (int i = 1; i < argc; ++i) {
+        const char *arg = argv[i];
+        if (!strcmp(arg, "--help") || !strcmp(arg, "-h")) { usage(); return 0; }
+        if (!strcmp(arg, "--headless")) { headless = 1; continue; }
+        if (!strcmp(arg, "--validate-map")) { validate_map = 1; continue; }
+        if (!strcmp(arg, "--sound")) { ld_sound_enabled = 1; continue; }
+        if (!strcmp(arg, "--debug")) { debug = 1; continue; }
+        if (!strcmp(arg, "--trace")) { trace = 1; continue; }
+        if (i+1 >= argc) { fprintf(stderr, "Missing value for %s\n", arg); return 2; }
+        if (!strcmp(arg, "--data")) data = argv[++i];
+        else if (!strcmp(arg, "--userdir")) userdir = argv[++i];
+        else if (!strcmp(arg, "--demo")) demo_path = argv[++i];
+        else if (!strcmp(arg, "--load-map")) map = argv[++i];
+        else if (!strcmp(arg, "--state-out")) state_path = argv[++i];
+        else if (!strcmp(arg, "--schedule-out")) schedule_path = argv[++i];
+        else if (!strcmp(arg, "--screenshot")) screenshot = argv[++i];
+        else if (!strcmp(arg, "--steps")) {
+            char *end; unsigned long number = strtoul(argv[++i], &end, 10);
+            if (*end || !number || number > UINT32_MAX) { fprintf(stderr, "Invalid --steps\n"); return 2; }
+            limit = (uint32_t)number;
+        } else { fprintf(stderr, "Unknown option: %s\n", arg); return 2; }
+    }
+    if ((map && demo_path) || (state_path && !demo_path) || (validate_map && !map)) {
+        fprintf(stderr, "Use --state-out with --demo; --validate-map with --load-map.\n"); return 2;
+    }
+    if (ld_platform_init(data, userdir, headless)) ld_fatal("cannot initialize native paths");
+    if (demo_path) {
+        long length; FILE *file = fopen(demo_path, "rb");
+        if (!file) ld_fatal("cannot open demo");
+        if (fseek(file, 0, SEEK_END) || (length = ftell(file)) < 7 || fseek(file, 0, SEEK_SET))
+            ld_fatal("invalid demo file extent");
+        demo = malloc((size_t)length);
+        if (!demo || fread(demo, 1, length, file) != (size_t)length) ld_fatal("cannot read demo");
+        fclose(file); count = read_u32(demo+3);
+        if (count < 2 || count > 16384 || (uint64_t)length != 7ull+8ull*count)
+            ld_fatal("invalid demo length/count");
+        if (demo[0] > 3 || demo[1] > 9) ld_fatal("unsupported demo level selection");
+        printf("Demo: %u stored inputs; original outer playback limit %u\n", count, count-1);
+    }
+    if (map) {
+        unsigned char version[4]; FILE *file = fopen(map, "rb");
+        if (!file || fread(version, 1, 4, file) != 4) ld_fatal("cannot read selected map");
+        fclose(file);
+        if (read_u32(version) != 5) ld_fatal("selected map is not version 5");
+        ld_set_map_alias(map);
+    }
+    puts("Initializing historical game, CON, ART, tables and renderer...");
+    ld_game_init();
+    if (debug) ud.debug = 1;
+    ld_timer_stop();
+    if (demo) ld_game_start_demo(demo[0], demo[1], demo[2], count);
+    else ld_game_start_demo(0, 0, 1, 0);
+    if (!demo && !validate_map) { ps[0].gm = MODE_GAME; recstat = 0; }
+    printf("Loaded: %d sectors, %d walls, %d extras\n", numsectors, numwalls, numextras);
+    if (state_path) {
+        if (!ldv_register_game_state()) ld_fatal("cannot register game state extents");
+        if (!ldv_open(state_path, demo_path)) ld_fatal("cannot open state output");
+    }
+    if (schedule_path) {
+        schedule = fopen(schedule_path, "wb");
+        if (!schedule) ld_fatal("cannot open schedule output");
+        fprintf(schedule, "frame\tcursor\ttotalclock\tlockclock\tirq_requests\tirq_entries\n");
+    }
+    if (validate_map) ld_game_render_frame();
+    else if (demo) {
+        /* Original attract loop: drain due inputs, render only while the
+         * simulation is caught up, then deliver real historical ISR pulses at
+         * nextpage return until totalclock > lockclock. Zero-tic inputs may
+         * share a frame; rendering is never skipped for headless operation. */
+        while (cursor < count-1 && cursor < limit && !ld_quit_requested()) {
+            ld_game_demo_iteration();
+            while (totalclock > lockclock && cursor < limit) {
+                unsigned char input[8]; uint32_t bits;
+                diagnostic_cursor = cursor;
+                /* The original tests N-1 only in the outer loop. A zero-tic
+                 * final input can consume the last stored record as well. */
+                if (cursor >= count) ld_fatal("demo drain exceeded stored inputs");
+                for (uint32_t lane=0; lane<4; ++lane) input[lane] = demo[7+lane*count+cursor];
+                bits = read_u32(demo+7+4*count+4*cursor) & ~UINT32_C(0x180000);
+                for (unsigned lane=0; lane<4; ++lane) input[4+lane] = (uint8_t)(bits>>(lane*8));
+                if (trace) fprintf(stderr, "simulate %u clock %ld/%ld\n", cursor, totalclock, lockclock);
+                ld_game_simulate_step(input);
+                if (trace) fprintf(stderr, "returned %u clock %ld/%ld\n", cursor, totalclock, lockclock);
+                if (state_path && !ldv_step(cursor, input)) ld_fatal("state export/input verification failed");
+                ++cursor;
+            }
+            if (cursor >= limit) break;
+            if (totalclock <= lockclock) {
+                if (trace) fprintf(stderr, "render %u clock %ld/%ld\n", cursor, totalclock, lockclock);
+                ld_game_render_frame(); ++frames;
+                if (trace) fprintf(stderr, "rendered %u\n", cursor);
+                if (schedule) fprintf(schedule, "%u\t%u\t%ld\t%ld\t%u\t%u\n", frames, cursor, totalclock, lockclock, ticks, ticks);
+                do { ld_timer_tick(); ++ticks; } while (totalclock <= lockclock);
+                if (!headless) ld_sleep(1);
+            }
+        }
+        printf("Playback: %u simulation steps (outer limit %u), %u frames, clock %ld/%ld\n", cursor, count-1, frames, totalclock, lockclock);
+    } else {
+        ld_timer_start();
+        while (!ld_quit_requested() && !(ps[0].gm & MODE_END) && frames < limit) {
+            ld_game_live_frame(); ++frames;
+            ld_sleep(1);
+        }
+    }
+    if (state_path && !ldv_close()) result = 3;
+    if (schedule && fclose(schedule)) result = 3;
+    if (screenshot && ld_save_screenshot(screenshot)) { fprintf(stderr, "Cannot write screenshot\n"); result = 3; }
+    ld_audio_shutdown(); ld_platform_shutdown(); free(demo);
+    return result;
+}

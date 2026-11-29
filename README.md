@@ -1,6 +1,16 @@
 # NBlood / Rednukem / PCExhumed
 Reverse-engineered ports of Build games using EDuke32 engine technology and development principles
 
+## LameDuke32
+
+An early native Win32/x86 software-rendered port of the December 1994 LameDuke
+prototype. The current bootstrap uses the historical game and engine sources
+behind a small platform layer, loads original assets directly, and validates
+the 29 playable version-5 maps. Demo differential playback is still in
+progress; the eight-demo suite does not yet have a zero-divergence result. See
+the [LameDuke32 build and validation guide](source/lameduke/README.md) and its
+[compatibility notes](docs/lameduke/COMPATIBILITY.md).
+
 ## NBlood
 Blood port based on EDuke32.
 

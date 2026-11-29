@@ -1,0 +1,173 @@
+/* Portable replacements for the 32-bit Watcom inline x86 in PRAGMAS.H.
+   Keep arithmetic explicitly modulo 2^32 and use 64-bit intermediates so
+   GCC's optimizer cannot change the historical IMUL/SHRD results. */
+#ifndef LAMEDUKE_PRAGMAS_H
+#define LAMEDUKE_PRAGMAS_H
+
+#include <stdint.h>
+#include <limits.h>
+#include <stdlib.h>
+
+#if LONG_MAX != 2147483647L || LONG_MIN != (-2147483647L-1L)
+# error "The initial LameDuke native target requires 32-bit long (Win32)."
+#endif
+
+static inline long ld_i32(uint32_t v)
+{
+    int32_t s;
+    __builtin_memcpy(&s, &v, sizeof s);
+    return (long)s;
+}
+
+static inline uint32_t ld_u32(long v) { return (uint32_t)(unsigned long)v; }
+static inline long ld_add32(long a, long b) { return ld_i32(ld_u32(a) + ld_u32(b)); }
+static inline long ld_sub32(long a, long b) { return ld_i32(ld_u32(a) - ld_u32(b)); }
+static inline long ld_mul32(long a, long b) { return ld_i32((uint32_t)((uint64_t)ld_u32(a) * (uint64_t)ld_u32(b))); }
+
+static inline long ld_scale(long a, long b, unsigned shift)
+{
+    int64_t p = (int64_t)(int32_t)a * (int64_t)(int32_t)b;
+    uint64_t bits = (uint64_t)p;
+    if (shift >= 64) return 0;
+    if (shift == 0) return ld_i32((uint32_t)bits);
+    /* x86 SHRD shifts the signed IMUL high:low pair as one 64-bit quantity. */
+    return ld_i32((uint32_t)(bits >> shift));
+}
+
+static inline long ld_doublemulscale(long a, long b, long c, long d, unsigned shift)
+{
+    int64_t p = (int64_t)(int32_t)a * (int64_t)(int32_t)b;
+    int64_t q = (int64_t)(int32_t)c * (int64_t)(int32_t)d;
+    uint64_t bits = (uint64_t)p + (uint64_t)q;
+    return ld_i32(shift < 64 ? (uint32_t)(bits >> shift) : 0);
+}
+
+static inline long ld_divscale(long a, long b, unsigned shift)
+{
+    /* SHLD/SAL construct sign-extended (a << shift), then IDIV truncates
+       toward zero. The observable return value is EAX's low 32 bits. */
+    int64_t n = (int64_t)(int32_t)a * (INT64_C(1) << (shift & 63));
+    int32_t d=(int32_t)b;
+    if(d==0 || (n==INT64_MIN && d==-1)) __builtin_trap();
+    return ld_i32((uint32_t)(n/d));
+}
+
+#define scale(a,b,c) ld_scale((a),(b),0) /* replaced below by true signed division */
+static inline long ld_scale_div(long a, long b, long c)
+{
+    int32_t d=(int32_t)c;
+    int64_t n=(int64_t)(int32_t)a*(int32_t)b;
+    if(d==0 || (n==INT64_MIN && d==-1)) __builtin_trap();
+    return ld_i32((uint32_t)(n/d));
+}
+#undef scale
+#define scale(a,b,c) ld_scale_div((a),(b),(c))
+#define mulscale(a,b,c) ld_scale((a),(b),((unsigned)(c)&31u))
+#define doublemulscale(a,b,c,d,e) ld_doublemulscale((a),(b),(c),(d),((unsigned)(e)&31u))
+#define divscale(a,b,c) ld_divscale((a),(b),((unsigned)(c)&31u))
+#define optimul(a,b) ld_mul32((a),(b))
+
+#define mul80(a) ld_mul32((a),80)
+#define mul320(a) ld_mul32((a),320)
+#define mul640(a) ld_mul32((a),640)
+
+#define LD_MULSCALE_FIXED(n) static inline long mulscale##n(long a,long b) { return ld_scale(a,b,n); }
+#define LD_DOUBLEMULSCALE_FIXED(n) static inline long doublemulscale##n(long a,long b,long c,long d) { return ld_doublemulscale(a,b,c,d,n); }
+#define LD_DIVSCALE_FIXED(n) static inline long divscale##n(long a,long b) { return ld_divscale(a,b,n); }
+LD_MULSCALE_FIXED(1) LD_MULSCALE_FIXED(2) LD_MULSCALE_FIXED(3) LD_MULSCALE_FIXED(4)
+LD_MULSCALE_FIXED(5) LD_MULSCALE_FIXED(6) LD_MULSCALE_FIXED(7) LD_MULSCALE_FIXED(8)
+LD_MULSCALE_FIXED(9) LD_MULSCALE_FIXED(10) LD_MULSCALE_FIXED(11) LD_MULSCALE_FIXED(12)
+LD_MULSCALE_FIXED(13) LD_MULSCALE_FIXED(14) LD_MULSCALE_FIXED(15) LD_MULSCALE_FIXED(16)
+LD_MULSCALE_FIXED(17) LD_MULSCALE_FIXED(18) LD_MULSCALE_FIXED(19) LD_MULSCALE_FIXED(20)
+LD_MULSCALE_FIXED(21) LD_MULSCALE_FIXED(22) LD_MULSCALE_FIXED(23) LD_MULSCALE_FIXED(24)
+LD_MULSCALE_FIXED(25) LD_MULSCALE_FIXED(26) LD_MULSCALE_FIXED(27) LD_MULSCALE_FIXED(28)
+LD_MULSCALE_FIXED(29) LD_MULSCALE_FIXED(30) LD_MULSCALE_FIXED(31) LD_MULSCALE_FIXED(32)
+LD_DOUBLEMULSCALE_FIXED(1) LD_DOUBLEMULSCALE_FIXED(2) LD_DOUBLEMULSCALE_FIXED(3) LD_DOUBLEMULSCALE_FIXED(4)
+LD_DOUBLEMULSCALE_FIXED(5) LD_DOUBLEMULSCALE_FIXED(6) LD_DOUBLEMULSCALE_FIXED(7) LD_DOUBLEMULSCALE_FIXED(8)
+LD_DOUBLEMULSCALE_FIXED(9) LD_DOUBLEMULSCALE_FIXED(10) LD_DOUBLEMULSCALE_FIXED(11) LD_DOUBLEMULSCALE_FIXED(12)
+LD_DOUBLEMULSCALE_FIXED(13) LD_DOUBLEMULSCALE_FIXED(14) LD_DOUBLEMULSCALE_FIXED(15) LD_DOUBLEMULSCALE_FIXED(16)
+LD_DOUBLEMULSCALE_FIXED(17) LD_DOUBLEMULSCALE_FIXED(18) LD_DOUBLEMULSCALE_FIXED(19) LD_DOUBLEMULSCALE_FIXED(20)
+LD_DOUBLEMULSCALE_FIXED(21) LD_DOUBLEMULSCALE_FIXED(22) LD_DOUBLEMULSCALE_FIXED(23) LD_DOUBLEMULSCALE_FIXED(24)
+LD_DOUBLEMULSCALE_FIXED(25) LD_DOUBLEMULSCALE_FIXED(26) LD_DOUBLEMULSCALE_FIXED(27) LD_DOUBLEMULSCALE_FIXED(28)
+LD_DOUBLEMULSCALE_FIXED(29) LD_DOUBLEMULSCALE_FIXED(30) LD_DOUBLEMULSCALE_FIXED(31) LD_DOUBLEMULSCALE_FIXED(32)
+LD_DIVSCALE_FIXED(1) LD_DIVSCALE_FIXED(2) LD_DIVSCALE_FIXED(3) LD_DIVSCALE_FIXED(4)
+LD_DIVSCALE_FIXED(5) LD_DIVSCALE_FIXED(6) LD_DIVSCALE_FIXED(7) LD_DIVSCALE_FIXED(8)
+LD_DIVSCALE_FIXED(9) LD_DIVSCALE_FIXED(10) LD_DIVSCALE_FIXED(11) LD_DIVSCALE_FIXED(12)
+LD_DIVSCALE_FIXED(13) LD_DIVSCALE_FIXED(14) LD_DIVSCALE_FIXED(15) LD_DIVSCALE_FIXED(16)
+LD_DIVSCALE_FIXED(17) LD_DIVSCALE_FIXED(18) LD_DIVSCALE_FIXED(19) LD_DIVSCALE_FIXED(20)
+LD_DIVSCALE_FIXED(21) LD_DIVSCALE_FIXED(22) LD_DIVSCALE_FIXED(23) LD_DIVSCALE_FIXED(24)
+LD_DIVSCALE_FIXED(25) LD_DIVSCALE_FIXED(26) LD_DIVSCALE_FIXED(27) LD_DIVSCALE_FIXED(28)
+LD_DIVSCALE_FIXED(29) LD_DIVSCALE_FIXED(30) LD_DIVSCALE_FIXED(31) LD_DIVSCALE_FIXED(32)
+#undef LD_MULSCALE_FIXED
+#undef LD_DOUBLEMULSCALE_FIXED
+#undef LD_DIVSCALE_FIXED
+
+static inline long umin(long a,long b) { return ld_u32(a) < ld_u32(b) ? a : b; }
+static inline long umax(long a,long b) { return ld_u32(a) > ld_u32(b) ? a : b; }
+
+long klabs(long value);
+long ksgn(long value);
+void fill_dwords(void *dest, unsigned long value, unsigned long count);
+
+/* Replacements for byte/dword string instructions. Counts preserve the
+   original unit: clearbuf/copybuf use dwords, their byte variants use bytes. */
+void clearbuf(long dst, long dword_count, long value);
+void clearbufbyte(long dst, long byte_count, long value);
+void copybuf(long src, long dst, long dword_count);
+void copybufbyte(long src, long dst, long byte_count);
+long readpixel(long address);
+void drawpixel(long address, long value);
+void drawpixels(long address, long value);
+void drawpixeles(long address, long value);
+void setcolor16(long value);
+unsigned outp(unsigned port, unsigned value);
+void koutp(long port, long value);
+void koutpw(long port, long value);
+unsigned kinp(long port);
+void limitrate(void);
+long groudat(long x, long y, long base);
+long drawslab(long dst, long count, long color, long stride);
+void qinterpolate(long dst, long count, long value, long increment);
+void qinterpolatedown16(long dst, long count, long value, long increment);
+void qinterpolatedown16short(long dst, long count, long value, long increment);
+void setgotpic(long tile);
+void sethlinesizes(long logx,long logy,long tile);
+void sethlinechainsizes(long logx,long logy,long tile);
+void setpalookupaddress(long palette);
+void chainsetpalookupaddress(long palette);
+long hlineasm64(long,long,long,long,long,long);
+long hchainasm64(long,long,long,long,long,long);
+long setvlinebpl(long stride);
+long fixtransluscence(long table);
+long setupvlineasm(long shift);
+long setupmvlineasm(long shift,long saturate);
+long setuptvlineasm(long shift,long saturate);
+long vlineasm1(long,long,long,long,long,long);
+long mvlineasm1(long,long,long,long,long,long);
+long tvlineasm1(long,long,long,long,long,long);
+long setuptvlineasm2(long shift,long palette1,long palette2);
+long tvlineasm2(long,long,long,long,long,long);
+long vlineasm4(long,long,long,long,long,long);
+long mvlineasm4(long,long,long,long,long,long);
+void setupspritevline(long,long,long,long,long,long);
+void spritevline(long,long,long,long,long,long);
+void msethlineshift(long logx,long logy);
+long mhline(long,long,long,long,long,long);
+long mhlineskipmodify(long,long,long,long,long,long);
+void tsethlineshift(long logx,long logy);
+long thline(long,long,long,long,long,long);
+long thlineskipmodify(long,long,long,long,long,long);
+void setupmouse(void);
+void readmousexy(short *x,short *y);
+void readmousebstatus(short *buttons);
+void int5(void);
+long drawpixel16(long address);
+long hlin16(long address,long count);
+void vlin16first(long address,long count);
+void vlin16(long address,long count);
+void fillscreen16(long address,long color,long count);
+/* Read a logical VGA mode-16 pixel (four bitplanes, MSB-first within a byte). */
+unsigned char ld_planar_pixel(unsigned long pixel_index);
+extern long asm1, asm2, asm3, asm4;
+
+#endif

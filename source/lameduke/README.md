@@ -1,0 +1,152 @@
+# LameDuke32 bootstrap
+
+LameDuke32 is an isolated native port of the December 30, 1994 LameDuke
+prototype. The first bootstrap keeps the original version-5 game records,
+CON interpreter, simulation and 320×200 indexed software renderer. It uses a
+small Win32 platform layer for video presentation, input, timing, files and
+optional audio. It does not replace the historical engine with modern Build.
+
+The port is an early prototype. It currently builds as **Windows x86** because
+the reconstructed game stores pointers in 32-bit `long` values and in packed
+records. The build checks these widths. There is no 64-bit executable yet.
+Original game files are loaded directly from a data directory. The port does
+not convert or modify those source assets; runtime writes go to the separate
+user directory.
+
+## Build on Windows
+
+The build uses MSYS2 MinGW-w64 i686 GCC at `C:\msys64\mingw32\bin\gcc.exe`
+and Python at `C:\msys64\mingw64\bin\python.exe`. From the repository root:
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py
+```
+
+The opt-in make target is:
+
+```powershell
+& C:\msys64\mingw32\bin\mingw32-make.exe lameduke32 PYTHON=C:/msys64/mingw64/bin/python.exe
+```
+
+The executable is written to `lameduke32.exe`; intermediate files and the
+build receipt go under `obj/lameduke/`. `--release` selects optimized compiler
+output. `--compile-only` compiles without linking. `cleanlameduke` removes only
+the target's `obj/lameduke` directory:
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --release
+& C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --compile-only
+& C:\msys64\mingw32\bin\mingw32-make.exe cleanlameduke PYTHON=C:/msys64/mingw64/bin/python.exe
+```
+
+## Run
+
+Pass `--data` a directory containing the original game data. Keep `--userdir`
+in a writable location outside that data directory.
+
+Load and render a map headlessly, then write a PPM screenshot from the indexed framebuffer:
+
+```powershell
+.\lameduke32.exe --data D:\Games\LameDuke --userdir obj\lameduke\user `
+  --load-map L1.MAP --validate-map --headless --screenshot L1.ppm
+```
+
+The screenshot is written inside `obj\lameduke\user` because output paths are
+resolved against `--userdir`.
+
+Play a shipped demo with the controlled timer and offscreen renderer:
+
+```powershell
+.\lameduke32.exe --data D:\Games\LameDuke --userdir obj\lameduke\demo-user `
+  --demo D:\Games\LameDuke\MYDEMO_0.DMO --headless
+```
+
+Export native simulation state after each demo step and the frame/timer
+schedule for comparison:
+
+```powershell
+.\lameduke32.exe --data D:\Games\LameDuke --userdir obj\lameduke\demo-user `
+  --demo D:\Games\LameDuke\MYDEMO_0.DMO --headless --debug `
+  --state-out demo-0.ldv --schedule-out demo-0.tsv
+```
+
+The trace and schedule are written inside `obj\lameduke\demo-user`.
+
+`--debug` selects the original `/d` game behavior used by the reference DOS
+captures. `--steps N` limits demo playback to a prefix for shorter debugging
+runs. `--sound` enables the native VOC and MIDI playback layer. `--help` lists
+the current command-line options.
+
+## Validation
+
+The headless renderer still executes the renderer calls that can affect game
+state. Demo playback follows the recorded 120 Hz frame/timer cadence and writes
+an `LDV0001` sparse state trace. The trace records the effective eight-byte
+input at each simulation return; the comparator also validates that input
+against the supplied DMO.
+
+Sweep the 29 playable version-5 boards:
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe tools\lameduke\run_map_sweep.py `
+  --exe .\lameduke32.exe --assets D:\Games\LameDuke `
+  --output obj\lameduke\map-sweep
+```
+
+Run the eight shipped demos and save one state trace and timer schedule per
+recording:
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe tools\lameduke\run_demo_suite.py `
+  --exe .\lameduke32.exe --assets D:\Games\LameDuke `
+  --output obj\lameduke\demo-suite
+```
+
+To compare those traces against original DOS captures, add
+`--reference-work D:\Prog\lameduke_recon\build\exe` when that read-only
+reconstruction work tree contains the required calibration and `replay\cert0`
+through `replay\cert7` captures. For one trace, the lower-level comparator is:
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe tools\lameduke\compare_native.py `
+  obj\lameduke\demo-suite\demo-0\user\state.ldv `
+  D:\Games\LameDuke\MYDEMO_0.DMO `
+  D:\Prog\lameduke_recon\build\exe\replay\cert0\o `
+  --reference-work D:\Prog\lameduke_recon\build\exe `
+  --output obj\lameduke\demo-suite\demo-0\comparison.json
+```
+
+`tools/lameduke/replay_schedule.py` reads the exported TSV schedule and checks
+its frame/cursor/clock structure. The original capture format, recording
+inventory and DOS harness instructions are documented in the separate
+`lameduke_recon` checkout under `tools/exe/README.md` and
+`docs/BEHAVIOUR_EXE.md`.
+
+## Current status
+
+The native build displays all **29 version-5 maps** in the map validation
+sweep. Demo runs can complete, but full differential acceptance is still in
+progress. Recent comparisons remain different: demo 0 completes 2,064 playable
+inputs and first differs at cursor 94 in `sprite[158].x`; demo 1 first differs
+at cursor 369; demo 2 first differs at cursor 59. Other active demo-suite
+issues include a masked horizontal-line renderer failure and known uninitialized
+hitscan outputs. No broad comparison exclusions are applied, and these results
+do not establish zero divergence across the eight-demo suite.
+
+See [the architecture notes](../../docs/lameduke/ARCHITECTURE.md) for the
+native module layout and [the compatibility record](../../docs/lameduke/COMPATIBILITY.md)
+for known stack-dependent values, renderer side effects and invalid-index
+behavior. Reconstructed source provenance is indexed in
+[`SOURCE.json`](../../docs/lameduke/SOURCE.json); the historical engine license
+is in [BUILDLIC.TXT](engine/BUILDLIC.TXT).
+
+The authoritative behavioral evidence and DOS capture procedures remain in
+the separate, read-only `D:\Prog\lameduke_recon` checkout. Its
+`docs/ANCESTRY.md`, `docs/BEHAVIOUR_EXE.md`, and `tools/exe/README.md` document
+source provenance, observed behavior and reference captures. Native validation
+tool arguments are described in [`tools/lameduke/README.md`](../../tools/lameduke/README.md);
+the comparator is [`compare_native.py`](../../tools/lameduke/compare_native.py)
+and schedule checker is [`replay_schedule.py`](../../tools/lameduke/replay_schedule.py).
+Native platform and validation interfaces are in
+[`include/ld_platform.h`](include/ld_platform.h) and
+[`include/ld_validation.h`](include/ld_validation.h).

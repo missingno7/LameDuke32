@@ -2,6 +2,20 @@
 # EDuke32 Makefile for GNU Make
 #
 
+# The 1994 engine has its own world ABI. Keep this opt-in target independent
+# of the modern renderer/library dependency graph and preserve existing goals.
+ifneq (,$(filter lameduke32 lameduke32.exe cleanlameduke,$(MAKECMDGOALS)))
+ifneq (,$(filter-out lameduke32 lameduke32.exe cleanlameduke,$(MAKECMDGOALS)))
+$(error Build historical and modern targets in separate make invocations)
+endif
+PYTHON ?= python
+.PHONY: lameduke32 lameduke32.exe cleanlameduke
+lameduke32 lameduke32.exe:
+	$(PYTHON) tools/build_lameduke.py $(LAMEDUKE_BUILD_FLAGS)
+cleanlameduke:
+	$(PYTHON) tools/build_lameduke.py --clean
+else
+
 ### Global Profiles
 ifeq ($(FURY),1)
     APPBASENAME := fury
@@ -1514,3 +1528,4 @@ printutils: printtools
 test: kenbuild
 utils: tools
 veryclean: clean
+endif # isolated historical LameDuke target

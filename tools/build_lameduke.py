@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Build the isolated historical LameDuke target without modern Build's ABI."""
+from __future__ import annotations
+import argparse
+import concurrent.futures
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+SOURCE = ROOT / "source" / "lameduke"
+OBJECTS = ROOT / "obj" / "lameduke"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cc", default=os.environ.get("LAMEDUKE_CC", "C:/msys64/mingw32/bin/gcc.exe"))
+    parser.add_argument("--release", action="store_true")
+    parser.add_argument("--clean", action="store_true")
+    parser.add_argument("--compile-only", action="store_true")
+    parser.add_argument("--test-primitives", action="store_true", help="build/run the x86 arithmetic and raster contract checks")
+    parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
+    args = parser.parse_args()
+    if args.clean:
+        # Every deletion is checked against the single explicit object directory.
+        target = OBJECTS.resolve()
+        if target != (ROOT.resolve() / "obj" / "lameduke"):
+            raise RuntimeError("unexpected clean target")
+        if target.exists():
+            shutil.rmtree(target)
+        return 0
+    compiler = shutil.which(args.cc) or args.cc
+    # GCC's cc1 and the linked x86 executable need the matching MSYS2 DLLs.
+    os.environ["PATH"] = str(Path(compiler).resolve().parent) + os.pathsep + os.environ.get("PATH", "")
+    machine = subprocess.check_output([compiler, "-dumpmachine"], text=True).strip()
+    if not machine.startswith(("i686-", "i386-")) or "mingw" not in machine:
+        parser.error("bootstrap requires i686-w64-mingw32 GCC; pointer-bearing records are not x64-safe yet")
+    OBJECTS.mkdir(parents=True, exist_ok=True)
+    common = ["-std=gnu99", "-DLAMEDUKE_NATIVE=1", "-g", "-O2" if args.release else "-O0",
+              "-funsigned-char", "-fwrapv", "-fno-strict-aliasing", "-fcommon",
+              "-Wno-unknown-pragmas", "-Wno-implicit-function-declaration",
+              "-Wno-implicit-int", "-Wno-int-conversion", "-Wno-incompatible-pointer-types",
+              "-Werror=pointer-to-int-cast", "-Werror=int-to-pointer-cast",
+              "-I" + str(SOURCE / "include"), "-I" + str(SOURCE / "engine"),
+              "-I" + str(SOURCE / "game")]
+    if args.test_primitives:
+        test_exe = OBJECTS / "primitives-test.exe"
+        command = [compiler, *common, "-Wall", "-Wextra", "-Werror",
+                   "-include", str(SOURCE / "include" / "ld_platform.h"),
+                   str(SOURCE / "tests" / "primitives.c"),
+                   str(SOURCE / "engine" / "primitives.c"), "-o", str(test_exe)]
+        subprocess.run(command, check=True)
+        return subprocess.run([str(test_exe)], check=False).returncode
+    sources = sorted(SOURCE.rglob("*.c"))
+    sources = [p for p in sources if "tests" not in p.parts]
+    headers = sorted(SOURCE.rglob("*.h"))
+    header_digest = hashlib.sha256(b"".join(p.read_bytes() for p in headers)).hexdigest()
+    errors = []
+
+    def compile_one(source: Path):
+        obj = OBJECTS / source.relative_to(SOURCE).with_suffix(".o")
+        obj.parent.mkdir(parents=True, exist_ok=True)
+        flags = common[:]
+        if source.parent.name != "platform":
+            flags += ["-include", str(SOURCE / "include" / "ld_platform.h")]
+        command = [compiler, *flags, "-c", str(source), "-o", str(obj)]
+        digest = hashlib.sha256((json.dumps(command) + header_digest).encode() + source.read_bytes()).hexdigest()
+        stamp = obj.with_suffix(".sha256")
+        if not obj.exists() or not stamp.exists() or stamp.read_text() != digest:
+            result = subprocess.run(command, capture_output=True, text=True)
+            print(f"CC {source.relative_to(ROOT)}", flush=True)
+            if result.stderr:
+                print(result.stderr, file=sys.stderr, flush=True)
+            if result.returncode:
+                return obj, result.returncode
+            stamp.write_text(digest)
+        return obj, 0
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+        results = list(pool.map(compile_one, sources))
+    if any(code for _, code in results):
+        return 1
+    if args.compile_only:
+        return 0
+    output = ROOT / "lameduke32.exe"
+    command = [compiler, "-g", "-static-libgcc", "-o", str(output),
+               *(str(obj) for obj, _ in results), "-lgdi32", "-luser32", "-lwinmm", "-lm"]
+    print("LINK lameduke32.exe", flush=True)
+    result = subprocess.run(command)
+    if result.returncode:
+        return result.returncode
+    (OBJECTS / "build.json").write_text(json.dumps({
+        "compiler": subprocess.check_output([compiler, "--version"], text=True).splitlines()[0],
+        "machine": machine, "flags": common,
+        "sources": {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources},
+        "executable_sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
+    }, indent=2) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
