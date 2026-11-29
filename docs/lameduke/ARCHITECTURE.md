@@ -38,6 +38,11 @@ and orchestrates regression harnesses; it no longer compiles the product through
 a separate Python source/flag/link recipe.
 
 Historical C compilation alone receives the original header/ABI macros.
+Historical world records now have one fixed-width definition in `ld_world.h`,
+shared by engine/game and the explicit v5 wire codec. Production board I/O uses
+that codec; the duplicate declarations and raw-struct reader/writer are removed.
+See [PORTABLE_STATE.md](PORTABLE_STATE.md) for the completed boundary and the
+remaining CON/actor reference requirements before canonical export and x64.
 Native C++ bridges and shared components retain their own headers. Debug/release
 and target-bitness profiles have separate object and executable directories;
 the selected validated product is published as `lameduke32.exe`. A stable

@@ -3,6 +3,68 @@
 This is a measured checkpoint for the historical game/renderer baseline.
 Shared NBlood/Rednukem service integration is progressing incrementally.
 
+## Fixed-width v5 world and production wire I/O
+
+The historical game and engine now use one fixed-width world definition.
+Production board loading/saving uses explicit little-endian codecs instead of
+native structure reads/writes. The old duplicate definitions and reader/writer
+are removed. This is a portable-state prerequisite; pointer-bearing game
+records, canonical trace export and the full x64 game remain pending.
+The reference audit and remaining gates are in [PORTABLE_STATE.md](PORTABLE_STATE.md).
+
+The real codec passes 90,045 record round trips per configuration: all record
+bytes from the 29 maps, plus 1,024 synthetic records covering byte patterns,
+signed limits, flag bytes and distinct wall-neighbor pairs. It runs at O0/O2
+with signed/unsigned plain char on Windows ILP32, Windows LLP64 and Linux LP64.
+This is a linked/running Linux check without SDL dependencies, not an ELF object
+compile alone. No big-endian runtime was available; byte order is explicit in
+the production code.
+
+The production harness links common Make objects and the actual historical
+sprite-list/sector functions. Both builds load, save and reload all 29 complete
+worlds, retaining every active sector/wall/extra byte and every sprite record.
+The comparison accounts for the original saver ordering sprites by status;
+this is not a promise of identical whole-map byte order. Original assets remain
+unchanged; all output goes to isolated writable test directories.
+Truncated headers/records, oversized counts, invalid negative list heads and
+3,000 failed version probes pass rejection/descriptor-ownership checks. The
+explicit sector-minus-one compatibility view remains supported. Failure can
+still leave partial world changes, as documented in the state contract.
+
+Final product archives under `obj/lameduke/`:
+
+- `lameduke32-v5-world-debug.exe`, SHA-256
+  `7a438277455ebcbfbd8c1764f5a4fe52b588e9b8e83caa0557a40c12403f6c94`.
+- `lameduke32-v5-world-release.exe`, SHA-256
+  `acc48f9f2b44baacc149752e5246e7a071f9bc8128440ac74d0ecc75956540a5`.
+- Matching source/header/object/command receipts:
+  `build-v5-world-{debug,release}.json` (60 common-graph objects; current source,
+  header and build-tool hashes verified).
+
+Codec/production receipts are in `v5-io/check-4u6i6mnm/receipt.json` (Windows
+x86 and both production profiles), `check-2k5n7y41/receipt.json` (Windows x64
+codec) and `check-yyta0c3i/receipt.json` (Linux LP64 codec). Each records its
+actual source hashes, commands, compiler, output and original map hashes;
+earlier harness revisions remain separate. Full map/render and original
+attract/menu/live-return checks pass, as do the original adjacent-record
+compatibility contracts. Logs use the `v5-world-` prefix; map receipts are in
+`validation/maps-v5-world-release/map-sweep.json`.
+
+Raw DOS comparisons and strict comparisons against the preceding SDL2 products
+are retained in `validation/{shipped,additional,baseline-cross}-v5-world-{debug,release}/`.
+Neither the pointer-normalization policy nor the cosmetic policy changes in
+this cutover. These traces remain the original LDV format, rather than a
+premature save/canonical format based on address-range guesses.
+Both profiles retain the DOS classifications: shipped 1 strict equal and
+7 cosmetic-only with exact schedules; additional 52 strict equal, 18 cosmetic-only
+and the same 5 documented original-UB deviations, with all 75 schedules exact.
+The raw additional aggregate still reports `failed`; those five reports remain
+`unexplained` in the raw classifier and are explained in the UB documentation.
+Both debug and optimized products compare **83/83 equal** against their
+preceding SDL2 products, including all numeric/auxiliary state and exact frame
+schedules. Only the existing typed-pointer normalization applies; no cosmetic
+mask is used in these native baseline comparisons.
+
 ## Shared SDL2 host cutover
 
 LameDuke and the modern SDL frontend now consume the same window/mode/event/

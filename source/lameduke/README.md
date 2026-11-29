@@ -14,6 +14,11 @@ Original game files are loaded directly from a data directory. The port does
 not convert or modify those source assets; runtime writes go to the separate
 user directory.
 
+The v5 world records now have one fixed-width definition and explicit
+little-endian production board codecs. Their portable tests run on Windows
+x86/x64 and Linux LP64. This does not make pointer-bearing game state portable;
+see the [state migration contract](../../docs/lameduke/PORTABLE_STATE.md).
+
 ## Build on Windows
 
 The shared GNUmakefile/Common.mak build uses MSYS2 MinGW-w64 i686 GCC at
@@ -64,6 +69,7 @@ dedicated checks:
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-input
 # Opens real audio devices with a hidden test window:
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-audio-assets D:\Games\LameDuke
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\test_v5_io.py --assets D:\Games\LameDuke
 ```
 
 ## Run

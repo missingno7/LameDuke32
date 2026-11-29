@@ -46,23 +46,8 @@
 //             bit 6: 1 = Relative alignment to first point on wall list "R"
 //             bit 7: reserved
 
-/* Watcom used /zp1; retain the serialized LameDuke v5 ABI explicitly. */
-#pragma pack(push, 1)
-struct sectortype
-{
-	short unsigned int wallptr, wallnum;
-	short ceilingpicnum, floorpicnum;
-	short ceilingheinum, floorheinum;
-	long ceilingz, floorz;
-	signed char ceilingshade, floorshade;
-	char ceilingxpanning, floorxpanning;
-	char ceilingypanning, floorypanning;
-	char ceilingstat, floorstat;
-	char ceilingpal, floorpal;
-	char visibility;
-	short lotag, hitag;
-	short extra;
-};
+/* One fixed-width historical world declaration for engine and game. */
+#include "ld_world.h"
 
 //cstat, bit 0: 1 = clip xoring, 0 = not                              "B"
 //       bit 1: 1 = bottoms of invisible walls swapped, 0 = not       "2"
@@ -81,20 +66,6 @@ struct sectortype
 //       bit 14: reserved
 //       bit 15: reserved
 
-struct walltype
-{
-	long x, y;
-	short point2;
-	short picnum, overpicnum;
-	signed char shade;
-	short cstat;
-	unsigned char xrepeat, yrepeat, xpanning, ypanning;
-	short nextsector1, nextwall1;
-	short nextsector2, nextwall2;
-	short lotag, hitag;
-	short extra;
-};
-
 //cstat, bit 0: 1 = Sprite blocks bullets (ex: hitscan) and you, 0 = not
 //              Yes.  That's right.  This is the bit that tells whether
 //              hitscan is supposed to stop at this sprite (1) or just
@@ -106,31 +77,6 @@ struct walltype
 //       bit 5: reserved
 //       bit 6: reserved
 //       bit 7: reserved
-
-struct spritetype
-{
-	long x, y, z;
-	char cstat;
-	signed char shade;
-	unsigned char xrepeat, yrepeat;
-	short picnum, ang, xvel, yvel, zvel, owner;
-	short sectnum, statnum;
-	short lotag, hitag;
-	short extra;
-};
-
-// Map v5 extra record: four 16-bit tags and a 16-bit link (10 bytes on disk).
-struct extratype
-{
-	short tag[4];
-	short point2;
-};
-#pragma pack(pop)
-
-typedef char ld_sector_v5_size[(sizeof(struct sectortype) == 37) ? 1 : -1];
-typedef char ld_wall_v5_size[(sizeof(struct walltype) == 35) ? 1 : -1];
-typedef char ld_sprite_v5_size[(sizeof(struct spritetype) == 38) ? 1 : -1];
-typedef char ld_extra_v5_size[(sizeof(struct extratype) == 10) ? 1 : -1];
 
 EXTERN struct sectortype sector[MAXSECTORS];
 EXTERN struct walltype wall[MAXWALLS];

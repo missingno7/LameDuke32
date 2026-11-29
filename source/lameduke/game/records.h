@@ -9,49 +9,8 @@
 #ifndef RECORDS_H
 #define RECORDS_H
 
+#include "ld_world.h"
 #pragma pack(1)
-
-/* Packed Build map v5 layouts from Ken's October 1994 BUILD.H.
-   Watcom 9.5 uses unsigned plain char under the registered profiles. */
-
-struct sectortype {                     /* 37 bytes */
-    unsigned short wallptr, wallnum;    /* first wall, number of walls */
-    short ceilingpicnum, floorpicnum;
-    short ceilingheinum, floorheinum;   /* slopes (0 = flat) */
-    long ceilingz, floorz;              /* z grows downward */
-    signed char ceilingshade, floorshade;
-    char ceilingxpanning, floorxpanning;
-    char ceilingypanning, floorypanning;
-    char ceilingstat, floorstat;
-    char ceilingpal, floorpal;
-    char visibility;
-    short lotag, hitag;
-    short extra;                        /* game: door/lift speed (default 256) */
-};
-
-struct walltype {                       /* 35 bytes */
-    long x, y;
-    short point2;                       /* next wall of the loop */
-    short picnum, overpicnum;
-    signed char shade;
-    short cstat;
-    unsigned char xrepeat, yrepeat, xpanning, ypanning;
-    short nextsector1, nextwall1;       /* first neighbour (Ken's v5 spelling) */
-    short nextsector2, nextwall2;       /* second neighbour */
-    short lotag, hitag;
-    short extra;
-};
-
-struct spritetype {                     /* 38 bytes */
-    long x, y, z;
-    char cstat;
-    signed char shade;
-    unsigned char xrepeat, yrepeat;
-    short picnum, ang, xvel, yvel, zvel, owner;
-    short sectnum, statnum;
-    short lotag, hitag;
-    short extra;                        /* game: strength */
-};
 
 /* The player record, ps[17] (2:88830, 176 bytes). Names follow Duke Nukem 3D 1.5's struct player_struct
    and Ken Silverman's Build GAME.C arrays where the use is the same (docs/RENAMES.md Priority 3);

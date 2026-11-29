@@ -38,6 +38,7 @@ is removed. The Windows file resolver remains scheduled for the VFS cutover.
 | Private QPC sampling | Retired; shared counters feed historical game-owned pulse scheduling. |
 | Private Win32 window/message loop/DIB/raw mouse | Retired; `win32.c` is deleted, with shared SDL2 services used by both frontends. No LameDuke WIN fallback. |
 | Forced DirectSound device selection | Retired; AudioLib's SDL2 PCM capability profile selects the existing driver. Historical voice semantics remain game glue. |
+| Duplicate engine/game v5 records and raw-struct board I/O | Retired; one fixed-width historical world definition and explicit production wire codecs. |
 | `paths_win32.c`, CRT asset macros and map alias | Remain until production VFS/content/level-request integration; remove together after byte/precedence/write-isolation checks. |
 | Pointer-bearing records and trace export | Remain until canonical state/reference migration proves semantic equality, then full Windows x64 and Linux replay gates. |
 | Packed legacy settings and raw native saves | Remain until single-owner settings and versioned native state replace them; no second persistent format. |
@@ -47,6 +48,15 @@ The SDL service harness runs on Windows x86/x64, including hidden native-window
 presentation. Linux LP64 compilation of the host and adapter passes with bundled
 SDL declarations; a linked Linux SDL run still requires the missing development
 package. These checks do not complete milestone 1's full x64 gameplay gate.
+
+The next foundation boundary unifies the historical v5 world records with
+fixed-width fields and production little-endian codecs; the duplicate game/
+engine declarations and raw-structure board reader/writer are retired. Codec
+checks cover ILP32, Windows LLP64 and Linux LP64. This is a prerequisite for
+portable state, not completion of canonical export or x64 gameplay.
+[PORTABLE_STATE.md](PORTABLE_STATE.md) records the mixed CON/actor-cell audit
+and explicit reference-provenance gate before the exporter or saves can be
+called pointer independent. The old comparison heuristic is not a save schema.
 
 ## Integration requirement and remaining bootstrap ownership
 

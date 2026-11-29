@@ -67,6 +67,9 @@ consume the same extracted SDL2 host and software presenter. The remaining
 Windows asset-path resolver awaits the shared-VFS/content cutover.
 Portable state export and historical pointer
 migration remain necessary before the full game can build as x64.
+The [portable-state foundation](docs/lameduke/PORTABLE_STATE.md) now provides
+single-owned fixed-width v5 world records and production little-endian board
+codecs, checked on Windows x86/x64 and Linux LP64.
 The recorded corpus does not cover every renderer path: an original reflective
 water invalid read is documented as R6 in the reconstruction feedback and remains
 deferred to the renderer audit.

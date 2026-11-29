@@ -12,6 +12,23 @@ shared headers. `--clean` preserves archived executables and validation receipts
 Component membership is derived from the calculated dependency graph, including
 transitive AudioLib dependencies. Receipts capture both C and C++ commands.
 
+## Historical v5 world I/O checks
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\test_v5_io.py --assets D:\Games\LameDuke
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\test_v5_io.py --codec-only --cc C:/msys64/mingw64/bin/gcc.exe --assets D:\Games\LameDuke
+```
+
+The portable codec harness also runs on Linux with `--codec-only --cc cc`.
+Each host tests all 29 original maps at O0/O2 with signed/unsigned plain char,
+exact record-byte round trips, field boundaries and known signed/neighbor
+values. The production harness uses common Make objects, the real board
+loader/saver and historical sprite lists/sector lookup. It verifies all 29
+complete worlds, truncation/count/list-head rejection and descriptor ownership.
+World comparisons preserve sprite records while accounting for the historical
+saver's status-list order. Assets remain read-only; outputs/hashed receipts
+live under `obj/lameduke/v5-io/check-*/`. This is not native savegame coverage.
+
 ## Shared SDL2 host checks
 
 `tools/build_lameduke.py --test-input` links the real shared SDL2 host, software
