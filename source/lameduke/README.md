@@ -47,6 +47,7 @@ dedicated checks:
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-primitives
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-platform
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-compat
+& C:\msys64\mingw64\bin\python.exe -B tools\build_lameduke.py --test-player-rays
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-live
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-attract
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-attract-assets D:\Games\LameDuke
@@ -185,9 +186,13 @@ The separate pilot remains an isolated service check. See
 [AUDIO.md](../../docs/lameduke/AUDIO.md) for the original semantics, bootstrap
 fixes and deliberate native audio presentation choices.
 Of 75 unique additional recordings, 52 are strict-equal and 18 cosmetic-only.
-Five retain unexplained differences, with complete traces and exact schedules.
-Resolving those five is the immediate roadmap priority, before further modern
-features. Their first differences and evidence are in the validation notes below.
+Five retain raw DOS differences caused by original undefined behavior. Native
+rules lock crane translation, define missed pistol wall outputs and omit invalid-start
+laser markers; they do not emulate stale stack contents or invalid addresses.
+Every raw field remains reported. See
+[the per-case decisions](../../docs/lameduke/UNDEFINED_BEHAVIOR.md) and the
+validation notes for the evidence and cross-build determinism checks. Shared
+filesystem/search-path integration is the next infrastructure boundary.
 The comparison profile uses the original `/d` debug behavior and disables
 audio, matching the accepted reference captures.
 

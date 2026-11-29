@@ -3,9 +3,88 @@
 This is a measured checkpoint for the historical game/renderer baseline.
 Shared NBlood/Rednukem service integration is progressing incrementally.
 
-## Numeric invalid-index alias preparation
+## Gameplay foundation completed
 
-The sector-query and sector-list adapter now maps audited negative indices
+The five remaining extended-demo cases are explained as original undefined
+behavior, with deterministic native rules in
+[UNDEFINED_BEHAVIOR.md](UNDEFINED_BEHAVIOR.md). No genuine reconstruction or
+porting error remains unexplained in this validation corpus. This completes
+the gameplay milestone under the clarified criterion; it is not a claim of
+byte equality with one executable's incidental memory contents or proof for
+every possible world/input.
+
+Final Windows x86 archives and matching build receipts are:
+
+- `obj/lameduke/lameduke32-gameplay-foundation-debug.exe`, SHA-256
+  `b15979344f39a0daabf5586cae2904a735926e8691b546cf84a52873af5d7e7b`.
+- `obj/lameduke/lameduke32-gameplay-foundation-release.exe`, SHA-256
+  `987b91ab7eec5f79ffe5d86c5b4acd2213fb6c78998b0da4830b7fc8bf61574d`.
+- `obj/lameduke/build-gameplay-foundation-{debug,release}.json` records the
+  source, headers, build tools, flags and executable hashes.
+
+| Check | Result |
+|---|---|
+| Shipped demos against DOS, each build | 8/8 complete, exact schedules; 1 strict equal and 7 cosmetic-only |
+| Additional recordings against DOS, each build | 75 unique complete traces, exact schedules; 52 strict equal, 18 cosmetic-only, 5 reviewed intentional deviations |
+| Native debug against optimized | **83/83 equal**, complete traces and exact schedules; only audited typed pointers are normalized |
+| Playable v5 maps, release | **29/29** load and render |
+| Real PLAYER ray functions, O0/O2 | Contract checks pass for untouched miss outputs, invalid starts, preserved miss sparks, wall/floor/sprite hits and firing sound |
+
+The additional selection contains 76 IDs: `certsample` is the exact duplicate
+of `certN2.route`. The native cross-build check compares all 92 audited state
+extents plus auxiliary extents, including all numeric sprite/player/world,
+CON, RNG and list bytes. It applies no cosmetic mask. Its positive/negative
+controls catch changed numeric state, truncated traces, missing/incorrect
+extent tables and changed schedules.
+
+Raw DOS reports are retained without a new exclusion or changed pass rule.
+Their existing classifier still calls the five non-cosmetic differences
+`unexplained`, and the additional aggregate retains `status=failed`; the
+source review and explicit native decisions explain those cases here. Both
+builds now report the same first non-cosmetic fields:
+
+| Recording | Cursor | Raw first field (native / DOS) |
+|---|---:|---|
+| `certcourse-N2` | 91 | `sprite[222].y`: 14321 / 14322 |
+| `certflight-O1` | 460 | `sprite[249].x`: 13975 / 14232 |
+| `certL2-slime-gate` | 163 | `sprite[264].x`: 41586 / 218 |
+| `certL3-DRONE1-2` | 71 | `sprite[175].yvel`: -1 / 128 |
+| `certnavL2` | 391 | `sprite[264].x`: 36008 / 11 |
+
+For L3, the complete DOS comparison differs only in the sprite extent at six
+simulation returns. Health, CON state, RNG, world and sprite-list state match.
+An earlier no-impact experiment removed the prototype's deterministic 5-point
+CON self-damage and changed RNG; it was rejected. The final rule preserves
+the spark and its gameplay while defining the no-wall value and no-water
+environment. Sound 31 remains; the residue-enabled sound-30 gate is removed.
+
+For the crane case, the exact canonical original replay starts the cursor-91
+ray at X=46468, while the native zero-vector policy starts at X=46416. Y,
+Z, sector and the full ray vector agree. In a diagnostic-only native run,
+restoring that original X origin and the corresponding player X used by the
+repeat-size calculation reproduces all 38 bytes of the original marker. This
+closes the one-pixel difference as a consequence of the movement policy rather
+than a ray-math error. No recording/cursor hook enters production code.
+The canonical capture's entire `steps.bin` is byte-identical to the reference
+(21,256,712 bytes; SHA-256
+`c4549dc71df590ec32dd74552fa0c285e74a1bc96a18bd969c2cd2fc07ca8beb`).
+
+Current receipts are under `obj/lameduke/validation/`:
+`shipped-gameplay-foundation-{debug,release}/suite.json`,
+`additional-gameplay-foundation-{debug,release}/additional-recordings.json`,
+`maps-gameplay-foundation-release/map-sweep.json`, and
+`native-cross-gameplay-foundation/native-build-suite-comparison.json`.
+Comparator controls are in `native-build-comparator-controls/controls.json`.
+The ray test extraction/source hashes are in
+`obj/lameduke/player-rays-source.json`; crane diagnostic evidence is in
+`obj/lameduke/game-divergence/c91-hitscan-capture5/` and
+`c91-native-player-ray-counterfactual/receipt.json` under that divergence root.
+
+## Earlier checkpoints
+
+## Historical numeric invalid-index alias experiment
+
+An intermediate sector-query and sector-list adapter mapped audited negative indices
 through the original numeric address layout into live native arrays. Both
 optimization modes pass the compatibility checks, including cross-field wall
 head words, neighboring-byte preservation, dynamic tile/list backing, and
@@ -22,7 +101,10 @@ preparation for the stack producers, not a compatibility resolution.
 Receipts are in `obj/lameduke/validation/` under
 `shipped-numeric-alias-{debug,release}` and
 `additional-numeric-alias-{debug,release}`. The previous complete 75-recording
-checkpoint below remains the full-suite measurement.
+checkpoint below remains the full-suite measurement. This experiment was
+removed after the project chose deterministic guards for original undefined
+behavior rather than emulating incidental negative indices. Its commits,
+executables and raw receipts remain available as historical evidence.
 
 ## Shared native audio checkpoint
 

@@ -70,6 +70,11 @@ void spawn_pistol_tracer(short snum)
     sy = ps[snum].posy;
     sz = (ps[snum].posz + 5376) - (weapon_pos << 10);
     ray_sect = ps[snum].cursectnum;
+    /* hitscan leaves all outputs undefined for an invalid start sector. The
+       old tracer then used stack residue as its LASERSITE sector/position,
+       corrupting sprite lists; omit this cosmetic marker deterministically. */
+    if (ray_sect < 0 || ray_sect >= numsectors)
+        return;
     hitscan(sx + (sintable[(TRACER_AIM_ANGLE(sa, weapon_pos) + 512) & 2047] >> 8),
         sy + (sintable[TRACER_AIM_ANGLE(sa, weapon_pos) & 2047] >> 8),
         sz, ray_sect,
@@ -80,8 +85,7 @@ void spawn_pistol_tracer(short snum)
 
     /* A valid-sector miss has a defined -1 hitsect but unwritten hit XYZ.
        Keep the normal hidden LASERSITE allocation while making only those
-       cosmetic coordinates deterministic. An invalid starting sector returns
-       before hitscan initializes any outputs and stays on the legacy path. */
+       cosmetic coordinates deterministic. */
     ordinary_miss = (ray_sect >= 0 && ray_sect < numsectors && hitsect == -1);
     if (ordinary_miss) {
         hitx = sx;
@@ -123,9 +127,17 @@ void shoot(short i, short atwith, unsigned char impact)
     long distance;
     short sect;
     if (impact) {
+        short startsect = sprite[i].sectnum;
+
+        if (startsect < 0 || startsect >= numsectors)
+            return;
+        sect = -1;
+        hitwall = -1;
         hitscan(sprite[i].x, sprite[i].y, sprite[i].z, sprite[i].sectnum,
             sintable[(sprite[i].ang + 512) & 2047], sintable[sprite[i].ang & 2047], 0,
             &sect, &hitwall, &j, &sx, &sy, &sz);
+        if (sect < 0)
+            return;
         if (ksqrt((sprite[i].x - sx) * (sprite[i].x - sx)
             + (sprite[i].y - sy) * (sprite[i].y - sy)) > 512)
             return;
@@ -197,18 +209,34 @@ void shoot(short i, short atwith, unsigned char impact)
                 sprite[i].extra = *actorscrptr[CLUB];
             break;
         }
-        case SHOTSPARK1:
+        case SHOTSPARK1: {
+            short startsect;
+
             sa -= 8;
-            hitscan(sx, sy, sz, sect, sintable[(sa + 512) & 2047],
+            startsect = sect;
+            if (startsect < 0 || startsect >= numsectors) {
+                spritesound(31, i);
+                break;
+            }
+            /* Seed deterministic no-result outputs because the DOS
+               prototype left these locals as stack residue on a miss. */
+            sect = -1;
+            /* No wall is the deterministic sentinel; a wall hit overwrites it. */
+            hitwall = -1;
+            hitscan(sx, sy, sz, startsect, sintable[(sa + 512) & 2047],
                 sintable[sa & 2047], zvel << 6, &sect, &hitwall, &hitspr, &sx, &sy, &sz);
             spritesound(31, i);
-            if (sector[sect].ceilingz + 1024 > sz)
+            /* A valid-start miss keeps the initialized muzzle coordinates and
+               the prototype's sect=-1 pseudo-sprite/CON behavior. Avoid the
+               invalid sector[-1] data-array adjacency lookup. */
+            if (sect >= 0 && sector[sect].ceilingz + 1024 > sz)
                 sz = sector[sect].ceilingz + 2048;
             if (sprite[i].picnum == APLAYER) {
                 sprite[(short)EGS(sect, sx, sy, sz - 2816, 0, OTHERSHOTSPARK, -16, 10, 10, sa, 64, zvel, i, 4)].yvel = hitwall;
             } else
                 EGS(sect, sx, sy, sz - 2304, 0, SHOTSPARK1, -16, 16, 16, sa, 64, zvel, i, 4);
             break;
+        }
         case BULLET:
             spritesound(1, i);
             spritesound(24, i);
@@ -615,8 +643,14 @@ void processinput(short snum)
     ps[snum].look_ang -= ps[snum].look_ang / 3;
     /* COMPILER_STEERED: compute the run step early to get a stack home for it. */
     tics2 = doubvel + doubvel;
-    if (ps[snum].on_crane >= 0)
+    if (ps[snum].on_crane >= 0) {
+        /* Duke/RR lock player translation while carried. The original crane
+           jump bypasses xvect/yvect assignments, so give clipmove the locked
+           zero velocity rather than stale caller-stack values. */
+        xvect = 0;
+        yvect = 0;
         goto domove;
+    }
 
     getzrange(ps[snum].posx, ps[snum].posy, ps[snum].posz, ps[snum].cursectnum, &cz, &hz, &fz, &lz, 128, 0);
     if (ps[snum].jetpack_on == 0) {

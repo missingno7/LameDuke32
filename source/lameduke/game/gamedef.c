@@ -13,6 +13,8 @@
 #include "gamedef.h"
 #include "ld_compat.h"
 
+extern short numsectors;
+
 char *keyw[NUMKEYWORDS] = {
     "end", "actor", "addbatteryammo", "ifrnd", "enda",
     "ifcansee", "ifhitweapon", "action", "ifpdistl", "ifpdistg",
@@ -1000,12 +1002,15 @@ case CON_RESETPLAYER:
     CON_NEXT();
 
 case CON_IFONWATER:
-    PARSE_IF((sector[sprite[i].sectnum].lotag & 32767) == 1 &&
+    /* A detached miss effect has no water environment. */
+    PARSE_IF(sprite[i].sectnum >= 0 && sprite[i].sectnum < numsectors &&
+        (sector[sprite[i].sectnum].lotag & 32767) == 1 &&
         sector[sprite[i].sectnum].floorz - sprite[i].z < (sprite[i].yrepeat << 7));
     CON_NEXT();
 
 case CON_IFINWATER:
-    PARSE_IF((sector[sprite[i].sectnum].lotag & 32767) == 2);
+    PARSE_IF(sprite[i].sectnum >= 0 && sprite[i].sectnum < numsectors &&
+        (sector[sprite[i].sectnum].lotag & 32767) == 2);
     CON_NEXT();
 
 case CON_IFPLAYERSWEAPON:

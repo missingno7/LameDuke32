@@ -1,11 +1,12 @@
-# Missed-ray stack compatibility evidence
+# Historical missed-ray stack evidence
 
-This document retains historical producer evidence. The native port now uses
-an explicit deterministic policy for ordinary hidden LASERSITE misses instead
-of reproducing DOS stack addresses and residues. See
-[COMPATIBILITY.md](COMPATIBILITY.md). Gameplay-dependent invalid-index paths
-remain strict; this evidence is not a requirement to build a whole DOS shadow
-stack before integrating shared native services.
+This document retains historical producer evidence and superseded exact-stack
+research. The native port uses deterministic rules for original undefined
+behavior, including the crane, missed pistol and invalid-start tracer cases.
+See [UNDEFINED_BEHAVIOR.md](UNDEFINED_BEHAVIOR.md) for the current decisions.
+Raw differential results remain strict. Descriptions below of what an exact
+stack emulator would require are historical findings, not the implementation
+roadmap or a requirement before shared native services.
 
 ## Decision
 

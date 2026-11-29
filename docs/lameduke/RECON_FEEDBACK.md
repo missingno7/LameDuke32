@@ -5,6 +5,14 @@ not been edited by the source-port work. Findings here distinguish source
 defects from original executable bugs and native-platform integration issues.
 The imported source hashes are recorded in [SOURCE.json](SOURCE.json).
 
+The five extended-demo cases have now been classified as original undefined
+behavior, not newly discovered reconstruction logic errors. LameDuke32 uses
+deterministic native guards/initialization instead of matching one executable's
+incidental memory. See [UNDEFINED_BEHAVIOR.md](UNDEFINED_BEHAVIOR.md) for each
+decision. This does not ask the matching reconstruction to initialize or guard
+its original paths, and its raw captures remain read-only and authoritative
+evidence of that executable.
+
 ## Findings requiring reconstruction review
 
 ### R1 — oversized constant shift in `moveexplosions` (original behavior verified)
@@ -59,7 +67,21 @@ The watch receipt is
 [`origin.json`](../../obj/lameduke/stack-compat/l3-work/l3-hitwall-home-read/origin.json).
 This producer is specific evidence for L3 cursor 71, not a general stack
 residue rule. Do not hardcode 128 for missed shots or add a broad cosmetic
-comparison exception.
+comparison exception. The port now applies a deterministic no-hit policy to
+both `shoot` hitscan paths: reject invalid starting sectors before calling
+hitscan and initialize the result sector to −1. The impact path returns when no
+result sector is produced, before consuming unwritten XYZ. The SHOTSPARK1 path
+still plays authored firing sound 31; its `hitwall` local starts at −1 as the
+no-wall sentinel, and a wall hit overwrites it. On a valid-start miss it keeps
+the already-defined muzzle XYZ and still creates the prototype's sector −1
+OTHERSHOTSPARK, preserving its CON tick, health effect, and lifetime. It skips
+the sector −1 ceiling lookup: the old read depended on adjacent-memory layout,
+so the spark Z may differ by this intentional visual choice. The −1 `yvel`
+suppresses the later sound-30 gate that the original residue value 128 enabled
+in the L3 witness. Later local Duke3D/RR `Proj_DoHitscan` returns on a negative
+hit sector; the port keeps the LameDuke-specific CON behavior while removing
+only undefined output uses. The accepted DOS state and raw differential stay
+unchanged and remain reported.
 
 ### R3 — `findplayer` writes a long through a short pointer (noncausal in demo 6)
 

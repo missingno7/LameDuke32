@@ -10,9 +10,6 @@ struct sectortype sector[MAXSECTORS];
 struct walltype wall[MAXWALLS];
 struct spritetype sprite[MAXSPRITES];
 struct extratype extra[MAXEXTRAS];
-short nextspritesect[MAXSPRITES], prevspritesect[MAXSPRITES];
-short tilesizx[MAXTILES], tilesizy[MAXTILES];
-short headspritesect[MAXSECTORS+1];
 static int ceiling_calls;
 
 static void check(const char *name, long actual, long expected)
@@ -119,40 +116,6 @@ int main(void)
             fputs("sector[-1] does not alias the full 37-byte sprite tail\n", stderr);
             return 1;
         }
-    }
-
-    {
-        const short indices[] = {-7540, -6996, -7016};
-        unsigned char *backings[] = {(unsigned char *)prevspritesect + 444,
-                                    (unsigned char *)tilesizy + 4188,
-                                    (unsigned char *)tilesizy + 3448};
-        unsigned char *heads[] = {(unsigned char *)&wall[7842] + 30,
-                                 (unsigned char *)&wall[7873] + 33,
-                                 (unsigned char *)&wall[7872] + 28};
-        for (unsigned i = 0; i < sizeof(indices) / sizeof(indices[0]); ++i) {
-            struct sectortype *view = ld_legacy_sector(indices[i]);
-            short head = (short)(-1234 - i);
-            unsigned char before[4];
-            check("negative sector aliases live numeric data", (long)(uintptr_t)view,
-                  (long)(uintptr_t)backings[i]);
-            memset(backings[i], 0x37 + i, sizeof(*view));
-            check("negative sector floor bytes remain live", view->floorz,
-                  (long)(UINT32_C(0x37373737) + UINT32_C(0x01010101) * i));
-            memset(heads[i] - 1, 0x5a, sizeof(before));
-            memcpy(before, heads[i] - 1, sizeof(before));
-            ld_legacy_set_sector_head(indices[i], head);
-            check("negative sector head roundtrip", ld_legacy_sector_head(indices[i]), head);
-            check("head word leading neighbor", heads[i][-1], before[0]);
-            check("head word trailing neighbor", heads[i][2], before[3]);
-            memcpy(heads[i], &indices[i], sizeof(indices[i]));
-            check("head getter observes live wall bytes", ld_legacy_sector_head(indices[i]), indices[i]);
-        }
-        check("keyboard selector initial value", ld_legacy_sector_head(-1), 128);
-        ld_legacy_set_sector_head(-1, 264);
-        check("keyboard selector remains writable", ld_legacy_sector_head(-1), 264);
-        ld_legacy_set_sector_head(-1, 128);
-        ld_legacy_set_sector_head(MAXSECTORS, 123);
-        check("sector free list sentinel remains live", headspritesect[MAXSECTORS], 123);
     }
 
     puts("LameDuke compatibility adapter checks passed");

@@ -18,11 +18,11 @@ LASERSITE miss has a separate, explicit cosmetic policy described below.
 
 | Site | Original cause and observable effect | Port policy |
 |---|---|---|
-| `player.c` `processinput`, crane movement | When `ps[p].on_crane >= 0`, the original bypasses assignments to the `clipmove` X/Y arguments. X reads caller-stack bytes at `S-152`; Y is the incoming ECX value. Both affect collision and player position. The shipped N2 crane route observed X=1,695,772 and Y=82 in its paired harness. | Keep this path visible in the full-state trace. Do not clear either argument or infer a universal value from one recording. Add an exact per-call compatibility input only after a paired original capture establishes that call's values. |
-| `player.c` tracer (`LASERSITE`) | A valid-sector miss sets `hitsect=-1` but leaves XYZ unwritten. An invalid starting sector can also leave the hit sector unwritten. | For an ordinary miss starting in a valid sector, use muzzle coordinates, retain the original EGS allocation/status/list/lifetime and repeat-size computation, and skip the invalid `sector[-1].floorz` read. Valid hits and invalid-start paths retain their existing behavior. The hidden marker and its retained free-slot coordinates have the narrow cosmetic comparison policy below. |
-| `player.c` inlined pistol shot | A miss leaves `hitwall` unwritten; the first inlined pistol branch stores its low word into the spawned projectile's `yvel`. The original and reconstruction builds read different frame offsets. The original/rebuilt whole-game audit found a 128/0 difference at L3 cursor 71 and subsequent free-sprite changes. | This is a concrete known divergence, not an exclusion. Capture the original low word for each affected simulation call before choosing an adapter. Never force 128 for every miss. |
+| `player.c` `processinput`, crane movement | The original on-crane jump bypasses the X/Y collision-vector assignments. X comes from caller-stack bytes and Y from incoming ECX. This is original undefined behavior, not an authored crane velocity. | Use zero player translation while carried, preserving the existing sector update/collision/sprite placement order. Later Duke3D/RR movement locks inform the rule. Keep the raw N2 difference and its cause documented. |
+| `player.c` tracer (`LASERSITE`) | Valid-start misses leave XYZ unwritten; invalid starts leave every output unwritten and can turn a script pointer into an invalid sector/list write. | Ordinary valid-start misses keep deterministic muzzle coordinates and the same hidden allocation/lifetime. Invalid starts omit the cosmetic tracer entirely. Valid hits retain original results. This guard is an intentional deviation, not a comparator exclusion. |
+| `player.c` inlined pistol shot | A miss leaves hitwall unwritten, then the original stores its low word into projectile yvel. Different Watcom builds use different homes, and its sign can spuriously enable sound 30. | Seed hitwall=-1. Preserve a valid-start missed shot's muzzle-origin spark, CON self-damage, RNG and lifetime; skip its invalid-sector ceiling read. Invalid starts create no spark but retain sound 31. Impact rays return before consuming unwritten coordinates. CON water predicates are false outside valid sectors. Raw differences remain visible; no sampled 128 or cosmetic exception is used. |
 | `game.c` bonus screen (`dobonus`) | `pct` is assigned only when `max_secret_rooms`, `max_squashable`, or `max_actors_killed` is nonzero, then read for the corresponding score. With a zero maximum, the previous stack word supplies a short percentage. The reconstruction source records that 26 of 321 audited runs awarded a different score as a long. | Do not initialize `pct` to zero or widen its history to a 32-bit value. Keep this outside demo-state equality claims until the affected screen is exercised and its original low-word input is captured. |
-| Build sector-list updates after invalid coordinates | Out-of-board player positions can yield sector -1 and later invalid sectors. Original unchecked list operations corrupt inactive wall-tail or adjacent state. The O1 trace reaches laser sectors -6996/-7016 and shows writes into wall tails, `hittype[-1][4]`, and `sprite[-1].x`; L2 has the same class of writes. | Leave these writes and their surrounding storage in the differential. Instrument the first invalid index and actual target address for diagnosis. Do not clamp indices or suppress the affected ranges. |
+| Build sector-list updates after invalid coordinates | Invalid-start laser rays can produce arbitrary negative sectors, followed by out-of-bounds list/wall writes. Original/rebuilt executable layouts produce different corruption. | Guard the invalid laser input instead of emulating adjacent incidental storage. Preserve raw reports and the defined out-of-board player path. Deterministic camera/sliding-door/sector-minus-one compatibility below remains separate. |
 | `gamedef.c` `ifp pfacingframes` camera angle | `domovethings()` sets `ud.camerasprite=-1`, and the player CON actor evaluates `sprite[ud.camerasprite].ang`. In the original image `sprite` begins immediately after the 40,960-byte `extra` array; `sprite[-1].ang` is therefore `extra[MAXEXTRAS-2].tag[0]`. At demo 0 cursor 2029 that word is 0 and player angle is 918, so the original condition selects the facing frame. The native BSS predecessor contains 12,336, making the same masked angle fall in zone 7 and fail. This changes the player's action from PSTAND to PSTANDSHOOT. | `ld_legacy_sprite_angle(-1)` reads that exact adjacent extra tag; valid sprite indices still read their angle directly. The helper asserts the 20-byte layout relation at compile time. It does not default the aliased value to zero or alter other invalid indices. |
 | Sliding-door `wall[-1]` animation | The lotag-9 routine can retain a missing door wall as -1. In the original image `wall` immediately follows `sector`; `wall[-1]` aliases the last 35 sector bytes. All five L4 JELLYFISH recordings create a live `wall[-1].x` animation at cursor 21, then change sector 1023 from cursor 22. Native array placement previously targeted different storage. | Only this door routine uses `ld_legacy_wall(-1)` to address the actual sector tail. Valid walls keep their original addresses. Animation cells use `memcpy` for potentially unaligned packed fields. The existing pointer normalizer then maps the real sector address; no state range is excluded. |
 | Geometry `sector[-1]` view | Original `sprite` base `0x39af10` plus 4096 × 38 bytes equals `sector` base `0x3c0f10`. A 37-byte `sector[-1]` therefore reads bytes 1–37 of sprite 4095. Its free-list sentinel bytes explain the captured prefix; wall bounds are zero in the four affected witnesses. Native placement instead exposed camera-tile pointers and produced huge wall scans. | `ld_legacy_sector(-1)` returns that actual last-sprite byte view for the affected `getzrange`/`getcliplines` reads. Their sprite-list walks use the existing sector-head alias too. Valid sectors retain identity; no indices or state fields are clamped or excluded. Tests mutate the backing sprite to verify the full alias is live. |
@@ -34,20 +34,6 @@ a complete model for arbitrary stack history or malformed worlds. In
 particular, crane X/Y values observed on one route and the pistol word observed
 at one cursor must not become broad constants.
 
-The numeric alias adapter now calculates sector and sector-head views from
-the accepted original address profile. It maps only audited numeric arrays
-onto their live native backing: the sector links, tile dimensions, extras,
-sprites, sectors and walls. It does not copy DOS pointer-bearing storage.
-For example, `sector[-7540]` spans `prevspritesect` bytes 444 through 480;
-`sector[-6996]` spans `tilesizy` bytes 4188 through 4224. The matching negative
-sector heads address packed wall-tail words. Head reads/writes use `memcpy`,
-including words that cross field boundaries, and preserve neighboring bytes.
-The saved keyboard selector at head -1 remains a separate writable word.
-Unmapped views stop with an explicit diagnostic instead of using native
-linker placement. This prepares the invalid-start paths for modeled output
-producers; it does not supply their missing stack values or resolve their
-existing differential failures.
-
 The additional `certL3-DRONE1-2` witness narrows the pistol mismatch's effect.
 At cursor 71, sprite 175 is an active status-4 tile-1210 spark with shade -15;
 its `yvel` is 128 in DOS and −2816 natively. In `moveweapons`, the next update
@@ -58,9 +44,12 @@ removal in both runs. This is source-based control-flow evidence, not an audio
 device capture. A bounded original write-watch now identifies this call's
 preceding writer: `moveexplosions` pushes `walldist=128` for a shell's
 `movesprite` call, leaving the popped argument in the later hitwall home.
-This proves the producer for this witness, but not a general last-writer rule
-for other call paths. It remains a known divergence rather than a cosmetic
-exception or a reason to force 128. See [STACK_COMPAT.md](STACK_COMPAT.md).
+This proves that the observed 128 was an incidental popped argument, not a
+gameplay constant. The native no-wall rule removes the incidental sound-30 gate while retaining
+the valid-start missed spark and its deterministic CON damage/random calls. The raw divergence remains reported;
+it is an explained deviation, not a cosmetic exception. See
+[UNDEFINED_BEHAVIOR.md](UNDEFINED_BEHAVIOR.md) for all five case decisions and
+[STACK_COMPAT.md](STACK_COMPAT.md) for historical evidence.
 
 ## Native comparison policy
 
@@ -88,7 +77,8 @@ The marker has cstat 0 in a non-view sector; its CON code deletes it before
 actor movement, and its coordinates do not enter collision or damage. No RNG
 call is added or removed. Its post-spawn invalid-sector floor read is skipped.
 Valid-hit markers retain the real hit coordinates and the original floor test.
-Invalid starting sectors remain outside this cosmetic source adaptation.
+Invalid starting sectors return without creating the marker, as documented
+in the undefined-behavior decisions; the cosmetic comparator is unchanged.
 
 Strict comparison still reports every changed byte. The optional
 `--allow-cosmetic` policy classifies only LASERSITE x/y/z and x/y-repeat bytes
@@ -138,16 +128,16 @@ so `ld_game_init()` clears quotes and warp while preserving the persisted debug
 field. Debug has later gameplay effects through `newgame`, automapping, weapon
 and inventory cheats, damage rules, and the bonus-screen branch.
 
-Compatibility exceptions must be call-site-specific, backed by an original
-capture, and report the original source cause and observed consequence. Any
-future emulation of a stale stack value must be explicit at the exact read or
-call boundary and include its raw source value in the trace. Broad exclusions,
-global zero initialization, a compiler-wide stack fill, and guards that change
-negative-index behavior would conceal the divergence instead of explaining it.
+Compatibility decisions must identify the original source cause, the observed
+consequence and the chosen native rule. Original stack/register/layout
+accidents use deterministic guards or initializers, informed by later Duke3D
+where appropriate. Deterministic original bugs remain. Raw comparisons retain
+every changed field; broad comparison exclusions and sampled residue tables
+are not used. The five reviewed cases are in
+[UNDEFINED_BEHAVIOR.md](UNDEFINED_BEHAVIOR.md).
 
 The camera-angle alias above is a confirmed, call-site-specific layout
-compatibility fix backed by the original and native cursor-2029 states. Other
-known witnesses remain open. Keep recording the first differing field without
-masking it, then use the reconstruction's per-entry stack and memory evidence
-to decide whether a difference has a stable, narrowly reproducible original
-input. Any difference without such evidence remains an open incompatibility.
+compatibility fix backed by the original and native cursor-2029 states. The
+five extended-demo witnesses now have explicit deterministic rules
+and retain raw first-difference reports. New differences still require source
+evidence and a classification; unexplained behavior is not silently accepted.

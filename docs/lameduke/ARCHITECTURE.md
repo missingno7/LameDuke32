@@ -41,12 +41,16 @@ framework. Polymost and editor support are outside this implementation.
 
 ## Nativisation sequence
 
-The immediate priority is the five remaining extended-recording differences
-listed in the root README. Establish their original producers and memory
-relationships, implement explicit compatibility where gameplay depends on
-those values, and rerun complete traces in both optimization modes. Retain
-strict unexplained reports; do not broaden the cosmetic policy to pass them.
-Further modern features follow this gameplay foundation work.
+The five extended-recording differences in the root README are original
+undefined behavior: unwritten crane movement arguments, missed-pistol wall outputs,
+and invalid-start tracer outputs. Their native rules are documented in
+[UNDEFINED_BEHAVIOR.md](UNDEFINED_BEHAVIOR.md). Deterministic original bugs and
+quirks remain; incidental stack/register contents and invalid addresses do not
+become gameplay contracts. Raw DOS comparisons retain every difference, and
+native debug/optimized traces are checked separately for deterministic state.
+The gameplay milestone requires explained differences and no known genuine
+porting error in the validated corpus, rather than byte equality with one
+executable's undefined memory contents.
 
 The next integration follows Rednukem/NBlood's component and service boundaries.
 Shared build, platform, input, timing, filesystem and audio services should
@@ -54,7 +58,12 @@ replace the bootstrap backend incrementally. Launcher, user-map browser and
 other native UI features belong to that integration, rather than additional
 standalone Win32 implementations. Their shared code currently depends on
 modern engine/game globals, so each dependency boundary must be established
-before linking it into the historical target.
+before linking it into the historical target. The next component boundary is
+shared `vfs.cpp`: its search paths, read/seek and listing APIs can be isolated
+from the modern tile cache and renderer. Keep user writes on an explicit
+writable overlay and preserve original asset bytes. An isolated real-library
+check comes before switching production asset access or introducing launcher
+and user-map UI.
 
 The original v5 world, collision, CON and gameplay remain authoritative. DOS
 machine details are represented explicitly where they affect those semantics;

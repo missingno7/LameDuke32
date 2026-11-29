@@ -23,27 +23,37 @@ available in the [build and validation guide](source/lameduke/README.md).
 
 ## Gameplay foundation
 
-Both debug and optimized builds load all 29 playable v5 maps. All eight
-shipped demos have exact input/frame/clock schedules: one is strict-equal and
-seven pass the documented, narrowly scoped hidden-LASERSITE cosmetic policy.
-Raw strict differences remain visible in every report.
+The gameplay validation milestone is complete for the recorded corpus. Debug
+and optimized native builds agree in all 83 recordings after audited pointer
+normalization, with no cosmetic mask in that cross-build check.
 
-The extended corpus contains 75 unique recordings: 52 are strict-equal,
-18 are cosmetic-only, and five retain unexplained state differences. Every
-recording completes with an exact frame schedule. The immediate priority is
-to resolve those five differences before adding more modern features:
+The validation corpus covers all 29 playable v5 maps, eight shipped demos and
+75 unique additional recordings. The shipped demos have exact input, frame
+and clock schedules: one is strict-equal to DOS and seven pass the documented
+hidden-LASERSITE cosmetic policy. Raw strict differences remain visible.
 
-| Recording | First unexplained cursor | Area under investigation |
+The additional corpus has 52 strict-equal recordings, 18 cosmetic-only, and
+five intentional deviations caused by original undefined behavior. These
+cases use deterministic native rules rather than incidental stack contents
+or invalid addresses from one executable:
+
+| Recording | Original first unexplained cursor | Native rule |
 |---|---:|---|
-| `certcourse-N2` | 91 | Crane/movement state |
-| `certflight-O1` | 460 | Invalid-start hitscan outputs and adjacent storage |
-| `certL2-slime-gate` | 163 | Invalid-start hitscan outputs and adjacent storage |
-| `certL3-DRONE1-2` | 71 | Missed-hitwall stack residue and sound behavior |
-| `certnavL2` | 391 | Invalid-start hitscan outputs and adjacent storage |
+| `certcourse-N2` | 91 | Zero player translation while crane-carried |
+| `certflight-O1` | 460 | Omit laser markers whose starting sector is invalid |
+| `certL2-slime-gate` | 163 | Same invalid-start guard |
+| `certL3-DRONE1-2` | 71 | Define no-wall output; retain the prototype miss-spark gameplay |
+| `certnavL2` | 391 | Same invalid-start guard |
 
-Launcher/configuration integration, user-map browsing, renderer settings,
-higher resolutions, widescreen and interpolation follow that gameplay work.
-They will grow from the shared infrastructure in stages.
+[Undefined-behavior decisions](docs/lameduke/UNDEFINED_BEHAVIOR.md) document
+each cause, intentional change and later Duke3D reference. Deterministic
+original bugs and gameplay quirks remain. DOS comparison reports retain every
+changed field; no broader cosmetic exclusion or per-demo workaround is used.
+
+Further modernization follows shared infrastructure in stages: filesystem and
+search paths, configuration/startup integration, then launcher and user-map
+selection. Renderer settings, higher resolutions, widescreen and interpolation
+follow that foundation.
 
 See the [validation results](docs/lameduke/VALIDATION.md),
 [architecture and roadmap](docs/lameduke/ARCHITECTURE.md),

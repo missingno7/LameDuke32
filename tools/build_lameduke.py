@@ -20,6 +20,53 @@ SHARED_MOUSE = ROOT / "source" / "build" / "src" / "winmouse.c"
 SHARED_MOUSE_HEADER = ROOT / "source" / "build" / "include" / "winmouse.h"
 
 
+def extract_c_function(source: bytes, signature: bytes) -> bytes:
+    """Return one complete function definition without reformatting its bytes."""
+    start = source.index(signature)
+    opening = source.index(b"{", start)
+    depth = 0
+    state = "code"
+    i = opening
+    while i < len(source):
+        ch = source[i]
+        nxt = source[i + 1] if i + 1 < len(source) else 0
+        if state == "code":
+            if ch == ord("/") and nxt == ord("*"):
+                state = "comment"
+                i += 2
+                continue
+            if ch == ord("/") and nxt == ord("/"):
+                state = "line_comment"
+                i += 2
+                continue
+            if ch == ord('"'):
+                state = "string"
+            elif ch == ord("'"):
+                state = "char"
+            elif ch == ord("{"):
+                depth += 1
+            elif ch == ord("}"):
+                depth -= 1
+                if depth == 0:
+                    return source[start:i + 1]
+        elif state == "comment":
+            if ch == ord("*") and nxt == ord("/"):
+                state = "code"
+                i += 2
+                continue
+        elif state == "line_comment":
+            if ch == ord("\n"):
+                state = "code"
+        elif state in ("string", "char"):
+            if ch == ord("\\"):
+                i += 2
+                continue
+            if (state == "string" and ch == ord('"')) or (state == "char" and ch == ord("'")):
+                state = "code"
+        i += 1
+    raise ValueError(f"unterminated C function: {signature.decode('ascii')}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc", default=os.environ.get("LAMEDUKE_CC", "C:/msys64/mingw32/bin/gcc.exe"))
@@ -29,6 +76,7 @@ def main() -> int:
     parser.add_argument("--test-primitives", action="store_true", help="build/run the x86 arithmetic and raster contract checks")
     parser.add_argument("--test-platform", action="store_true", help="build/run asset and user-overlay path checks")
     parser.add_argument("--test-compat", action="store_true", help="build/run call-site legacy compatibility adapter checks")
+    parser.add_argument("--test-player-rays", action="store_true", help="build/run PLAYER hitscan result handling at O0 and O2")
     parser.add_argument("--test-live", action="store_true", help="build/run native live-loop cadence checks")
     parser.add_argument("--test-input", action="store_true", help="build/run shared mouse and native input adapter checks")
     parser.add_argument("--test-attract", action="store_true", help="build/run attract-loop cadence and transition checks")
@@ -109,6 +157,38 @@ def main() -> int:
                    str(SOURCE / "engine" / "compat.c"), "-o", str(test_exe)]
         subprocess.run(command, check=True)
         return subprocess.run([str(test_exe)], check=False).returncode
+    if args.test_player_rays:
+        base_common = [flag for flag in common if flag not in ("-O0", "-O2")]
+        player_source_path = SOURCE / "game" / "player.c"
+        player_source = player_source_path.read_bytes()
+        prefix_end = player_source.index(b"/* Kick player")
+        aim_macro_start = player_source.index(b"#define TRACER_AIM_ANGLE")
+        aim_macro_end = player_source.index(b"\n", aim_macro_start) + 1
+        tracer = extract_c_function(player_source, b"void spawn_pistol_tracer(short snum)")
+        shooter = extract_c_function(player_source, b"void shoot(short i, short atwith, unsigned char impact)")
+        extracted = (player_source[:prefix_end] + player_source[aim_macro_start:aim_macro_end]
+                     + b"\n" + tracer + b"\n#undef TRACER_AIM_ANGLE\n\n" + shooter + b"\n")
+        extracted_path = OBJECTS / "player-rays-source.c"
+        extracted_path.write_bytes(extracted)
+        (OBJECTS / "player-rays-source.json").write_text(json.dumps({
+            "source": str(player_source_path),
+            "source_sha256": hashlib.sha256(player_source).hexdigest(),
+            "extracted_sha256": hashlib.sha256(extracted).hexdigest(),
+            "functions": ["spawn_pistol_tracer", "shoot"],
+        }, indent=2) + "\n", encoding="utf-8")
+        for opt in ("-O0", "-O2"):
+            test_exe = OBJECTS / ("player-rays-" + opt[2:] + ".exe")
+            command = [compiler, *base_common, opt, "-Wall", "-Wextra", "-Werror",
+                       "-ffunction-sections", "-fdata-sections",
+                       "-include", str(SOURCE / "include" / "ld_platform.h"),
+                       str(SOURCE / "tests" / "player_rays.c"),
+                       str(extracted_path),
+                       "-Wl,--gc-sections", "-o", str(test_exe)]
+            subprocess.run(command, check=True)
+            result = subprocess.run([str(test_exe)], check=False)
+            if result.returncode:
+                return result.returncode
+        return 0
     if args.test_live:
         test_exe = OBJECTS / "live-loop-test.exe"
         command = [compiler, *common, "-Wall", "-Wextra", "-Werror",

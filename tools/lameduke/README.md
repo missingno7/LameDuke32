@@ -1,5 +1,43 @@
 # LameDuke32 validation tools
 
+## Deterministic native behavior
+
+Original undefined behavior has explicit native rules described in
+[UNDEFINED_BEHAVIOR.md](../../docs/lameduke/UNDEFINED_BEHAVIOR.md). The raw DOS
+comparison is unchanged: it still reports every difference, including the
+five reviewed intentional deviations. No additional cosmetic fields are masked.
+
+`compare_native_builds.py` compares two complete native LDV traces, including
+all 92 audited extents and native auxiliary extents. It translates only the
+established typed pointer slots between the builds' addresses; every numeric
+byte remains strict. It also checks effective inputs, trace lengths and,
+when supplied, complete frame schedules. Raw address differences are retained
+alongside normalized differences and input/tool/executable hashes.
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\compare_native_builds.py `
+  debug-state.ldv release-state.ldv MYDEMO_1.DMO `
+  --reference-work D:\Prog\lameduke_recon\build\workers\exeval\f2 `
+  --left-schedule debug-schedule.tsv --right-schedule release-schedule.tsv `
+  --output native-comparison.json
+```
+
+`compare_native_build_suites.py` takes paired shipped and additional suite
+receipts and compares all eight shipped demos plus the 75 unique additional
+captures. It retains each comparison and fails for divergent, incomplete or
+missing results. `test_compare_native_builds.py` exercises numeric corruption,
+truncation, missing/incorrect extent tables, and schedule differences against
+real trace fixtures.
+
+`tools/build_lameduke.py --test-player-rays` tests the real `shoot` and
+`spawn_pistol_tracer` function bodies at both optimization levels. It extracts
+their unchanged bytes into object scratch, records their source hashes, and
+uses engine-effect stubs that deliberately leave missed outputs untouched.
+It checks invalid starts, valid-start miss-spark preservation, no-wall outputs,
+valid hit effects and firing sound 31 without relying on native stack contents.
+
+## DOS comparison format
+
 `ld_validation.h` exposes a sparse native state trace. The trace records every
 registered extent by its audited name and size, its 32-bit runtime base (used
 only for typed pointer normalization), the zero-based DMO cursor, and the
