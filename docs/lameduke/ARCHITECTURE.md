@@ -41,6 +41,13 @@ framework. Polymost and editor support are outside this implementation.
 
 ## Nativisation sequence
 
+The immediate priority is the five remaining extended-recording differences
+listed in the root README. Establish their original producers and memory
+relationships, implement explicit compatibility where gameplay depends on
+those values, and rerun complete traces in both optimization modes. Retain
+strict unexplained reports; do not broaden the cosmetic policy to pass them.
+Further modern features follow this gameplay foundation work.
+
 The next integration follows Rednukem/NBlood's component and service boundaries.
 Shared build, platform, input, timing, filesystem and audio services should
 replace the bootstrap backend incrementally. Launcher, user-map browser and

@@ -184,8 +184,10 @@ LameDuke's four-voice priorities, oldest-voice replacement and legacy handles.
 The separate pilot remains an isolated service check. See
 [AUDIO.md](../../docs/lameduke/AUDIO.md) for the original semantics, bootstrap
 fixes and deliberate native audio presentation choices.
-Additional recordings have separate measured results and unresolved cases in
-the validation notes below.
+Of 75 unique additional recordings, 52 are strict-equal and 18 cosmetic-only.
+Five retain unexplained differences, with complete traces and exact schedules.
+Resolving those five is the immediate roadmap priority, before further modern
+features. Their first differences and evidence are in the validation notes below.
 The comparison profile uses the original `/d` debug behavior and disables
 audio, matching the accepted reference captures.
 

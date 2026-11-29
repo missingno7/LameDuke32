@@ -1,18 +1,61 @@
-# NBlood / Rednukem / PCExhumed
-Reverse-engineered ports of Build games using EDuke32 engine technology and development principles
+# LameDuke32
 
-## LameDuke32
+A native source port of the December 30, 1994 Duke Nukem 3D prototype, built in
+the NBlood/EDuke32 tree. It keeps LameDuke's historical version-5 engine, CON,
+gameplay and software renderer, and loads the original assets directly.
 
-An early native Win32/x86 software-rendered port of the December 1994 LameDuke
-prototype. The current bootstrap uses the historical game and engine sources
-behind a small platform layer, loads original assets directly, and validates
-the 29 playable version-5 maps. Default startup follows the original attract
-demos and menus. All eight shipped demos pass the reviewed
-cosmetic policy; raw strict reports retain those differences. Shared mouse and
-audio services are integrated; further platform work and additional recording
-validation continue. See
-the [LameDuke32 build and validation guide](source/lameduke/README.md) and its
+The current target is Windows x86. Default startup follows the original
+attract demos and menus. Shared Windows mouse services and AudioLib provide
+native input, effects and MIDI while retaining the game's original rules.
+
+## Build and play
+
+Install the MSYS2 MinGW-w64 i686 C/C++ toolchain and Python, then run:
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe -B tools\build_lameduke.py
+.\lameduke32.exe --data D:\Games\LameDuke --userdir D:\Games\LameDuke32-user --sound
+```
+
+Keep the writable user directory outside the original asset directory.
+`--headless` disables audio even with `--sound`; real-device audio tests are
+available in the [build and validation guide](source/lameduke/README.md).
+
+## Gameplay foundation
+
+Both debug and optimized builds load all 29 playable v5 maps. All eight
+shipped demos have exact input/frame/clock schedules: one is strict-equal and
+seven pass the documented, narrowly scoped hidden-LASERSITE cosmetic policy.
+Raw strict differences remain visible in every report.
+
+The extended corpus contains 75 unique recordings: 52 are strict-equal,
+18 are cosmetic-only, and five retain unexplained state differences. Every
+recording completes with an exact frame schedule. The immediate priority is
+to resolve those five differences before adding more modern features:
+
+| Recording | First unexplained cursor | Area under investigation |
+|---|---:|---|
+| `certcourse-N2` | 91 | Crane/movement state |
+| `certflight-O1` | 460 | Invalid-start hitscan outputs and adjacent storage |
+| `certL2-slime-gate` | 163 | Invalid-start hitscan outputs and adjacent storage |
+| `certL3-DRONE1-2` | 71 | Missed-hitwall stack residue and sound behavior |
+| `certnavL2` | 391 | Invalid-start hitscan outputs and adjacent storage |
+
+Launcher/configuration integration, user-map browsing, renderer settings,
+higher resolutions, widescreen and interpolation follow that gameplay work.
+They will grow from the shared infrastructure in stages.
+
+See the [validation results](docs/lameduke/VALIDATION.md),
+[architecture and roadmap](docs/lameduke/ARCHITECTURE.md),
+[audio semantics](docs/lameduke/AUDIO.md), and
 [compatibility notes](docs/lameduke/COMPATIBILITY.md).
+Reconstruction findings and original-bug evidence are collected in
+[RECON_FEEDBACK.md](docs/lameduke/RECON_FEEDBACK.md); the separate reconstruction
+repository remains read-only.
+
+## Upstream ports
+
+The inherited NBlood, Rednukem and PCExhumed targets and documentation follow.
 
 ## NBlood
 Blood port based on EDuke32.
