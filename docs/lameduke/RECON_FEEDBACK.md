@@ -36,6 +36,26 @@ entry ESP minus 128. In that control, the resulting values are 128 versus 0.
 This is not a new port finding. It remains relevant to any claim of unqualified
 whole-game equality; preserve the counterexample when revising PLAYER.
 
+### R3 — `findplayer` writes a long through a short pointer (noncausal in demo 6)
+
+Reconstruction location: `src/game/actors.c`, `moveweapons`. The function
+declares `distance` as `short` and passes `(long *)&distance` to `findplayer`,
+which stores four bytes. This writes beyond the declared object and may
+overwrite an adjacent local under a compiler layout different from Watcom's.
+The original comment describes a reserved four-byte Watcom stack home, so this
+is a source portability/ABI assumption, not evidence that the reconstruction's
+game logic is wrong.
+
+The native port now gives `findplayer` a real `long` output cell and explicitly
+uses its signed low 16 bits for the comparisons and `execute` arguments that
+historically consumed `distance` as a short. A full demo-6 replay after this
+change retained the same 5,266 paired steps, first difference at cursor 33
+(`sprite[299].x`), first sector-list difference at cursor 4,705, and identical
+per-extent difference counts to the prior run. The bounded write is therefore
+not the cause of the tested demo-6 divergence. Keep this finding separate from
+the pending impact-path investigation; do not infer a broader behavior change
+from the source fix.
+
 ## Original-game bugs exposed by the native port
 
 These are **not** requests to fix the reconstruction by changing game behavior.

@@ -1034,33 +1034,45 @@ BOLT:
     }
 }
 
+/* Convert the full findplayer result to the signed low word used by Watcom's
+   four-byte stack home for this original short local. */
+static short projectile_distance_low(long distance)
+{
+    unsigned long low = (unsigned long)distance & 0xffffUL;
+    if (low & 0x8000UL)
+        return (short)((long)low - 0x10000L);
+    return (short)low;
+}
+
 /* Update projectiles (status 4): flight, player hits and impacts, then CON. */
 void moveweapons(void)
 {
-    /* Watcom 9.5 allocates four stack bytes for this short. findplayer writes
-       the full slot at ESP+0xc. The projectile tests use its signed low word. */
-    short p, i, nexti, distance;
+    /* Watcom 9.5 reserved a dword home for its short distance local. Keep the
+       full output object-wide here, then use the original signed low word. */
+    short p, i, nexti, distance16;
+    long distance;
     /* COMPILER_STEERED: keep the call result wide before narrowing the player index. */
     int player;
 
     for (i = headspritestat[STAT_PROJECTILE]; i >= 0; i = nexti) {
         nexti = nextspritestat[i];
-        player = findplayer(i, (long *)&distance);
+        player = findplayer(i, &distance);
         p = player;
+        distance16 = projectile_distance_low(distance);
         if (sprite[i].picnum == BLUESPARK) {
-            execute(i, p, distance);
+            execute(i, p, distance16);
             continue;
         }
         if (sprite[i].picnum == RADIUSEXPLOSION) {
             if (sprite[i].shade == -15) {
                 shoot(i, CLUB, 1);
-                if (distance < 512 && sprite[i].owner != ps[p].i) {
+                if (distance16 < 512 && sprite[i].owner != ps[p].i) {
                     kickview(p, i);
                     HURT(p, sprite[i].extra);
                 }
             } else
                 sprite[i].shade = -15;
-            execute(i, p, distance);
+            execute(i, p, distance16);
             continue;
         }
         if (sprite[i].picnum == BOUNCEMINE) {
@@ -1069,7 +1081,7 @@ void moveweapons(void)
         }
         if (sprite[i].picnum == RPG) {
             if (sprite[i].extra >= 0) {
-                if (sprite[i].owner != ps[p].i && distance < 768
+                if (sprite[i].owner != ps[p].i && distance16 < 768
                     && klabs((ps[p].posz - sprite[i].z) >> 8) <= 48) {
                     spritesound(13, ps[p].i);
                     kickview(p, i);
@@ -1081,12 +1093,12 @@ void moveweapons(void)
                     sprite[i].extra = -1;
                 }
             }
-            execute(i, p, distance);
+            execute(i, p, distance16);
             continue;
         }
         if (sprite[i].picnum == BULLET) {
             if (sprite[i].extra >= 0) {
-                if (distance < 768 && sprite[i].owner != ps[p].i
+                if (distance16 < 768 && sprite[i].owner != ps[p].i
                     && klabs((ps[p].posz - sprite[i].z) >> 8) <= 48) {
                     HURT(p, sprite[i].extra);
                     kickview(p, i);
@@ -1099,18 +1111,18 @@ void moveweapons(void)
                     sprite[i].extra = -1;
                 }
             }
-            execute(i, p, distance);
+            execute(i, p, distance16);
         }
         if (sprite[i].picnum == SHOTSPARK1) {
-            if (distance < 512)
+            if (distance16 < 512)
                 kickview(p, i);
             if (sprite[i].shade == -15)
                 shoot(i, 191, 1);
             else
                 sprite[i].shade = -15;
-            execute(i, p, distance);
+            execute(i, p, distance16);
         } else if (sprite[i].picnum == OTHERSHOTSPARK) {
-            if (distance < 512)
+            if (distance16 < 512)
                 kickview(p, i);
             if (sprite[i].shade == -15) {
                 shoot(i, OTHERSHOTSPARK, 1);
@@ -1118,7 +1130,7 @@ void moveweapons(void)
                     spritesound(30, i);
             } else
                 sprite[i].shade = -15;
-            execute(i, p, distance);
+            execute(i, p, distance16);
         }
     }
 }
