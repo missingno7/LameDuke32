@@ -39,9 +39,12 @@ calls impact `shoot`, then emits sound 30 only when this `yvel` is nonnegative,
 before the actor script removes the sprite at cursor 72. Thus the value can
 change the sound-call path, while the captured sprite/list state converges on
 removal in both runs. This is source-based control-flow evidence, not an audio
-device capture. The preceding writer for this missed-hitscan value is not
-established, so it remains a known divergence rather than a cosmetic exception
-or a reason to force 128.
+device capture. A bounded original write-watch now identifies this call's
+preceding writer: `moveexplosions` pushes `walldist=128` for a shell's
+`movesprite` call, leaving the popped argument in the later hitwall home.
+This proves the producer for this witness, but not a general last-writer rule
+for other call paths. It remains a known divergence rather than a cosmetic
+exception or a reason to force 128. See [STACK_COMPAT.md](STACK_COMPAT.md).
 
 ## Native comparison policy
 

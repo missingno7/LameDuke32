@@ -192,6 +192,32 @@ shadow memory updated by relevant function prologues, locals, and calls. It
 must mark a slot unknown when a native path has no proven/modelled write;
 native C automatic storage is never a fallback.
 
+### Missed-pistol hitwall writer: certL3-DRONE1-2 cursor 71
+
+A same-cursor watch now identifies the exact last writer to the original
+`hitwall` home for the L3 pistol miss. The accepted DMO and SETUP were replayed
+with the stock observer into isolated scratch. At `processinput` EIP `0x20a460`
+and ESP `0x41d804`, the original loads `[esp+0xe0]` from `0x41d8e4`, the
+processinput entry-ESP-minus-72 home, at 4873.935067 ms. It reads `0x80`.
+
+The final write to that four-byte slot before the load occurred at 4873.422733
+ms: EIP `0x210633`, `push 0x80`, writing `0x00000080` to `0x41d8e4`. The next
+call at `0x210642` enters `movesprite` at `0x2278c9`. This instruction is in
+`moveexplosions+0x153`, in the `SHELL` (`picnum == 1165`) branch. The source
+path is `moveexplosions` -> `ssp(i, 0)` -> `MOVE_ALONG` -> `movesprite`; the
+constant 128 is `movesprite`'s `walldist` argument. No watched writes overlap
+the stack slot between that push and the `processinput` load, so the popped
+argument remains the residue consumed by the missed-hitwall path. The complete
+load/write receipt, including DMO/SETUP hashes and timestamps, is
+[`origin.json`](../../obj/lameduke/stack-compat/l3-work/l3-hitwall-home-read/origin.json).
+
+This proves one concrete producer chain and replaces “producer unknown” for
+this L3 sample. It does not prove that every missed pistol reads a shell
+movement argument, or that a hook on `MOVE_ALONG` alone is safe: the same
+physical slot is reused by other stack frames and receives many unrelated
+writes. A general adapter still needs a logical-slot lifetime and overwrite
+rule; do not assign 128 directly to `yvel` or use it as a universal residue.
+
 ### Producer-chain coverage boundary
 
 The source has several caller families for these writer functions. `lintersect`

@@ -71,6 +71,49 @@ Add `--allow-cosmetic` to this command only when accepting the narrowly
 classified hidden LASERSITE coordinates is intended; the suite remains strict
 without it.
 
+Replay selected additional DOS recordings from `exeval/f2`. The runner reads
+each capture's `inputs.json`, copies its exact aliases (including map
+overrides) and recorded `SETUP.DAT`, and verifies every listed base asset hash
+before starting. It writes native
+state, schedules, per-case comparison reports, and an incrementally updated
+aggregate receipt under `--output`; it never writes into the reference tree.
+The output directory must be fresh or empty and cannot overlap the assets or
+reference-work directory.
+Each selected case appears in the receipt, including preflight, timeout,
+decoder, schedule, and comparison failures. Schedule comparison parses the
+recorded fields and requires exact row equality. Strict comparison is the
+default; `--allow-cosmetic` explicitly opts into the same narrow classification
+described above while retaining raw strict results in each case report.
+Recordings with identical startup arguments, SETUP bytes, and alias hashes are
+represented as `duplicate` cases that name the earlier capture, rather than
+replayed a second time.
+
+For example, these three recordings cover a route, a combat sequence, and the
+slime-gate route:
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\run_additional_recordings.py `
+  --exe .\lameduke32.exe `
+  --assets D:\Prog\lameduke_recon\assets `
+  --reference-work D:\Prog\lameduke_recon\build\workers\exeval\f2 `
+  --output obj\lameduke\validation\additional-shared-debug `
+  --capture certN2.route `
+  --capture certL3-DRONE1-2 `
+  --capture certL2-slime-gate `
+  --allow-cosmetic
+```
+
+The aggregate receipt is `additional-recordings.json`. Trace completeness is
+reported separately from policy success: a well-formed divergent trace can be
+complete, while its comparison still fails. The process exits nonzero if any
+selected capture is missing, incomplete, fails preflight, or fails state or
+schedule comparison.
+Available capture IDs are the directory names under
+`<reference-work>/replay`; inspect their `inputs.json` before selecting a
+larger run. A useful next bounded set is `certO1.route`,
+`certN7-FEMANOID-1`, and `certflight-O1` for cross-volume routing, combat, and
+flight coverage.
+
 Check the 29 playable version-5 maps:
 
 ```powershell

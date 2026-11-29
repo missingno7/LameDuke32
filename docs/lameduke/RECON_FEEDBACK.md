@@ -50,8 +50,16 @@ spark's `yvel >= 0` after impact `shoot` to decide whether to call
 `spritesound(30, i)` before `execute` removes it. This establishes a potential
 sound-call difference, not an observed audio-device difference. The field does
 not establish a gameplay or actor/list divergence in this recording. Its
-preceding stack writer remains unknown; do not hardcode 128 or add a broad
-cosmetic comparison exception.
+preceding stack writer is now proven for this call: at the cursor-71
+`processinput` hitwall load (`[esp+0xe0]`, address `0x41d8e4`), the last write
+was `push 0x80` in `moveexplosions+0x153`, the `SHELL` path's
+`ssp(i,0)`/`MOVE_ALONG` `movesprite` call. This is `walldist=128`; the argument
+bytes remain after the call and no write overlaps that slot before the load.
+The watch receipt is
+[`origin.json`](../../obj/lameduke/stack-compat/l3-work/l3-hitwall-home-read/origin.json).
+This producer is specific evidence for L3 cursor 71, not a general stack
+residue rule. Do not hardcode 128 for missed shots or add a broad cosmetic
+comparison exception.
 
 ### R3 — `findplayer` writes a long through a short pointer (noncausal in demo 6)
 

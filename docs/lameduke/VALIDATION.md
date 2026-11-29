@@ -108,8 +108,10 @@ The L3 cursor-71 row is tile 1210, status 4, sector −1, owner 168; its
 fields match. This is consistent with the already tracked missed-hitscan
 stack-home path in [COMPATIBILITY.md](COMPATIBILITY.md). The row's `yvel`
 gates `spritesound(30,i)` on its next update at cursor 72, before unlink, so
-the mismatch is audio-observable. The exact stack producer of the original
-128 is unconfirmed; the trace remains unexplained and strict. In the L2
+the mismatch is audio-observable. A subsequent original write-watch identifies
+the producer for this call as the shell movement's popped `walldist=128`
+argument; a general native last-writer model remains unimplemented, so the
+trace stays unexplained and strict. In the L2
 cursor-163 row, tile 214/status 5, native
 coordinates and sector are `12477411, 35794, 20992, 351`; DOS has
 `218, 4757526, 4757444, -7540`. The row's remaining fields match. This stays
@@ -128,6 +130,61 @@ Full state, schedule, comparison and hash receipts are under
 `*-setup-matched` folders; the unsuffixed folders are provisional runs made
 before copying the reference SETUP overlay. This is a representative sample,
 not a pass claim for every recording in the reconstruction corpus.
+
+### Canonical additional capture corpus
+
+The current shared-input debug build was run against all canonical
+`replay/cert*` captures, excluding shipped `cert0`–`cert7`; `prefix-*` and
+non-`cert` pilot directories were not selected. The runner deduplicated the
+identical `certsample` / `certN2.route` startup configuration, so 76 selected
+IDs produced 75 native replays (27,465 stored DMO inputs). Every selected
+recording's base asset, alias, and SETUP hashes matched its `inputs.json`, and
+all 75 native/DOS schedules matched exactly. `certsample` was deduplicated
+against `certN2.route` only after confirming identical startup/SETUP/alias
+metadata and identical DOS oracle hashes: `steps.bin`
+`843abef97fda3584dcefc7ee895603eeb79399f83c944c477eedfbb1cf0b1815`,
+`schedule.tsv`
+`561bcd7e59aaeeba5709fa5e094d1257bf955b31e9a8042a80bb944818b8fbaf`, and
+`observer.cfg`
+`f9ae224d98ba66dfd4dcdde4b779875b800556e607b3cdae53ab8cb0ff7a32b5`.
+
+| Coverage result | Count |
+|---|---:|
+| Selected IDs | 76 |
+| Unique native replays | 75 |
+| Equal under strict state comparison | 47 |
+| Raw strict divergent | 28 |
+| Cosmetic-only under explicit hidden-LASERSITE policy | 18 |
+| Unexplained state differences | 10 |
+| Complete passes with the explicit policy | 65 |
+| Exact schedule matches | 75 / 75 |
+| Deduplicated capture | `certsample` → `certN2.route` |
+
+The 10 unexplained first differences are preserved individually below. The
+sprite fields remain unexplained; no additional LASERSITE exception is implied
+by these results.
+
+| Capture(s) | Cursor | First unexplained field | Native | DOS |
+|---|---:|---|---:|---:|
+| `certcourse-N2` | 91 | `sprite[222].y` | 14319 | 14322 |
+| `certflight-O1` | 460 | `sprite[266].x` | 5661755 | 3790788 |
+| `certL2-slime-gate` | 163 | `sprite[264].x` | 5661667 | 218 |
+| `certL3-DRONE1-2` | 71 | `sprite[175].yvel` | −2816 | 128 |
+| `certL4-JELLYFISH-1` through `-5` | 21 | `animateptr[60]` | 8871485 | 3973869 |
+| `certnavL2` | 391 | `sprite[264].x` | 5661650 | 11 |
+
+The repeated L4 difference is a live animation pointer: `animatecnt` is 116
+in both snapshots at cursor 21, so slot 60 is active. Sector state first
+differs at cursor 22. This remains unexplained and strict; the raw state and
+sector changes are not excluded. The L3 difference is the previously noted
+audio-observable missed-hitscan path. The other sprite rows also remain
+unclassified pending their own provenance checks.
+
+The corpus receipt, including raw strict statuses, opt-in classifications,
+per-extent counts, aliases and hashes, is
+`obj/lameduke/validation/additional-canonical-shared-input-debug/additional-recordings.json`.
+It records shared-input debug executable SHA-256
+`98345cf8673d8c6ea588a1d6d012335e7a368ee36c2011ef5a0d88f1551db2f0`.
 
 ## Live timing
 
@@ -170,7 +227,7 @@ Matching hashed map receipts are under `maps-foundation-debug/map-sweep.json`
 and `maps-foundation-release/map-sweep.json` in that validation directory.
 Large/generated captures and game assets are not committed.
 
-The bootstrap remains Windows x86. Additional reconstruction recordings and
-full gameplay routes have not been certified. Launcher/settings, user-map UI,
+The bootstrap remains Windows x86. Non-`cert` pilot recordings and full
+gameplay routes have not been certified. Launcher/settings, user-map UI,
 higher resolutions, widescreen and interpolation follow the shared-service
 integration stages in [ARCHITECTURE.md](ARCHITECTURE.md).
