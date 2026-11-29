@@ -1,12 +1,15 @@
 /* Asset immutability and the legacy writable overlay are part of the port ABI. */
 #define LD_PLATFORM_IMPLEMENTATION
 #include "ld_platform.h"
+#include "ld_clock.h"
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
 volatile unsigned char keystatus[256];
 static unsigned timer_callbacks;
-void timerhandler(void) { ++timer_callbacks; }
+static unsigned legacy_callbacks, live_callbacks;
+void timerhandler(void) { ++timer_callbacks; ++legacy_callbacks; }
+void ld_game_timer_tick(void) { ++timer_callbacks; ++live_callbacks; }
 void ld_audio_poll(void) {}
 
 static void check(int condition, const char *message)
@@ -85,6 +88,18 @@ int main(void)
     ld_timer_set_bios_chain(0);
     check_timer_interval(120.0, 100);
     ld_timer_stop();
+    unsigned legacy_before_live = legacy_callbacks;
+    ld_timer_set_bios_chain(1);
+    ld_timer_start_live();
+    check_timer_interval(LD_CLOCK_HZ, 350);
+    ld_timer_set_bios_chain(0);
+    check_timer_interval(LD_CLOCK_HZ, 350);
+    ld_timer_set_bios_chain(1);
+    check_timer_interval(LD_CLOCK_HZ, 350);
+    ld_timer_stop();
+    check(legacy_callbacks == legacy_before_live && live_callbacks >= 120,
+          "live clock used the legacy IRQ callback or followed the music rate");
+    ld_timer_set_bios_chain(0);
     ld_platform_shutdown();
     check(ld_platform_init("obj/lameduke/path-test/assets/", "obj/lameduke/path-test/assets/blocked-user/", 1) == -1,
           "user overlay inside the asset root must be rejected");

@@ -11,6 +11,7 @@ void ld_game_start_demo(uint8_t episode, uint8_t level, uint8_t skill,
 void ld_game_render_frame(void);
 void ld_game_demo_iteration(void);
 void ld_game_simulate_step(const uint8_t input[8]);
-void ld_game_live_frame(void);
+void ld_game_timer_tick(void);
+int ld_game_live_frame(void);
 
 #endif

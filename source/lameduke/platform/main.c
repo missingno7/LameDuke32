@@ -191,11 +191,21 @@ int main(int argc, char **argv)
         }
         printf("Playback: %u simulation steps (outer limit %u), %u frames, clock %ld/%ld\n", cursor, count-1, frames, totalclock, lockclock);
     } else {
-        ld_timer_start();
+        LARGE_INTEGER live_origin, live_end, live_frequency;
+        QueryPerformanceFrequency(&live_frequency);
+        QueryPerformanceCounter(&live_origin);
+        ld_timer_start_live();
         while (!ld_quit_requested() && !(ps[0].gm & MODE_END) && frames < limit) {
-            ld_game_live_frame(); ++frames;
+            if (ld_game_live_frame()) {
+                ++frames;
+                if (trace) fprintf(stderr, "live %u clock %ld/%ld\n", frames, totalclock, lockclock);
+            }
             ld_sleep(1);
         }
+        ld_timer_stop();
+        QueryPerformanceCounter(&live_end);
+        printf("Live: %u frames, clock %ld/%ld, %.3f seconds\n", frames, totalclock, lockclock,
+               (double)(live_end.QuadPart-live_origin.QuadPart)/live_frequency.QuadPart);
     }
     if (state_path && !ldv_close()) result = 3;
     if (schedule && fclose(schedule)) result = 3;

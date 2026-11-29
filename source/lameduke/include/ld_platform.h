@@ -49,6 +49,7 @@ unsigned char *ld_framebuffer(void);
 void ld_pump_events(void);
 int ld_quit_requested(void);
 void ld_timer_start(void);
+void ld_timer_start_live(void);
 void ld_timer_stop(void);
 void ld_timer_tick(void);
 void ld_timer_set_bios_chain(int enabled);

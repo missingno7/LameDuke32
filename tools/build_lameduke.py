@@ -25,6 +25,7 @@ def main() -> int:
     parser.add_argument("--test-primitives", action="store_true", help="build/run the x86 arithmetic and raster contract checks")
     parser.add_argument("--test-platform", action="store_true", help="build/run asset and user-overlay path checks")
     parser.add_argument("--test-compat", action="store_true", help="build/run call-site legacy compatibility adapter checks")
+    parser.add_argument("--test-live", action="store_true", help="build/run native live-loop cadence checks")
     parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
     args = parser.parse_args()
     if args.clean:
@@ -62,6 +63,16 @@ def main() -> int:
                    "-include", str(SOURCE / "include" / "ld_platform.h"),
                    str(SOURCE / "tests" / "compat.c"),
                    str(SOURCE / "engine" / "compat.c"), "-o", str(test_exe)]
+        subprocess.run(command, check=True)
+        return subprocess.run([str(test_exe)], check=False).returncode
+    if args.test_live:
+        test_exe = OBJECTS / "live-loop-test.exe"
+        command = [compiler, *common, "-Wall", "-Wextra", "-Werror",
+                   "-ffunction-sections", "-fdata-sections",
+                   "-include", str(SOURCE / "include" / "ld_platform.h"),
+                   str(SOURCE / "tests" / "live_loop.c"),
+                   str(SOURCE / "game" / "ld_game.c"),
+                   "-Wl,--gc-sections", "-o", str(test_exe)]
         subprocess.run(command, check=True)
         return subprocess.run([str(test_exe)], check=False).returncode
     if args.test_primitives:

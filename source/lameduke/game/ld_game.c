@@ -2,6 +2,7 @@
 #include "build_v5.h"
 #include "game.h"
 #include "ld_game.h"
+#include "ld_clock.h"
 
 extern void init_bootleg_cache(void);
 extern void read_userdefs(void);
@@ -25,6 +26,7 @@ extern void pan3dsound(void);
 extern void nonsharedkeys(void);
 extern void menus(void);
 extern void getinput(short player);
+extern void keytimerstuff(void);
 extern void sync(void);
 extern void playback(void);
 extern void draw_pause_sign(void);
@@ -48,6 +50,8 @@ extern char warp_on;
 extern int ld_sound_enabled;
 
 static char ld_tiles_file[] = "tiles000.art";
+static uint32_t live_clock;
+static int live_clock_started;
 
 int ld_game_init(void)
 {
@@ -141,13 +145,23 @@ void ld_game_simulate_step(const uint8_t input[8])
     domovethings();
 }
 
-/* One native interactive frame in the original main-loop order. */
-void ld_game_live_frame(void)
+/* Live input uses one clock tic per callback, independently of the audio
+ * backend. Controlled replay retains the original timerhandler. */
+void ld_game_timer_tick(void)
+{
+    ++totalclock;
+    keytimerstuff();
+}
+
+/* Keep simulation and the stateful renderer paired at the later ports' 30 Hz. */
+int ld_game_live_frame(void)
 {
     short p;
     short view;
 
     ld_pump_events();
+    if (!live_clock_started) { live_clock = (uint32_t)totalclock; live_clock_started = 1; }
+    if (!ld_live_clock_due((uint32_t)totalclock, &live_clock)) return 0;
     nonsharedkeys();
     view = screenpeek;
     displayrooms(view);
@@ -176,6 +190,7 @@ void ld_game_live_frame(void)
         }
         if (numplayers < 2) {
             getinput(0);
+            synctics = LD_LIVE_TICS;
             domovethings();
         } else {
             sync();
@@ -183,7 +198,7 @@ void ld_game_live_frame(void)
         if (ps[myconnectindex].gm & MODE_EOL) {
             ps[myconnectindex].level++;
             enterlevel(MODE_GAME);
-            return;
+            return 1;
         }
     }
     if (ps[myconnectindex].gm & MODE_MENU) {
@@ -191,9 +206,10 @@ void ld_game_live_frame(void)
         menus();
         if (ps[myconnectindex].gm & MODE_DEMO) {
             playback();
-            return;
+            return 1;
         }
     }
     nextpage();
     pan3dsound();
+    return 1;
 }

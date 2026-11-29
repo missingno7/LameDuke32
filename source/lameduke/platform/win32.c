@@ -1,5 +1,6 @@
 #define LD_PLATFORM_IMPLEMENTATION
 #include "ld_platform.h"
+#include "ld_clock.h"
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <errno.h>
@@ -13,7 +14,7 @@ static unsigned video_width = 320, video_height = 200;
 static BITMAPINFO bitmap;
 static char data_root[4096], user_root[4096], map_alias[4096];
 static char map_alias_name[16];
-static int quitting, timer_running;
+static int quitting, timer_running, timer_live;
 static LARGE_INTEGER frequency, timer_origin;
 static uint64_t timer_delivered;
 static unsigned timer_rate = 120, timer_divisor = 1;
@@ -21,6 +22,7 @@ static short mouse_x, mouse_y, mouse_buttons;
 static int mouse_available;
 extern volatile unsigned char keystatus[256];
 extern void timerhandler(void);
+extern void ld_game_timer_tick(void);
 extern void ld_audio_poll(void);
 
 static void make_directories(const char *path)
@@ -283,7 +285,11 @@ void ld_video_present_size(const unsigned char *pixels, unsigned width, unsigned
 
 void ld_timer_start(void)
 {
-    QueryPerformanceCounter(&timer_origin); timer_delivered = 0; timer_running = 1;
+    QueryPerformanceCounter(&timer_origin); timer_delivered = 0; timer_live = 0; timer_running = 1;
+}
+void ld_timer_start_live(void)
+{
+    QueryPerformanceCounter(&timer_origin); timer_delivered = 0; timer_live = 1; timer_running = 1;
 }
 void ld_timer_stop(void) { timer_running = 0; }
 void ld_timer_tick(void) { timerhandler(); }
@@ -297,9 +303,9 @@ void ld_timer_set_bios_chain(int enabled)
     /* TaskMan captures INT 8 when the first MIDI task starts. Its old-vector
      * chain runs once per 65536 PIT clocks; the game's handler itself still
      * performs the original six clock/input updates when music is enabled. */
-    if (timer_running) ld_pump_events();
+    if (timer_running && !timer_live) ld_pump_events();
     timer_rate = rate; timer_divisor = divisor;
-    QueryPerformanceCounter(&timer_origin); timer_delivered = 0;
+    if (!timer_live) { QueryPerformanceCounter(&timer_origin); timer_delivered = 0; }
 }
 
 void ld_pump_events(void)
@@ -313,9 +319,12 @@ void ld_pump_events(void)
     if (timer_running) {
         LARGE_INTEGER now; uint64_t due;
         QueryPerformanceCounter(&now);
-        due = (uint64_t)(now.QuadPart - timer_origin.QuadPart) * timer_rate /
-              ((uint64_t)frequency.QuadPart * timer_divisor);
-        while (timer_delivered < due) { ++timer_delivered; ld_timer_tick(); }
+        due = (uint64_t)(now.QuadPart - timer_origin.QuadPart) * (timer_live ? LD_CLOCK_HZ : timer_rate) /
+              ((uint64_t)frequency.QuadPart * (timer_live ? 1u : timer_divisor));
+        while (timer_delivered < due) {
+            ++timer_delivered;
+            if (timer_live) ld_game_timer_tick(); else ld_timer_tick();
+        }
     }
 }
 
