@@ -7,6 +7,8 @@ gameplay and software renderer, and loads the original assets directly.
 The current target is Windows x86. Default startup follows the original
 attract demos and menus. Shared Windows mouse services and AudioLib provide
 native input, effects and MIDI while retaining the game's original rules.
+The product now builds through the shared GNUmakefile/Common.mak component
+graph; the Python command below is a convenience wrapper and test orchestrator.
 
 ## Build and play
 
@@ -50,12 +52,15 @@ each cause, intentional change and later Duke3D reference. Deterministic
 original bugs and gameplay quirks remain. DOS comparison reports retain every
 changed field; no broader cosmetic exclusion or per-demo workaround is used.
 
-Further modernization follows shared infrastructure in stages: filesystem and
-search paths, configuration/startup integration, then launcher and user-map
-selection. Renderer settings, higher resolutions, widescreen and interpolation
-follow that foundation.
-An isolated shared-VFS probe now passes in both optimization modes; the
-production file-handle bridge and shared host lifetime are the next step.
+The proposed [modernization roadmap](docs/lameduke/MODERNIZATION_ROADMAP.md)
+integrates shared runtime/build services, Windows x64, VFS, configuration and
+portable state before broader input and UI work. Early Linux portability checks
+are included. Renderer-effect separation precedes widescreen and independent
+presentation. An isolated shared-VFS probe passes in both optimization modes;
+production file access has not switched yet.
+Shared allocator/division-table lifetime now belongs to the application and
+survives audio device restarts. Portable state export and historical pointer
+migration remain necessary before the full game can build as x64.
 
 See the [validation results](docs/lameduke/VALIDATION.md),
 [architecture and roadmap](docs/lameduke/ARCHITECTURE.md),

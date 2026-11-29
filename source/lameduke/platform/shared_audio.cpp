@@ -15,6 +15,7 @@
 #include <cstring>
 
 #include "ld_audio.h"
+#include "ld_runtime.h"
 #include "compat.h"
 #include "fx_man.h"
 #include "music.h"
@@ -44,8 +45,6 @@ public:
     VoiceListLock &operator=(const VoiceListLock &) = delete;
 };
 
-static bool runtime_ready;
-static bool allocator_owned;
 static bool fx_active;
 static int voice_limit;
 static LegacyVoiceRecord voice_records[kMaxVoiceRecords]{};
@@ -56,19 +55,14 @@ static DWORD game_thread_id;
 static std::atomic<void (*)(unsigned long)> game_callback{nullptr};
 static volatile LONG callback_pending[kLegacySoundCount];
 
-static void ensure_runtime()
+static bool audio_owner_ready()
 {
-    if (runtime_ready)
-        return;
-
-    game_thread_id = GetCurrentThreadId();
-    if (g_sm_heap == nullptr)
-    {
-        engineCreateAllocator();
-        allocator_owned = true;
-    }
-    initdivtables();
-    runtime_ready = true;
+    if (!ld_runtime_ready())
+        return false;
+    const DWORD thread = GetCurrentThreadId();
+    if (game_thread_id == 0)
+        game_thread_id = thread;
+    return game_thread_id == thread;
 }
 
 static void audiolib_voice_callback(intptr_t sound_id)
@@ -214,7 +208,8 @@ static bool valid_smf(const unsigned char *data, uint32_t length)
 extern "C" int ld_fx_setup_card(int card, void *device)
 {
     (void)card;
-    ensure_runtime();
+    if (!audio_owner_ready())
+        return FX_Error;
 
     // The legacy setup record supplies the loading-time cache limits. The
     // native mixer uses DirectSound and can honour the same voice/format caps.
@@ -235,7 +230,8 @@ extern "C" int ld_fx_init(int card, int voices, int channels, int bits, unsigned
     (void)bits;
     if (voices < 1 || voices > kMaxVoiceRecords)
         return FX_Error;
-    ensure_runtime();
+    if (!audio_owner_ready())
+        return FX_Error;
     if (fx_active)
     {
         stop_records_oldest_first();
@@ -246,7 +242,7 @@ extern "C" int ld_fx_init(int card, int voices, int channels, int bits, unsigned
     }
 
     ASS_PCMSoundDriver = ASS_DirectSound;
-    const int status = FX_Init(voices, channels, static_cast<int>(rate), ld_audio_window_handle());
+    const int status = FX_Init(voices, channels, static_cast<int>(rate), ld_window_handle());
     if (status == FX_Ok)
     {
         fx_active = true;
@@ -404,7 +400,8 @@ extern "C" int ld_music_init(int card, int address)
 {
     (void)card;
     (void)address;
-    ensure_runtime();
+    if (!audio_owner_ready())
+        return MUSIC_Error;
     if (music_active)
     {
         MUSIC_Shutdown();
@@ -475,17 +472,11 @@ extern "C" void ld_audio_poll(void)
     }
 }
 
-extern "C" void ld_audio_release_host(void)
+extern "C" void ld_audio_reset(void)
 {
     if (fx_active || music_active)
         return;
     ld_audio_poll();
-    if (allocator_owned)
-    {
-        engineDestroyAllocator();
-        allocator_owned = false;
-    }
-    runtime_ready = false;
     game_thread_id = 0;
     game_callback.store(nullptr, std::memory_order_release);
     for (auto &pending : callback_pending)

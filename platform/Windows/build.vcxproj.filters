@@ -122,6 +122,9 @@
     <ClCompile Include="..\..\source\build\src\divsupport.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\source\build\src\startup_output.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\source\build\src\rawinput.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

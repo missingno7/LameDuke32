@@ -3,6 +3,75 @@
 This is a measured checkpoint for the historical game/renderer baseline.
 Shared NBlood/Rednukem service integration is progressing incrementally.
 
+## Shared build and application runtime checkpoint
+
+The product now uses the common GNUmakefile/Common.mak graph. World-independent
+host services and startup-message formatting are explicit components consumed
+by the existing ports too. Application initialization owns the shared heap and
+division tables; AudioLib no longer creates/destroys those services. The
+historical world is still Windows x86, and production VFS has not switched.
+
+Archived products and matching common-build receipts:
+
+- `obj/lameduke/lameduke32-shared-runtime-debug.exe`, SHA-256
+  `6de05780eab6946ec9c4ab183962764faff9ceaf8b6a7c0d04428f17579d322b`.
+- `obj/lameduke/lameduke32-shared-runtime-release.exe`, SHA-256
+  `fe114adc818d55eda7b91edb93fd903fc71bbca1d2ad8f0cc564f85bb51740c0`.
+- `obj/lameduke/build-shared-runtime-{debug,release}.json` contains the effective
+  component commands, compiler versions, source/header/object hashes and product
+  hashes. Current profile receipts live in `native32/{debug,release}/build.json`.
+
+Both products retain the established DOS results: shipped demos complete with
+exact schedules (1 strict equal, 7 cosmetic-only); the additional corpus has
+52 strict equal, 18 cosmetic-only and the same five documented intentional
+original-UB differences, with all 75 unique schedules exact. Raw additional
+aggregates still report `failed` and classify those five as `unexplained`;
+the policy and raw results were not changed. The release map sweep passes 29/29.
+Receipts are under `obj/lameduke/validation/` in
+`{shipped,additional}-shared-runtime-{debug,release}/` and
+`maps-shared-runtime-release/`.
+
+Each new build also matches its corresponding pre-cutover gameplay-foundation
+build in **83/83 complete native traces and exact schedules**. This check covers
+all audited numeric state and auxiliary extents, with only the existing typed
+pointer normalization and no cosmetic mask. Per-case comparisons and aggregates
+are in `baseline-cross-shared-runtime-{debug,release}/` under the validation root.
+
+Build controls in `obj/lameduke/shared-build-controls-final/receipt.json` verify
+that a no-op build preserves all 51 object timestamps, changing compiler flags
+rebuilds every object, restoring the flags rebuilds them again, and switching
+back from release publishes the debug executable without rebuilding its objects.
+Profiles retain their separate products, preventing a newer release executable
+from accidentally satisfying a debug build.
+
+Real-device integration passes for Windows x86 debug/release and x64 shared
+runtime/audio builds: authored VOC repeats, queued owner-thread callbacks,
+four-voice priority/pan, MIDI play/pause/resume/stop, device recreation and heap
+survival. Audio rejects initialization before the application runtime exists.
+The x64 check links/runs the real services and adapter, not the historical world.
+Logs are `obj/lameduke/runtime-audio-test.log`,
+`shared-runtime-audio-release.log` and `shared-runtime-audio-x64.log`.
+The original real-assets attract/menu integration and platform path/timer checks
+also pass (`shared-runtime-attract-debug.log`, `shared-runtime-platform.log`).
+A hidden production attract run with real sound completes 60 frames and exits
+0, exercising device shutdown before window/heap teardown; its logs are
+`shared-runtime-production-audio.{stdout,stderr}.log` under the same object root.
+
+NBlood, Rednukem and PCExhumed compile/link as Windows x64 with the shared graph
+using their default SDL/OpenGL features and `LTO=0`. `kextract.exe` also links,
+checking recursive tool/host dependencies without importing modern world state.
+These are build checks, not complete runtime tests of those games. Logs are
+`obj/lameduke/modern-ports-build.log` and `shared-build-tool.log`. Windows project
+XML parses, both Apple source phases include the extracted formatter, and the
+formatter body is byte-equivalent after newline normalization to its old body.
+Final trailing blank-line cleanup produces byte-identical debug/release objects;
+the source hashes and checks are in
+`obj/lameduke/startup-output-whitespace-control.json`.
+The SDL build exposed and fixed a missing `FX_Installed` declaration in the
+previously extracted FX CVAR unit. The initial failed incremental-build control
+also led to a corrected configuration-file dependency; passing controls retain
+their own final logs.
+
 ## Gameplay foundation completed
 
 The five remaining extended-demo cases are explained as original undefined

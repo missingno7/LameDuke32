@@ -126,6 +126,9 @@ define RAW_ECHO
 endef
 
 ifeq (0,$(HAVE_SH))
+    NULLSTREAM := NUL
+    DONT_PRINT := > $(NULLSTREAM) 2>&1
+    DONT_PRINT_STDERR := 2> $(NULLSTREAM)
     DONT_FAIL := & rem
     ESCAPE=^
 
@@ -351,6 +354,25 @@ SDL_TARGET := 2
 USE_PHYSFS := 0
 USE_MIMALLOC := 1
 
+# Historical world profile. Toolchain/platform detection and component rules
+# remain shared; these capabilities have not migrated to native services yet.
+ifeq (1,$(LAMEDUKE_BUILD))
+    RELEASE := 0
+    NOASM := 1
+    CPLUSPLUS := 0
+    NETCODE := 0
+    STARTUP_WINDOW := 0
+    USE_OPENGL := 0
+    USE_LIBVPX := 0
+    HAVE_GTK2 := 0
+    HAVE_VORBIS := 0
+    HAVE_FLAC := 0
+    HAVE_XMP := 0
+    RENDERTYPE := WIN
+    USE_PHYSFS := 0
+    USE_MIMALLOC := 0
+endif
+
 ifneq (0,$(USE_PHYSFS))
     # PhysFS requires this to be off
     override CPLUSPLUS := 0
@@ -461,6 +483,13 @@ endif
 
 
 ########## End Toggles, Begin Construction ##########
+
+ifeq (1,$(LAMEDUKE_BUILD))
+    LTO := 0
+    ifeq (0,$(RELEASE))
+        OPTLEVEL := 0
+    endif
+endif
 
 
 ##### Instantiate variables

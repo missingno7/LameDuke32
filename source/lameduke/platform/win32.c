@@ -1,6 +1,7 @@
 #define LD_PLATFORM_IMPLEMENTATION
 #include "ld_platform.h"
 #include "ld_clock.h"
+#include "ld_runtime.h"
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include "winmouse.h"
@@ -271,7 +272,7 @@ int ld_video_init(void)
     ShowWindow(window, SW_SHOW); return 0;
 }
 
-void *ld_audio_window_handle(void) { return window; }
+void *ld_window_handle(void) { return window; }
 
 unsigned char *ld_framebuffer(void) { return framebuffer; }
 
@@ -389,7 +390,7 @@ int ld_getch(void)
 void ld_fatal(const char *message)
 {
     fprintf(stderr, "LameDuke32: %s\n", message); fflush(stderr);
-    ld_platform_shutdown(); exit(3);
+    exit(3);
 }
 
 void ld_platform_shutdown(void)

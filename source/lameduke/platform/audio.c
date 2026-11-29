@@ -40,6 +40,6 @@ void ld_audio_shutdown(void)
 {
     MUSIC_Shutdown();
     FX_Shutdown();
-    ld_audio_release_host();
+    ld_audio_reset();
     ld_audio_active = 0;
 }

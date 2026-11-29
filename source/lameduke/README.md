@@ -15,29 +15,38 @@ user directory.
 
 ## Build on Windows
 
-The build uses MSYS2 MinGW-w64 i686 GCC at `C:\msys64\mingw32\bin\gcc.exe`
-with its matching `g++.exe`, and Python at
+The shared GNUmakefile/Common.mak build uses MSYS2 MinGW-w64 i686 GCC at
+`C:\msys64\mingw32\bin\gcc.exe` with its matching `g++.exe`, GNU Make and Python at
 `C:\msys64\mingw64\bin\python.exe`. From the repository root:
 
 ```powershell
-& C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py
+& C:\msys64\mingw64\bin\python.exe -B tools\build_lameduke.py
 ```
 
-The opt-in make target is:
+The Python entry point invokes the common make component graph and retains the
+regression harness commands below. It has no separate product compiler recipe.
+`LAMEDUKE_MAKE` can select a host GNU Make executable. Direct invocation is:
 
 ```powershell
-& C:\msys64\mingw32\bin\mingw32-make.exe lameduke32 PYTHON=C:/msys64/mingw64/bin/python.exe
+$env:PATH = 'C:\msys64\mingw32\bin;' + $env:PATH
+& C:\msys64\mingw64\bin\mingw32-make.exe lameduke32 `
+  CC=C:/msys64/mingw32/bin/gcc.exe CXX=C:/msys64/mingw32/bin/g++.exe `
+  PYTHON=C:/msys64/mingw64/bin/python.exe SHELL=cmd.exe HAVE_SH=0
 ```
 
-The executable is written to `lameduke32.exe`; intermediate files and the
-build receipt go under `obj/lameduke/`. `--release` selects optimized compiler
-output. `--compile-only` compiles without linking. `cleanlameduke` removes only
-the target's `obj/lameduke` directory:
+The selected executable is published as `lameduke32.exe`. Objects, component
+configuration and the product/receipt for each profile live under
+`obj/lameduke/native32/{debug,release}/`; the selected receipt is also published
+as `obj/lameduke/build.json`. `--release` selects optimized output, and
+`--compile-only` compiles without linking. Configuration changes invalidate
+objects; switching profiles reuses their separate objects and publishes the
+correct executable. `--clean`/`cleanlameduke` remove only native32/native64 build
+profiles, preserving archived validation evidence and service-pilot receipts:
 
 ```powershell
-& C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --release
-& C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --compile-only
-& C:\msys64\mingw32\bin\mingw32-make.exe cleanlameduke PYTHON=C:/msys64/mingw64/bin/python.exe
+& C:\msys64\mingw64\bin\python.exe -B tools\build_lameduke.py --release
+& C:\msys64\mingw64\bin\python.exe -B tools\build_lameduke.py --compile-only
+& C:\msys64\mingw64\bin\python.exe -B tools\build_lameduke.py --clean
 ```
 
 Arithmetic/raster contracts, input, timing and asset-overlay isolation have

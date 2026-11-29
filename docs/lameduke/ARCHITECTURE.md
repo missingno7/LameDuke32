@@ -4,6 +4,12 @@ LameDuke32 is a separate native game target in the NBlood tree. Its authority is
 the local `lameduke_recon` reconstruction of the December 30, 1994 executable.
 That repository and its assets are read-only inputs to this project.
 
+The [modernization architecture review](MODERNIZATION_ROADMAP.md) proposes the
+next integration milestones and acceptance gates. It records Windows x64 first,
+early Linux portability checks, and a portable native save format with original
+DOS import deferred. The implementation details below describe the current x86
+bootstrap; the review supersedes their earlier proposed feature ordering.
+
 ## Boundary established for the prototype
 
 * `source/lameduke/game` contains the reconstructed game, GLOBAL storage, CON
@@ -22,11 +28,21 @@ That repository and its assets are read-only inputs to this project.
   semantic field descriptions, and reports the first differing step/field.
 
 Rednukem's separate game/source/resource target is the integration model.
-Directly linking the modern `engine` make component would also import its
-world globals, renderer and incompatible ABI. The bootstrap therefore has an
-isolated build recipe selected by `make lameduke32`; existing goals are left
-on their original path. Shared hardware services can be linked individually;
-the shared modern world and renderer are not linked into this target.
+`make lameduke32` now uses GNUmakefile/Common.mak and the normal component rules.
+The common graph separates `host` services and startup-message formatting from
+the modern `engine`. The explicit LameDuke world dependency selects its own
+historical engine; no modern world/renderer objects are linked. Existing ports
+consume the extracted services too. `tools/build_lameduke.py` invokes that graph
+and orchestrates regression harnesses; it no longer compiles the product through
+a separate Python source/flag/link recipe.
+
+Historical C compilation alone receives the original header/ABI macros.
+Native C++ bridges and shared components retain their own headers. Debug/release
+and target-bitness profiles have separate object and executable directories;
+the selected validated product is published as `lameduke32.exe`. A stable
+configuration manifest invalidates objects when commands, compilers, component
+membership or build rules change; normal dependency files track headers.
+Build receipts include commands, source/header/object hashes and product hashes.
 
 The first backend uses Win32 DIB presentation behind a small interface.
 Effects and MIDI now use shared AudioLib through the historical game adapter.
@@ -58,7 +74,7 @@ replace the bootstrap backend incrementally. Launcher, user-map browser and
 other native UI features belong to that integration, rather than additional
 standalone Win32 implementations. Their shared code currently depends on
 modern engine/game globals, so each dependency boundary must be established
-before linking it into the historical target. The next component boundary is
+before linking it into the historical target. The next component boundary tested was
 shared `vfs.cpp`: its search paths, read/seek and listing APIs can be isolated
 from the modern tile cache and renderer. Keep user writes on an explicit
 writable overlay and preserve original asset bytes. An isolated real-library
@@ -82,7 +98,7 @@ Build's world or gameplay for LameDuke's.
 
 | Existing component | Integration constraint |
 |---|---|
-| RR/NBlood build graph | `getdeps` includes the full modern `engine` component. LameDuke needs a service-level dependency boundary so its historical engine remains the sole owner of its world. |
+| RR/NBlood build graph | The shared graph now supports an explicit world dependency and separate host/startup-output components. LameDuke selects only its historical world; modern targets retain their normal engine dependency. |
 | `baselayer.cpp`, `winlayer.cpp`, `rawinput.cpp`, `timer.cpp` | Their frontends use modern Build globals and initialization. In particular, modern `ClockTicks totalclock` is incompatible with the historical `long totalclock`. Raw mouse hardware/cursor operations have been extracted into `winmouse.c`, with separate game adapters; the other platform services still require boundaries. |
 | `audiolib` | The production adapter links shared VOC/MIDI and real host services. Legacy symbols are prefixed, loaded-data lengths explicit, and callbacks delivered on the game thread. Four-voice ordering/identity stays historical. Optional SF2 can be omitted without changing card indices; native driver selection is separate from game clocks. |
 | `mact`, RR/Duke input code | They depend on modern baselayer/game state. Reuse follows the platform boundary; game input formulas and recorded input records stay historical. |
@@ -154,7 +170,12 @@ new units. These checks do not certify a full modern-port runtime.
 The production game now links those same services through `shared_audio.cpp`.
 It retains sized buffers, prefixed historical entry points, original voice
 ordering/identity and game-thread callbacks. The allocator lives across audio
-device restarts and is destroyed only at final process teardown. Audio mixing
+device restarts and is destroyed only at final process teardown. Application
+startup owns allocator/division-table initialization in `platform/runtime.cpp`,
+before game or device startup, including silent/headless sessions. Audio APIs
+reject a missing runtime instead of creating a private owner. Shutdown stops
+devices before the window and heap; the native window handle is a platform API.
+Audio mixing
 and MIDI sequencing do not drive the game clock. The pilot remains an isolated
 service check. See [AUDIO.md](AUDIO.md) for the corrected bootstrap defects,
 original semantics, native presentation policy and validation limits.
@@ -174,13 +195,15 @@ a stored ZIP member. SSI and compressed ZIP coverage are not claimed. The
 probe owns its allocator before VFS use and releases it after VFS teardown.
 Each run retains its own artifacts and hashes; asset/output overlap is rejected.
 
-Production file access has not switched yet. The next step is a sized C
+Production file access has not switched yet. The proposed production integration includes a sized C
 file-handle bridge for the historical descriptor calls and the few stdio
 asset readers, preserving explicit data/user path precedence and the write
 overlay. Some historical handles are `short`, so native adapter handles must
 fit that contract rather than encoding pointers or high-bit backend tags.
-Shared host lifetime must move out of audio-only ownership before both
-services use it. The original cache, map records and gameplay stay separate.
+Shared host lifetime has moved out of audio-only ownership, and the shared build
+dependency boundary is established. Settings and content contracts and portable
+state export remain ahead of further production VFS/input/video integration.
+The original cache, map records and gameplay stay separate.
 
 ## Integer and pointer contract
 
@@ -192,7 +215,8 @@ Portable multiply/shift/divide helpers model x86 register widths.
 
 A 64-bit executable requires separating pointer-valued raster parameters,
 script references and actor cells from arithmetic dwords, plus semantic state
-serialization that retains the original layout. Widening every `long`, or
+serialization that preserves historical field values independently of runtime
+addresses and record packing. Widening every `long`, or
 allowing truncated native pointers, is not an acceptable shortcut. It is not
 claimed as implemented by this bootstrap.
 

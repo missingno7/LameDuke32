@@ -1366,8 +1366,11 @@ static FORCE_INLINE void engineCreateAllocator(void)
 
 static FORCE_INLINE void engineDestroyAllocator(void)
 {
+    if (g_sm_heap == nullptr)
+        return;
     _sm_allocator_thread_cache_destroy(g_sm_heap);
     _sm_allocator_destroy(g_sm_heap);
+    g_sm_heap = nullptr;
 }
 
 #ifdef BITNESS64

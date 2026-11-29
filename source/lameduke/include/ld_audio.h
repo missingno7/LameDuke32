@@ -9,9 +9,8 @@ extern "C" {
 void ld_audio_init(int enabled);
 void ld_audio_shutdown(void);
 void ld_audio_poll(void);
-/* Final process teardown, after devices stop; device reinit keeps this host alive. */
-void ld_audio_release_host(void);
-void *ld_audio_window_handle(void);
+/* Clear adapter callback state after both devices have stopped. */
+void ld_audio_reset(void);
 
 int ld_fx_setup_card(int card, void *device);
 int ld_fx_init(int card, int voices, int channels, int bits, unsigned rate);

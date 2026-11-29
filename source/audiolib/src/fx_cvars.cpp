@@ -43,6 +43,10 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
 # include "driver_alsa.h"
 #endif
 
+// State is defined by the FX core; this OSD unit used to share its translation
+// unit. Keep the declaration internal to AudioLib's device-settings consumer.
+extern int FX_Installed;
+
 static int osdcmd_cvar_set_audiolib(osdcmdptr_t parm)
 {
     int32_t r = osdcmd_cvar_set(parm);

@@ -64,8 +64,11 @@ host services. Division support is separated unchanged into `divsupport.cpp`
 so linking it does not also import modern x86 buffer primitives that collide
 with the historical engine's symbols. Windows and Apple source lists retain
 those services in modern builds. FX/MUSIC devices may shut down and reinitialize
-while the host allocator stays alive. `ld_audio_release_host` is final process
-teardown, after the devices and their callbacks have stopped.
+while the host allocator stays alive. The application owns that lifetime through
+`ld_runtime_init`/`ld_runtime_shutdown`, including silent sessions; audio no longer
+creates or destroys it. `ld_audio_reset` clears callback bookkeeping after both
+devices stop. Device initialization rejects a missing application runtime.
+The native window handle belongs to the platform API, `ld_window_handle`.
 
 Neither the output driver nor MIDI owns the game clock. Live play and default
 attract playback use the established 120 Hz clock. Audible explicit `--demo`
@@ -106,6 +109,10 @@ loop beyond three source-sample durations, queued natural completion on the
 game thread, explicit stop/steal/stop-all accounting, four-voice priority
 limits, stale/invalid handles, and MIDI position through play, pause, resume,
 stop and device reinitialization. It does not record the desktop audio mix.
+It also verifies that audio cannot implicitly initialize the runtime, that the
+heap survives device shutdown/recreation, and that final runtime teardown is
+idempotent. Common SDL builds now compile the extracted FX CVAR handler too;
+its previously missing declaration of FX core initialization state is fixed.
 
 Production runs can be tested with a hidden normal window and `--sound`.
 `--headless` deliberately disables effects and music even when `--sound` is

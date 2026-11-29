@@ -9,6 +9,7 @@
 #include "build_v5.h"
 #include "game.h"
 #include "ld_game.h"
+#include "ld_runtime.h"
 
 enum {
     ATTRACT_FRAME_LIMIT = 10000,
@@ -47,6 +48,7 @@ static void cleanup(void)
         return;
     ld_audio_shutdown();
     ld_platform_shutdown();
+    ld_runtime_shutdown();
     platform_initialized = 0;
 }
 
@@ -180,7 +182,9 @@ int main(int argc, char **argv)
         fputs("usage: attract-integration <assets-dir> <fresh-userdir>\n", stderr);
         return 2;
     }
+    ld_runtime_init();
     if (ld_platform_init(argv[1], argv[2], 1) != 0) {
+        ld_runtime_shutdown();
         fputs("attract integration: native headless platform initialization failed\n", stderr);
         return 1;
     }

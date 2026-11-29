@@ -311,6 +311,7 @@
     <ClCompile Include="..\..\source\build\src\polymost.cpp" />
     <ClCompile Include="..\..\source\build\src\pragmas.cpp" />
     <ClCompile Include="..\..\source\build\src\divsupport.cpp" />
+    <ClCompile Include="..\..\source\build\src\startup_output.cpp" />
     <ClCompile Include="..\..\source\build\src\rawinput.cpp">
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>

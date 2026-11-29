@@ -1,5 +1,15 @@
 # LameDuke32 validation tools
 
+## Common product build and receipts
+
+`tools/build_lameduke.py` invokes GNUmakefile/Common.mak through `native_build.py`.
+Source selection, compiler flags, dependencies and linking belong to the make
+graph; Python retains test orchestration and build metadata. `build_metadata.py`
+records the effective components/commands, compiler versions, source/header/object
+hashes and executable hash. Debug/release profiles remain separate, and normal
+make dependency files track historical nested source directories as well as
+shared headers. `--clean` preserves archived executables and validation receipts.
+
 ## Deterministic native behavior
 
 Original undefined behavior has explicit native rules described in

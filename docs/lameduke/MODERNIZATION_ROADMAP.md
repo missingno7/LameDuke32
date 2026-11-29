@@ -1,0 +1,256 @@
+# LameDuke32 integration roadmap — architecture review
+
+Review baseline: `148e13762`, 2026-11-29. This is the proposed next-phase
+architecture, not a claim that these integrations are implemented.
+
+Confirmed release choices: Windows x64 first, Linux portability checked early;
+a versioned native save format, with original DOS save import deferred.
+The reconstruction repository remains read-only.
+
+Implementation checkpoint after acceptance: the shared make component graph,
+world-independent host/startup-output dependencies and application-owned runtime
+lifetime are integrated. The private Python product compiler graph is removed.
+This is the first cutover within the foundation work; canonical portable state,
+the full x64 game, shared window frontend and settings/content models remain
+pending. See [ARCHITECTURE.md](ARCHITECTURE.md) for the implemented boundaries
+and [VALIDATION.md](VALIDATION.md) for checkpoint evidence. The assessment below
+records the reviewed baseline and intended acceptance gates.
+
+## Assessment
+
+The proposed destination is right, but the nine stages hide several dependencies.
+Shared infrastructure is not a single ready-made library: the existing engine
+component owns both host services and the modern world. LameDuke must consume
+the former without acquiring the latter. Configuration and content identity
+need to precede their UI; pointer-independent state needs to accompany x64;
+render-effect separation must precede widescreen as well as independent FPS.
+Launcher work need not wait for the entire custom-content menu. A basic v5
+editor need not wait for Polymost.
+
+The current gameplay-validation milestone is complete for the recorded corpus,
+subject to its documented intentional original-UB and cosmetic differences.
+Keep those raw results and their classifications. This does not certify future
+input formats, sound-enabled simulation, arbitrary presentation schedules or
+save/load continuation; those need their own regression coverage.
+
+## Intended ownership
+
+* **Shared runtime:** build/platform initialization, allocator and logging
+  lifetime, events, windows, monotonic time, input devices, VFS, configuration
+  primitives, indexed framebuffer presentation, AudioLib and device enumeration.
+* **LameDuke core:** 32-bit gameplay arithmetic, historical world and collision,
+  both v5 neighbor pairs, heightmaps, CON, actor state, original demo decoding,
+  logical simulation clocks and historical sound/gameplay rules.
+* **LameDuke integration:** game actions, settings definitions, content profile,
+  level requests, portable state schema, input translation, menu definitions,
+  launcher data and renderer adaptation. These are permanent game-specific
+  responsibilities, not automatically technical debt.
+
+Do not introduce a second authoritative world to satisfy modern Build APIs.
+Do not repeatedly convert v5 geometry through v7. Extract narrow shared service
+interfaces with existing consumers migrated to them, rather than providing
+dummy engine globals or copying a second platform backend into LameDuke.
+
+### Existing components: actual reuse boundary
+
+| Component | Reuse and required work |
+|---|---|
+| GNUmakefile/Common.mak | Reuse toolchain/platform/options/dependency machinery. Split host-service dependencies from the implicit full `engine` dependency. Retire the private Python product build; retain Python validation and receipts. |
+| Shared baselayer/SDL2 or Windows frontend | Refactor world-dependent initialization and drawing hooks. SDL2 is the existing default backend and the proposed first integration path; verify its service boundary before committing to backend-specific implementation. This does not require writing a new LameDuke SDL backend. |
+| Allocator/logging/async/division/mutex services | Several already link through AudioLib. Move application lifetime out of audio ownership before adding VFS/input/video consumers. Allocation ownership must be explicit; the historical tile-cache policy can remain separate. |
+| VFS, kplib, klzw | Real O0/O2 pilot already passes. Integrate the existing default VFS configuration, mount order and writable domains. Cover all descriptor operations, not just open; migrate the few stdio asset reads explicitly. Do not add a second mini-VFS or a silent CRT fallback. |
+| MACT controls | Reuse device collection, bindings, sensitivity, analog/deadzone machinery. Supply LameDuke actions and command translation; do not copy Duke/RR movement formulas. |
+| SCRIPTLIB and OSD/CVAR | Reuse parser/registry/dispatch APIs. OSD currently couples registry and drawing to Build; separate those dependencies. Define one LameDuke settings catalog rather than copying RR's complete configuration schema. |
+| AudioLib | Already the production effects/MIDI implementation. Extend shared device/configuration support and preserve logical game voice semantics; no new mixer or original DOS audio-library port is needed. |
+| softsurface/glsurface | Reuse indexed framebuffer conversion/scaling or upload after dependency cleanup. GPU presentation of a software image is distinct from hardware world rendering and from true higher world resolution. |
+| Menus | RR/Duke and Blood menus are game-specific systems, not a universal drop-in settings library. Reuse appropriate widgets, lists, controls and services; keep LameDuke definitions, callbacks, fonts and visual identity. Avoid importing Duke's menu/global graph or inventing a universal framework solely for this port. |
+| Startup launcher | Reuse platform dialog infrastructure and useful layout/control code. RR's controller directly uses its game configuration and group scanner, so adapt it to the same content/settings/video models as LameDuke. |
+| Mapster32/RRMapster32 | Reuse editor/platform/UI capabilities, but modern world-array assumptions require real adaptation. Establish v5 lossless editing feasibility before promising a small loader patch. |
+
+## Foundational contracts missing from the original ordering
+
+### Portable state, serialization and reference semantics
+
+Windows x64 is not a compiler-flag change. Current code stores framebuffer/tile
+addresses and CON references in `long`; actor cells mix numbers with script
+references. Packed player state contains `char *music`. The trace exporter
+assumes 32-bit pointers and raw historical extents. Windows LLP64 and Linux LP64
+expose different mistakes.
+
+Use fixed-width game values, typed host pointers, and explicit script/asset/world
+references. Keep on-disk v5 records distinct from native pointer-bearing runtime
+records; preserve original numeric widths and deterministic arithmetic. Share
+the portable field/reference descriptions between trace export and saves where
+appropriate without forcing both to have the same file format. Decode old DOS
+captures into that semantic comparison model; never replace the raw evidence.
+
+Native saves need explicit endianness, schema versions, bounded lengths and
+indices, content identity and stable references. Rebuild device handles and
+presentation caches after load. Load into validated state before replacing a
+live session, and write through a temporary file with final replacement.
+Continuation after load must preserve RNG, CON execution, animations, actor
+links, clocks and any logical sound state that affects gameplay. Configuration
+and physical device state are not saved gameplay state.
+
+### One configuration and content model
+
+CLI, CVARs, menus and launcher must read/write one typed settings owner with
+defaults, validation and explicit application/restart behavior. Keep persisted
+user choices separate from temporary launch overrides and effective runtime
+state. Import historical settings once where useful; do not keep SETUP.DAT,
+USERDEFS.TMP and a new config as competing live authorities. Project only needed
+legacy fields into the game. High scores/progress belong to their own data.
+
+Resolve content before CON compilation: asset discovery, ordered mounts,
+mod/profile identity and CON/ART/map fingerprints. One level request represents
+built-in episode/level or a user map, with the required content context. CLI,
+menu, demos, saves, launcher and editor playtest consume that model. Replace
+the current `--load-map` L1 filename alias at this layer; the browser comes later.
+Content reload must invalidate references/caches consistently.
+
+Choose normal user profile paths and an explicit portable mode. The current
+build-tree user directory and blanket ban on writes beneath the data root do
+not constitute a finished install/profile policy. Asset reads and permitted
+user writes need distinct APIs and ownership, even in a portable installation.
+
+### Modern input and replay
+
+The old eight-byte demo command cannot represent arbitrary analog mouse pitch.
+Keep its decoder and historical interpretation, and add a versioned native
+command/replay format for modern controls. Both feed the same core through an
+explicit adapter. Mouse aiming must not mutate unrecorded gameplay state through
+a separate side channel. MACT already owns sensitivity variables; avoid an
+accidental second multiplier.
+
+Device polling and command consumption have separate rates. Sample commands at
+the simulation boundary; define focus/menu/pause transitions and clear held
+states on device loss. Retain LameDuke movement, turn and aiming semantics rather
+than inheriting later Duke formulas. Multiplayer remains a separate future
+project; the current network stubs do not become a supported protocol.
+
+### Presentation and logical audio effects
+
+Rendering is not passive today. `displayrooms` invokes wall/camera animation;
+wall animation consumes RNG, sprite animation writes sprite flags and actor
+cells, and visible tiles drive effects. Widescreen changes visibility even at
+the same FPS. Therefore high resolution/widescreen cannot safely precede this
+audit merely because interpolation comes later.
+
+Separate authoritative effect progression from presentation and establish a
+documented schedule consistent with the reference path. Extra draws and changed
+viewports must not change gameplay/RNG. Keep the exact original demo schedule
+as a permanent regression profile. Where historical effects fundamentally
+depend on drawing, document and validate the chosen semantics; do not hide
+differences with masks or make a second invisible legacy render the permanent
+way to consume RNG. Presentation caches may still update lazily.
+
+Audio also has gameplay observations: the presence of sound 32 affects a sector
+effector's passenger movement. The existing main DOS differential corpus runs
+without audio. Preserve and test the logical voice/priority/completion contract
+before device restarts or unavailable devices can affect it. Host mixing and
+MIDI sequencing must never drive the logical game clock. Extend the existing
+adapter based on measured semantics rather than assuming audio is purely visual.
+
+## Save compatibility in the other ports
+
+These findings come from local source and git history, not from successful
+fixture imports. Distinguish a DOS importer, an older native-format reader and
+starting a new level using metadata from an incompatible save.
+
+| Port | Current implementation and history | Consequence for LameDuke |
+|---|---|---|
+| NBlood | `loadsave.cpp` requires `NBSV`, BYTEVERSION (currently 109) and selected-INI CRC. It does not accept the original DOS marker. The early WIP loader used `DULB`, BloodVersion `0x115` and release 4, with unfinished fields. `3fea5a39f` replaced that legacy-layout path with the native marker/version in February 2019; it was not retained as an importer. Selected resource pointers are rebuilt from IDs or reallocated, rather than generically relocated. | Mature port integration does not imply original-save support. Rebuilding runtime resources from stable references is useful; its raw-structure stream is not our desired portable schema. |
+| Rednukem (and its EDuke32 save framework) | `sv_loadheader` accepts `E32SAVEGAME`/`EDuke32SAVE`, checks native format/content versions and pointer size. `G_Util_PtrToIdx` explicitly notes incomplete 32/64 compatibility. The RR import already used that native framework. Recognizing an old EDuke32 marker is not DOS save support. Older compatibility work can extract episode/level/skill to start a new game; that is not resuming the saved world. | Reuse useful compression/I/O and descriptor ideas, not its game schema or pointer-width dependence. |
+| PCExhumed | The active menu path reads `savgamea.sav`: 125 bytes of names, then raw current `GameStat` records containing player/checkpoint data, and starts the saved level. This is not a mid-level world snapshot. Its legacy-shaped record is not a verified DOS importer: `GameStat` still says “should be 75 bytes”, but embeds `Player`, which later acquired native aiming/interpolation fields (`c1392210d`, `c461fa9fb`), while loading uses current `sizeof`. Separate `save.cpp` EXSV/version-9999 snapshot work must not be mistaken for this active menu path. | A historical filename or packing comment is insufficient evidence of original-save compatibility. Freeze file schemas independently of runtime structs and verify actual fixtures. |
+
+For LameDuke, do not keep the raw `saveplayer/loadplayer` implementation as a
+second shipping save system. Its process pointers are unsafe even across x86
+processes. Introduce the native schema first. Later, a read-only DOS importer
+should decode explicit historical layouts, relocate only understood references,
+validate companion board/content data, and produce canonical native state.
+Unknown or unrecoverable references require a precise rejection, not guessing
+addresses. Test load-and-continue against original saves before claiming support;
+never overwrite the user's original files. This remains deferred, as agreed.
+
+## Relevant integration history
+
+The other ports offer precedents, not a universal order to copy:
+
+* RR's large initial import (`314bde31b`, June 2019) already targeted modern
+  Build; the immediate engine-demo quirk change (`292ca182c`) shows deliberate
+  compatibility integration. LameDuke's earlier world ABI makes replacing its
+  engine a materially different task.
+* NBlood introduced Watcom-compatible random behavior early (`52a168e29`) and
+  replaced a QAV sprite pointer with an index during x64 work (`cecb71796`).
+  Shared host integration and historical semantics were separate concerns.
+* VFS was extracted from cache1d in `f6c259284`/`76d1d4cdc` in October 2019.
+  This supports extracting genuine shared services with existing APIs and
+  consumers, rather than importing unrelated world code.
+* Indexed software upscaling (`67d3b531e`, July 2018) preceded later presentation
+  refinements. It is a useful permanent capability, distinct from increasing
+  the software renderer's actual viewport.
+* MACT sensitivity CVAR ownership moved into the common controls in
+  `b51b55346`; input scaling evolved in `f7587bdaa`. Copying older per-game
+  settings/input code wholesale would reproduce duplication and assumptions
+  that shared infrastructure has already changed.
+
+## Revised milestones and acceptance gates
+
+Each cutover removes its superseded production path in the same milestone.
+Keep regression profiles and supported project backend choices; do not keep
+automatic private fallbacks when a new shared service fails.
+
+| Milestone | Deliverable | Acceptance criteria |
+|---|---|---|
+| **0. Integration contracts and portable regression state** | Fix runtime ownership, service dependency graph, fixed-width/reference types, settings/content models and canonical trace schema. Define native save and command versions. | Existing raw DOS evidence remains readable; old and canonical exports agree semantically on the corpus; no expanded masks. Document target-owned globals and shared initialization/shutdown order. No requirement to finish every serializer before starting the host work. |
+| **1. Shared runtime/build and x64 foundation** | Integrate through Common/GNU components; shared window/event/time/indexed presentation; application-owned heap/logging; replace address-in-long storage. | Windows x64 builds and runs all 29 maps and 83 recordings with the existing classifications; x86/x64 semantic traces agree. Early Linux LP64 build/portability checks, followed by a headless replay smoke check when runtime is available. Existing affected port consumers compile/link; exercise representative shared-service paths. Retire private product recipe, DIB/event loop and duplicate pacing ownership. |
+| **2. Filesystem, settings, content and native saves** | Production shared VFS, profile/write paths, single settings owner, content discovery/mounts, unified level request, portable save/load. | Loose/archive reads preserve bytes and documented precedence; profile and portable installs write only intended files; CLI/config/CVAR agree after restart. Built-in and explicit user maps use one loading route. Save in one process, load in another, then compare continued commands/state, including active CON/animations; reject wrong content, truncated and unsupported saves cleanly. Eliminate L1 alias, CRT asset resolver and raw native save path. |
+| **3. Shared controls and usable settings UI** | MACT actions/bindings, mouse aim/sensitivity, joystick/gamepad, native replay commands. A small set of final menu definitions edits the real settings model. | Rebinding persists; focus/menu/hotplug transitions leave no stuck actions; native recorded controls replay deterministically. Original DMO semantics and corpus remain unchanged. Remove bootstrap key/mouse polling from production ownership; retain original-menu behavior where still intentionally used. |
+| **4. Device services and complete frontends** | Audio/video mode enumeration and reconfiguration; fullscreen and aspect-correct classic presentation; LameDuke settings menus, startup launcher and map/mod browser on common models. | Launcher and menus select the same effective content/options; discovery works when the executable is placed with original assets; cancellation and device recreation are recoverable. Audio restart preserves logical sound behavior and timing. No parallel launcher configuration or level-loader path. Higher physical output resolution here may still present the classic logical framebuffer. |
+| **5. Render-effects boundary and modern software viewport** | Separate authoritative effects from draws; dynamic viewport/pitch/buffers, true higher resolution, widescreen/FOV, HUD/UI scaling and correct aspect. | Original reference-profile demos retain classifications. Repeated/omitted extra presentations and multiple resolutions/aspects preserve canonical gameplay/RNG for the same commands; verify cameras, mirrors, heightmaps, water and palette effects visually. Document any necessary semantic decision with raw before/after evidence. No fixed-320 buffer indexing outside an explicit classic profile. |
+| **6. Interpolation and independent presentation** | Interpolate presentation snapshots without modifying authoritative state; independent frame pacing. | Identical command streams produce identical state at low/high/variable FPS. Verify discontinuities, teleports, moving sectors, cameras and focus/pause behavior; avoid interpolation across invalidated references. |
+| **7. Adapted Polymost** | Hardware renderer over LameDuke-native world/render data, sharing GL/platform/texture utilities where appropriate. | No modern collision/CON/world substitution; match historical geometry, dual neighbors, masking, slopes/heightmaps and palette behavior. Renderer switching leaves simulation invariant; retain the software renderer as a supported option. |
+| **Editor track: LameMapster32** | Feasibility work after milestone 0; implementation after portable v5 world/I/O/content services are stable. Can run beside milestones 3–7. | Lossless no-edit v5 round trips, preservation of unknown fields and both neighbor pairs, valid edited topology, historical heightmap/effect support and playtest through the same content/level request. Do not silently convert to v7. Basic editing is not gated on Polymost. |
+
+Milestones 1 and 2 may overlap after ownership/type contracts settle. Launcher
+and browser views can be developed as soon as milestone 2's models and the
+relevant mode/device services exist; they need not wait for every milestone 3
+control. Milestone 5's effect audit should start early, but its renderer changes
+remain gated on the deterministic boundary. This is a dependency order, not a
+requirement to assign separate teams or maintain half-integrated backends.
+
+## Existing debt and what stays
+
+Remove the private build graph, monolithic Win32 host, duplicate pacing logic,
+audio-owned shared lifetime, filename alias, raw pointer-based saves, competing
+settings persistence and fixed-buffer assumptions at their cutovers. Convert
+successful service pilots into ordinary component/integration checks; keep their
+receipts and use Python to orchestrate validation, not as a second product build.
+
+Keep the historical world/CON/collision/raster semantics, explicit deterministic
+original quirks and documented UB policies. Keep the AudioLib semantic adapter,
+LameDuke action mapping, original DMO decoder, native v5/editor adaptation and
+LameDuke menu/save definitions. Those encode actual differences; forcing them
+into Duke/RR implementations would be more complicated and less maintainable.
+
+No further user preference is blocking this proposal. Backend extraction,
+serialization details and model APIs are implementation decisions to prove with
+small real-library changes. Original-save import and multiplayer remain deferred;
+neither justifies delaying the shared runtime or duplicating a temporary system.
+
+## Source anchors
+
+* Build/runtime: `GNUmakefile` (LameDuke dispatch, getdeps, engine/MACT/AudioLib/RR
+  components), `Common.mak` (backend defaults), `tools/build_lameduke.py`,
+  `source/lameduke/platform/{main.c,win32.c,shared_audio.cpp}`.
+* State: `source/lameduke/include/ld_platform.h`, `engine/build.h`,
+  `game/{records.h,gamedef.c,game.c}`, `validation.c`.
+* Input/presentation: `source/lameduke/game/{player.c,game.c,sector.c}`,
+  `source/mact/src/control.cpp`, `source/build/src/{timer.cpp,osd.cpp,softsurface.cpp,glsurface.cpp}`.
+* Frontends: `source/rr/src/{config.cpp,startwin.game.cpp,game.cpp,menus.cpp}`,
+  `source/duke3d/src/menus.cpp`, `source/mact/src/scriplib.cpp`.
+* Saves: `source/blood/src/{loadsave.cpp,common_game.h,seq.cpp,eventq.cpp}`,
+  `source/rr/src/{savegame.cpp,savegame.h}`,
+  `source/exhumed/src/{menu.cpp,menu.h,player.h,save.cpp,exhumed.cpp}`.
+* Existing validation and audio limits: [VALIDATION.md](VALIDATION.md),
+  [UNDEFINED_BEHAVIOR.md](UNDEFINED_BEHAVIOR.md), [AUDIO.md](AUDIO.md).

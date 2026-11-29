@@ -16,6 +16,7 @@
 #include "music.h"
 #include "sndcards.h"
 #include "ld_audio.h"
+#include "ld_runtime.h"
 
 namespace {
 
@@ -59,7 +60,8 @@ void fail(const char *message)
         ld_fx_shutdown();
         fx_active = false;
     }
-    ld_audio_release_host();
+    ld_audio_reset();
+    ld_runtime_shutdown();
     if (audio_window != nullptr) {
         DestroyWindow(audio_window);
         audio_window = nullptr;
@@ -193,7 +195,7 @@ void check_callback_delivery(void)
 
 } // namespace
 
-extern "C" void *ld_audio_window_handle(void)
+extern "C" void *ld_window_handle(void)
 {
     return audio_window;
 }
@@ -217,6 +219,12 @@ int main(int argc, char **argv)
         return 2;
     }
     main_thread_id = GetCurrentThreadId();
+    // Device APIs reject a missing application runtime instead of owning it.
+    FxDeviceRecord uninitialized_device = {};
+    require(ld_fx_setup_card(ASS_DirectSound, &uninitialized_device) != 0,
+            "audio implicitly initialized the application runtime");
+    ld_runtime_init();
+    const sm_allocator process_heap = g_sm_heap;
     create_hidden_window();
 
     const std::string assets = argv[1];
@@ -431,6 +439,10 @@ int main(int argc, char **argv)
 
     /* Devices may be shut down and recreated while the shared process host
      * remains alive. Releasing host services is final process teardown only. */
+    ld_audio_reset();
+    require(ld_runtime_ready() && g_sm_heap == process_heap,
+            "audio shutdown released the application heap");
+    void *surviving_allocation = Xmalloc(64);
     require(init_audio() == 0, "DirectSound/WinMM reinitialization failed");
     require(ld_fx_set_callback(audio_integration_callback) == 0,
             "cannot restore the sound callback after reinitialization");
@@ -445,8 +457,13 @@ int main(int argc, char **argv)
     music_active = false;
     require(ld_fx_shutdown() == 0, "reinitialized FX shutdown failed");
     fx_active = false;
-    ld_audio_release_host();
+    ld_audio_reset();
+    require(g_sm_heap == process_heap, "audio restart replaced the application heap");
+    Xfree(surviving_allocation);
     check_callback_delivery();
+    ld_runtime_shutdown();
+    require(!ld_runtime_ready() && g_sm_heap == nullptr, "application heap teardown failed");
+    ld_runtime_shutdown();
     DestroyWindow(audio_window);
     audio_window = nullptr;
 

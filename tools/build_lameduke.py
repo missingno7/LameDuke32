@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Build the isolated historical LameDuke target without modern Build's ABI."""
+"""Build through GNUmakefile, or orchestrate LameDuke regression harnesses."""
 from __future__ import annotations
 import argparse
-import concurrent.futures
 import hashlib
 import json
 import os
@@ -11,7 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from lameduke import shared_audio_build
+from lameduke import native_build
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "source" / "lameduke"
@@ -86,20 +85,15 @@ def main() -> int:
                         help="exercise shared audio with real devices, a hidden window and original assets")
     parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
     args = parser.parse_args()
-    if args.clean:
-        # Every deletion is checked against the single explicit object directory.
-        target = OBJECTS.resolve()
-        if target != (ROOT.resolve() / "obj" / "lameduke"):
-            raise RuntimeError("unexpected clean target")
-        if target.exists():
-            shutil.rmtree(target)
-        return 0
     compiler = shutil.which(args.cc) or args.cc
     # GCC's cc1 and the linked x86 executable need the matching MSYS2 DLLs.
     os.environ["PATH"] = str(Path(compiler).resolve().parent) + os.pathsep + os.environ.get("PATH", "")
     machine = subprocess.check_output([compiler, "-dumpmachine"], text=True).strip()
     if not machine.startswith(("i686-", "i386-")) or "mingw" not in machine:
         parser.error("bootstrap requires i686-w64-mingw32 GCC; pointer-bearing records are not x64-safe yet")
+    if args.clean:
+        native_build.build(compiler, args.release, args.jobs, "cleanlameduke")
+        return 0
     OBJECTS.mkdir(parents=True, exist_ok=True)
     common = ["-std=gnu99", "-DLAMEDUKE_NATIVE=1", "-g", "-O2" if args.release else "-O0",
               "-funsigned-char", "-fwrapv", "-fno-strict-aliasing", "-fcommon",
@@ -217,47 +211,17 @@ def main() -> int:
         print("LameDuke IDIV overflow trap checks passed", flush=True)
         return 0
     if args.test_audio_assets:
-        cxx, audio_objects, _, metadata = shared_audio_build.build(compiler, args.release, args.jobs)
+        plan = native_build.build(compiler, args.release, args.jobs, "lameduke-audio")
+        metadata = plan["components"]["ldbridge"]
         test_exe = OBJECTS / "audio-integration-test.exe"
-        command = [cxx, *metadata["flags"], str(SOURCE / "tests" / "audio_integration.cpp"),
-                   *(str(p) for p in audio_objects), "-o", str(test_exe),
-                   *shared_audio_build.link_flags()]
+        command = [*metadata["compile"], str(SOURCE / "tests" / "audio_integration.cpp"),
+                   *(str(p) for p in native_build.objects(plan, ("ldbridge", "ldaudio", "host", "startup"))),
+                   "-o", str(test_exe), *native_build.link_flags(plan)]
         subprocess.run(command, check=True)
         return subprocess.run([str(test_exe), str(args.test_audio_assets.resolve())],
                               check=False).returncode
-    sources = sorted(SOURCE.rglob("*.c"))
-    sources = [p for p in sources if "tests" not in p.parts]
-    sources.append(SHARED_MOUSE)
-    headers = sorted(SOURCE.rglob("*.h")) + [SHARED_MOUSE_HEADER]
-    header_digest = hashlib.sha256(b"".join(p.read_bytes() for p in headers)).hexdigest()
-    errors = []
-
-    def compile_one(source: Path):
-        shared = source == SHARED_MOUSE
-        relative = Path("shared") / source.name if shared else source.relative_to(SOURCE)
-        obj = OBJECTS / relative.with_suffix(".o")
-        obj.parent.mkdir(parents=True, exist_ok=True)
-        flags = common[:]
-        if not shared and source.parent.name != "platform":
-            flags += ["-include", str(SOURCE / "include" / "ld_platform.h")]
-        command = [compiler, *flags, "-c", str(source), "-o", str(obj)]
-        digest = hashlib.sha256((json.dumps(command) + header_digest).encode() + source.read_bytes()).hexdigest()
-        stamp = obj.with_suffix(".sha256")
-        if not obj.exists() or not stamp.exists() or stamp.read_text() != digest:
-            result = subprocess.run(command, capture_output=True, text=True)
-            print(f"CC {source.relative_to(ROOT)}", flush=True)
-            if result.stderr:
-                print(result.stderr, file=sys.stderr, flush=True)
-            if result.returncode:
-                return obj, result.returncode
-            stamp.write_text(digest)
-        return obj, 0
-
-    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
-        results = list(pool.map(compile_one, sources))
-    if any(code for _, code in results):
-        return 1
-    cxx, audio_objects, audio_sources, audio_metadata = shared_audio_build.build(compiler, args.release, args.jobs)
+    target = "lameduke-objects" if args.compile_only or args.test_attract_assets else "lameduke32"
+    plan = native_build.build(compiler, args.release, args.jobs, target)
     if args.compile_only:
         return 0
     if args.test_attract_assets:
@@ -266,31 +230,14 @@ def main() -> int:
         harness = OBJECTS / "attract-integration.o"
         subprocess.run([compiler, *common, "-c", str(SOURCE / "tests" / "attract_integration.c"),
                         "-o", str(harness)], check=True)
-        command = [cxx, "-g", str(harness),
-                   *(str(obj) for obj, _ in results if obj != OBJECTS / "platform" / "main.o"),
-                   *(str(p) for p in audio_objects), "-o", str(test_exe),
-                   *shared_audio_build.link_flags()]
+        objects = [obj for obj in native_build.objects(plan)
+                   if obj != ROOT / plan["components"]["ldplatform"]["objects"][
+                       plan["components"]["ldplatform"]["sources"].index("source/lameduke/platform/main.c")]]
+        command = [*plan["compilers"]["CXX"]["command"], "-g", str(harness),
+                   *(str(obj) for obj in objects), "-o", str(test_exe), *native_build.link_flags(plan)]
         subprocess.run(command, check=True)
         return subprocess.run([str(test_exe), str(args.test_attract_assets.resolve()), str(userdir)],
                               check=False).returncode
-    output = ROOT / "lameduke32.exe"
-    command = [cxx, "-g", "-o", str(output), *(str(obj) for obj, _ in results),
-               *(str(p) for p in audio_objects), *shared_audio_build.link_flags()]
-    print("LINK lameduke32.exe", flush=True)
-    result = subprocess.run(command)
-    if result.returncode:
-        return result.returncode
-    (OBJECTS / "build.json").write_text(json.dumps({
-        "compiler": subprocess.check_output([compiler, "--version"], text=True).splitlines()[0],
-        "machine": machine, "flags": common,
-        "sources": {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources + audio_sources},
-        "headers": {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in headers},
-        "shared_audio": audio_metadata,
-        "link_command": command,
-        "build_tools": {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
-                        for p in [Path(__file__).resolve(), Path(shared_audio_build.__file__).resolve()]},
-        "executable_sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
-    }, indent=2) + "\n")
     return 0
 
 

@@ -115,6 +115,7 @@
 		0008E97719F1AC540091588D /* polymost.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E8FB19F1AC540091588D /* polymost.cpp */; };
 		0008E97819F1AC540091588D /* pragmas.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E8FC19F1AC540091588D /* pragmas.cpp */; };
 		A1D10C0A2026112900000051 /* divsupport.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1D10C0A2026112900000050 /* divsupport.cpp */; };
+		A1D10C0A2026112900000061 /* startup_output.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1D10C0A2026112900000060 /* startup_output.cpp */; };
 		0008E97A19F1AC540091588D /* scriptfile.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E8FE19F1AC540091588D /* scriptfile.cpp */; };
 		0008E97B19F1AC540091588D /* sdlayer.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E8FF19F1AC540091588D /* sdlayer.cpp */; };
 		0008E97E19F1AC540091588D /* smalltextfont.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E90219F1AC540091588D /* smalltextfont.cpp */; };
@@ -223,6 +224,7 @@
 		0013828F19F361B60007DA6C /* voxmodel.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E91F19F1AC540091588D /* voxmodel.cpp */; };
 		0013829119F361B60007DA6C /* pragmas.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E8FC19F1AC540091588D /* pragmas.cpp */; };
 		A1D10C0A2026112900000052 /* divsupport.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1D10C0A2026112900000050 /* divsupport.cpp */; };
+		A1D10C0A2026112900000062 /* startup_output.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1D10C0A2026112900000060 /* startup_output.cpp */; };
 		0013829219F361B60007DA6C /* common.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E8DF19F1AC530091588D /* common.cpp */; };
 		0013829319F361B60007DA6C /* mutex.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E8F719F1AC540091588D /* mutex.cpp */; };
 		0013829519F361B60007DA6C /* crc32.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 0008E8E219F1AC530091588D /* crc32.cpp */; };
@@ -820,6 +822,7 @@
 		0008E8FB19F1AC540091588D /* polymost.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.c; path = polymost.cpp; sourceTree = "<group>"; };
 		0008E8FC19F1AC540091588D /* pragmas.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.c; path = pragmas.cpp; sourceTree = "<group>"; };
 		A1D10C0A2026112900000050 /* divsupport.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.c; path = divsupport.cpp; sourceTree = "<group>"; };
+		A1D10C0A2026112900000060 /* startup_output.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.c; path = startup_output.cpp; sourceTree = "<group>"; };
 		0008E8FE19F1AC540091588D /* scriptfile.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.c; path = scriptfile.cpp; sourceTree = "<group>"; };
 		0008E8FF19F1AC540091588D /* sdlayer.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.c; path = sdlayer.cpp; sourceTree = "<group>"; };
 		0008E90019F1AC540091588D /* sdlkeytrans.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.c; path = sdlkeytrans.cpp; sourceTree = "<group>"; };
@@ -1505,6 +1508,7 @@
 				20E014D923BF366100CC954F /* polymost1Vert.glsl.cpp */,
 				0008E8FC19F1AC540091588D /* pragmas.cpp */,
 				A1D10C0A2026112900000050 /* divsupport.cpp */,
+				A1D10C0A2026112900000060 /* startup_output.cpp */,
 				0008E9D219F1AD9B0091588D /* rev.cpp */,
 				2044C98F1E08A6BC00A8C543 /* screenshot.cpp */,
 				0008E8FE19F1AC540091588D /* scriptfile.cpp */,
@@ -2582,6 +2586,7 @@
 				2044C98A1E08A66B00A8C543 /* palette.cpp in Sources */,
 				0008E97819F1AC540091588D /* pragmas.cpp in Sources */,
 				A1D10C0A2026112900000051 /* divsupport.cpp in Sources */,
+				A1D10C0A2026112900000061 /* startup_output.cpp in Sources */,
 				0008E95C19F1AC540091588D /* common.cpp in Sources */,
 				0008E97319F1AC540091588D /* mutex.cpp in Sources */,
 				2038AE9C1A8F126C0093B7B2 /* md4.cpp in Sources */,
@@ -2748,6 +2753,7 @@
 				0013828F19F361B60007DA6C /* voxmodel.cpp in Sources */,
 				0013829119F361B60007DA6C /* pragmas.cpp in Sources */,
 				A1D10C0A2026112900000052 /* divsupport.cpp in Sources */,
+				A1D10C0A2026112900000062 /* startup_output.cpp in Sources */,
 				206B3A0C1B074F6400E5DBD0 /* jwzgles.c in Sources */,
 				20A63CD223BF23570007D142 /* sjson.cpp in Sources */,
 				20CEFB131E08A86B0077879C /* 2d.cpp in Sources */,

@@ -2,19 +2,15 @@
 # EDuke32 Makefile for GNU Make
 #
 
-# The 1994 engine has its own world ABI. Keep this opt-in target independent
-# of the modern renderer/library dependency graph and preserve existing goals.
-ifneq (,$(filter lameduke32 lameduke32.exe cleanlameduke,$(MAKECMDGOALS)))
-ifneq (,$(filter-out lameduke32 lameduke32.exe cleanlameduke,$(MAKECMDGOALS)))
+# LameDuke uses the same component rules with a separate historical world and
+# object profile. Do not mix incompatible platform profiles in one invocation.
+lameduke_goals := lameduke32 lameduke32.exe lameduke-objects lameduke-audio cleanlameduke
+ifneq (,$(filter $(lameduke_goals),$(MAKECMDGOALS)))
+ifneq (,$(filter-out $(lameduke_goals),$(MAKECMDGOALS)))
 $(error Build historical and modern targets in separate make invocations)
 endif
-PYTHON ?= python
-.PHONY: lameduke32 lameduke32.exe cleanlameduke
-lameduke32 lameduke32.exe:
-	$(PYTHON) tools/build_lameduke.py $(LAMEDUKE_BUILD_FLAGS)
-cleanlameduke:
-	$(PYTHON) tools/build_lameduke.py --clean
-else
+LAMEDUKE_BUILD := 1
+endif
 
 ### Global Profiles
 ifeq ($(FURY),1)
@@ -38,6 +34,11 @@ o := o
 ### Directories
 source := source
 obj := obj
+ifeq (1,$(LAMEDUKE_BUILD))
+    obj := obj/lameduke/native$(BITS)/$(if $(filter 0,$(RELEASE)),debug,release)
+    # Keep diagnostics available in both historical validation profiles.
+    STRIP :=
+endif
 
 ### Functions
 # Some of this still needs work--"getfiltered" takes a list of files and strips the paths off of them,
@@ -47,7 +48,7 @@ define parent
 $(word 1,$(subst _, ,$1))
 endef
 define expandobjs
-$$(addprefix $$($$(call parent,$1)_obj)/,$$(addsuffix .$$o,$$(basename $$($1_objs) $$($1_rsrc_objs) $$($1_gen_objs))))
+$(addprefix $($(call parent,$1)_obj)/,$(addsuffix .$o,$(basename $($1_objs) $($1_rsrc_objs) $($1_gen_objs))))
 endef
 define expandsrcs
 $(addprefix $($(call parent,$1)_src)/,$($1_objs)) $(addprefix $($(call parent,$1)_rsrc)/,$($1_rsrc_objs)) $(addprefix $($(call parent,$1)_obj)/,$($1_gen_objs))
@@ -56,7 +57,7 @@ define expanddeps
 $(strip $1 $(foreach j,$1,$(call $0,$($j_deps))))
 endef
 define getdeps
-$(call expanddeps,$1_$2 $(common_$2_deps) engine)
+$(call expanddeps,$1_$2 $(common_$2_deps) $(if $(filter undefined,$(origin $1_world)),engine,$($1_world)))
 endef
 define getfiltered
 $(filter-out $(strip $($1_excl)), $(subst $($1_src)/, ,$(wildcard $($1_src)/$2)))
@@ -269,6 +270,24 @@ endif
 
 #### BUILD Engine
 
+#### World-independent host services
+
+host := build
+host_root := $(source)/build
+host_src := $(host_root)/src
+host_obj := $(obj)/host
+host_cflags :=
+host_objs := async_support.cpp compat.cpp fix16.cpp loguru.cpp mutex.cpp \
+    divsupport.cpp smmalloc.cpp smmalloc_generic.cpp smmalloc_tls.cpp
+ifeq ($(PLATFORM),WINDOWS)
+    host_objs += winerror.cpp
+endif
+
+startup := build
+startup_src := $(host_src)
+startup_obj := $(obj)/startup
+startup_objs := startup_output.cpp
+
 engine := build
 
 engine_root := $(source)/$(engine)
@@ -278,7 +297,7 @@ engine_obj := $(obj)/$(engine)
 
 engine_cflags :=
 
-engine_deps :=
+engine_deps := host startup
 
 ifneq (1,$(SDL_TARGET))
     engine_deps += imgui
@@ -310,6 +329,9 @@ engine_tools_objs := \
     smmalloc_tls.cpp \
     vfs.cpp \
 
+engine_tools_objs := $(filter-out $(host_objs),$(engine_tools_objs))
+engine_tools_deps := host
+
 engine_excl := \
     a-c.cpp \
     sdlayer12.cpp \
@@ -317,6 +339,8 @@ engine_excl := \
     startgtk.editor.cpp \
     startwin.editor.cpp \
     $(engine_editor_objs) \
+    $(host_objs) \
+    $(startup_objs) \
 
 ifeq (1,$(USE_OPENGL))
     engine_deps += glad
@@ -702,7 +726,10 @@ ifeq ($(PLATFORM),DARWIN)
 endif
 
 ifeq ($(PLATFORM),WINDOWS)
-    LIBS += -lFLAC -ldsound
+    ifneq (0,$(HAVE_FLAC))
+        LIBS += -lFLAC
+    endif
+    LIBS += -ldsound
     duke3d_game_objs += winbits.cpp
     duke3d_game_rsrc_objs += gameres.rc
     duke3d_editor_rsrc_objs += buildres.rc
@@ -1236,6 +1263,10 @@ endif
 
 #### Includes
 
+ifeq (1,$(LAMEDUKE_BUILD))
+    include source/lameduke/Makefile
+endif
+
 COMPILERFLAGS += \
     -MP -MMD \
     -I$(engine_inc) \
@@ -1273,6 +1304,8 @@ games := \
 
 libraries := \
     audiolib \
+    host \
+    startup \
     engine \
     glad \
     imgui \
@@ -1295,6 +1328,11 @@ components := \
     $(games) \
     $(libraries) \
     tools \
+
+ifeq (1,$(LAMEDUKE_BUILD))
+    games += lameduke
+    components += lameduke ldplatform ldbridge ldaudio ldmouse
+endif
 
 roles := \
     game \
@@ -1333,7 +1371,7 @@ start:
 tools: $(addsuffix $(EXESUFFIX),$(tools_targets)) | start
 	@$(call LL,$^)
 
-$(games): $$(foreach i,$(roles),$$($$@_$$i)$(EXESUFFIX)) | start
+$(games): $$(foreach i,$(roles),$$($$@_$${i}_output_dir)$$($$@_$$i)$(EXESUFFIX)) | start
 	@$(call LL,$^)
 
 ebacktrace: $(ebacktrace_dll) | start
@@ -1351,7 +1389,7 @@ endif
 
 define BUILDRULE
 
-$$($1_$2)$$(EXESUFFIX): $$(foreach i,$(call getdeps,$1,$2),$$(call expandobjs,$$i)) $$($1_$2_miscdeps) | $$($1_$2_orderonlydeps)
+$$($1_$2_output_dir)$$($1_$2)$$(EXESUFFIX): $$(foreach i,$(call getdeps,$1,$2),$$(call expandobjs,$$i)) $$($1_$2_miscdeps) | $$($1_$2_orderonlydeps)
 	$$(LINK_STATUS)
 	$$(call MKDIR,"$$(obj)/$$($1_$2)_dump")
 	$$(RECIPE_IF) $$(LINKER) $$(call LF,$$(obj)/$$($1_$2)_dump) -o $$@ $$^ $$(GUI_LIBS) $$($1_$2_ldflags) $$(LIBDIRS) $$(LIBS) $$(RECIPE_RESULT_LINK)
@@ -1369,6 +1407,7 @@ ifeq ($$(PLATFORM),DARWIN)
 	cp -f "$$($1_$2)$$(EXESUFFIX)" "$$($1_$2_proper).app/Contents/MacOS/"
 endif
 	$$(call RMDIR,"$$(obj)/$$($1_$2)_dump")
+	$$($1_$2_postlink)
 
 endef
 
@@ -1386,7 +1425,7 @@ libklzw$(DLLSUFFIX): $(engine_src)/klzw.cpp
 	$(RECIPE_IF) $(COMPILER_C) -shared -fPIC $< -o $@ $(RECIPE_RESULT_COMPILE)
 
 # to debug the tools link phase, make a copy of this rule explicitly replacing % with the name of a tool, such as kextract
-%$(EXESUFFIX): $(tools_obj)/%.$o $(foreach i,tools $(tools_deps),$(call expandobjs,$i))
+%$(EXESUFFIX): $(tools_obj)/%.$o $(foreach i,$(call expanddeps,tools),$(call expandobjs,$i))
 	$(LINK_STATUS)
 	$(call MKDIR,"$(tools_obj)/$*")
 	$(RECIPE_IF) $(LINKER) $(call LF,$(tools_obj)/$*) -o $@ $^ $(LIBDIRS) $(LIBS) $(RECIPE_RESULT_LINK)
@@ -1410,7 +1449,7 @@ endif
 
 define OBJECTRULES
 
-include $(wildcard $($1_obj)/*.d)
+include $(wildcard $(addprefix $($1_obj)/,$(addsuffix .d,$(basename $($1_objs) $($1_game_objs) $($1_editor_objs) $($1_tools_objs)))))
 
 $$($1_obj)/%.$$o: $$($1_src)/%.nasm | $$($1_obj)
 	$$(COMPILE_STATUS)
@@ -1423,7 +1462,7 @@ $$($1_obj)/%.$$o: $$($1_src)/%.yasm | $$($1_obj)
 $$($1_obj)/%.$$o: $$($1_src)/%.c | $$($1_obj)
 	$$(COMPILE_STATUS)
 	$$(call MKDIR,$$(dir $$@))
-	$$(RECIPE_IF) $$(COMPILER_C) $$($1_cflags) -c $$< -o $$@ $$(RECIPE_RESULT_COMPILE)
+	$$(RECIPE_IF) $$(if $$($1_cc),$$($1_cc),$$(COMPILER_C)) $$($1_cflags) -c $$< -o $$@ $$(RECIPE_RESULT_COMPILE)
 
 $$($1_obj)/%.$$o: $$($1_src)/%.cpp | $$($1_obj)
 	$$(COMPILE_STATUS)
@@ -1498,7 +1537,7 @@ $(foreach i,$(components),$($i_obj)):
 clang-tools: $(filter %.c %.cpp,$(foreach i,$(call getdeps,duke3d,game),$(call expandsrcs,$i)))
 	echo $^ -- -x c++ $(CXXONLYFLAGS) $(COMPILERFLAGS) $(CWARNS) $(foreach i,$(components),$($i_cflags))
 
-$(addprefix clean,$(games)):
+$(addprefix clean,$(filter-out lameduke,$(games))):
 	-$(call RM,$(foreach i,$(roles),$($(subst clean,,$@)_$i)$(EXESUFFIX)))
 	-$(call RMDIR,$($(subst clean,,$@)_obj))
 ifeq ($(PLATFORM),DARWIN)
@@ -1528,4 +1567,3 @@ printutils: printtools
 test: kenbuild
 utils: tools
 veryclean: clean
-endif # isolated historical LameDuke target

@@ -2,6 +2,7 @@
 #include "ld_platform.h"
 #include "ld_game.h"
 #include "ld_validation.h"
+#include "ld_runtime.h"
 #include "records.h"
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -15,6 +16,13 @@ extern struct user_defs ud;
 extern int ldv_register_game_state(void);
 extern void ld_audio_shutdown(void);
 extern void write_userdefs(void);
+
+static void shutdown_application(void)
+{
+    if (ld_runtime_ready()) ld_audio_shutdown();
+    ld_platform_shutdown();
+    ld_runtime_shutdown();
+}
 
 static uint32_t read_u32(const unsigned char *p)
 { return (uint32_t)p[0] | (uint32_t)p[1]<<8 | (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24; }
@@ -102,6 +110,11 @@ int main(int argc, char **argv)
     }
     if ((map && demo_path) || (state_path && !demo_path) || (validate_map && !map)) {
         fprintf(stderr, "Use --state-out with --demo; --validate-map with --load-map.\n"); return 2;
+    }
+    ld_runtime_init();
+    if (atexit(shutdown_application)) {
+        ld_runtime_shutdown();
+        return 3;
     }
     if (ld_platform_init(data, userdir, headless)) ld_fatal("cannot initialize native paths");
     if (demo_path) {
@@ -230,6 +243,6 @@ int main(int argc, char **argv)
     if (schedule && fclose(schedule)) result = 3;
     if (screenshot && ld_save_screenshot(screenshot)) { fprintf(stderr, "Cannot write screenshot\n"); result = 3; }
     if (!demo && !validate_map) write_userdefs();
-    ld_audio_shutdown(); ld_platform_shutdown(); free(demo);
+    free(demo);
     return result;
 }
