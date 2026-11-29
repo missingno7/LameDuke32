@@ -5,11 +5,13 @@
 The original values are available for the first missed-ray differences, but
 the accepted captures do not justify a per-demo table or a simple formula
 from rendered pixels. On a DOS miss, the tracer reads three automatic values
-that `hitscan` leaves untouched. Their contents come from the preceding
-renderer call stack. An exact native compatibility layer is possible only if
-it models those producer writes and the relevant DOS frame / return-address
-lifetime. The current evidence does not establish a smaller, general
-producer model for all render paths.
+that `hitscan` leaves untouched. They are residues from earlier writes to
+reused DOS stack memory. Proven writers include renderer raster code,
+geometry-function temporaries, saved movement arguments, and a legacy return
+address. An exact native compatibility layer is possible only if it models
+those producer writes and the relevant DOS frame / return-address lifetime.
+The current evidence does not establish a smaller, general producer model for
+all call paths.
 
 ## Captured reads
 
@@ -167,6 +169,13 @@ linked address and therefore must come from the selected legacy address
 profile. The two pointer values, especially the stack-local `&dasectnum`,
 depend on actual arguments and logical frame placement.
 
+The demo0 cursor94 writes occurred at 5112.442–5112.444 ms, before the same
+capture's `processinput` interval began at 5119.414 ms. This rules out those
+writes coming from that cursor's `shoot`/`hitscan` call. The writer receipt
+does not record a call chain, so it does not determine whether the prior
+`lintersect` invocation came from `cansee`, `neartag`, an earlier `hitscan`,
+or another caller. Keep that caller attribution unknown.
+
 Together these receipts show that the precise producer is execution-dependent:
 ordinary local temporaries in a geometry helper, saved register arguments in
 movement code, and a legacy return address can all reach the same
@@ -175,6 +184,19 @@ appropriate abstraction is explicit logical DOS stack or equivalent typed
 shadow memory updated by relevant function prologues, locals, and calls. It
 must mark a slot unknown when a native path has no proven/modelled write;
 native C automatic storage is never a fallback.
+
+### Producer-chain coverage boundary
+
+The source has several caller families for these writer functions. `lintersect`
+is called by `cansee`, `hitscan`, and `neartag`; `cansee` is also called from
+actor/game logic. `clipmove` is reached through `movesprite` and direct player,
+game, crane, and premap movement calls. `mvlineasm1` has call sites in wall
+scanning, mask-wall scanning, sprite drawing, and sprite overwrites. These are
+source-level candidate paths, not observed caller chains for the captured
+last-writer events. The current receipts identify final writer PCs and values,
+but do not prove the full call chain or cover every write that can alias the
+three homes. No complete producer-chain coverage proof exists yet; do not
+claim these samples validate a general three-slot shadow model.
 
 This is a concrete candidate for a narrow shadow model, not a verified
 general solution yet. It must be restricted to the matching renderer nesting

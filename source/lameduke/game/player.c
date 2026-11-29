@@ -4,6 +4,7 @@
    BINARY_DERIVED; semantics from DEFS.CON/GAME.CON, raynorpat rebuild, Ken K94s GAME.C and Duke 1.5 PLAYER.C. */
 
 #include "player.h"
+#include "ld_compat.h"
 
 /* The tile IDs used by the prototype and its DEFS.CON. */
 #define SHOTSPARK1 191
@@ -112,7 +113,7 @@ void shoot(short i, short atwith, unsigned char impact)
             + (sprite[i].y - sy) * (sprite[i].y - sy)) > 512)
             return;
         if (sector[sprite[i].sectnum].ceilingz + 2560 <= sprite[i].z
-            || checkhitceiling(sprite[i].sectnum) == 0) {
+            || ld_legacy_checkhitceiling(sprite[i].sectnum) == 0) {
             setsprite(i, sx, sy, sz);
             if (hitwall >= 0) {
                 checkhitswitch(hitwall);

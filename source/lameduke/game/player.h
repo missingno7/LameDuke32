@@ -39,7 +39,9 @@ extern void hitscan(long x, long y, long z, short sectnum, long xv, long yv, lon
 /* COMPILER_STEERED: CLUB keeps the full return register in its unused local. */
 extern int EGS();
 extern long setsprite(short i, long x, long y, long z);
-extern long checkhitceiling(short sect);
+/* The native declaration follows sector.c; ld_legacy_checkhitceiling models
+   the original PLAYER caller's historical long/char ABI mismatch. */
+extern char checkhitceiling(short sect);
 extern void checkhitswitch(short wall);
 extern void checkhitwall(short wall, long x, long y, long z, short weapon);
 extern short findplayer(short i, long *distance);

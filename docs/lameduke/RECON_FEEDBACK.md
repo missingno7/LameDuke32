@@ -52,15 +52,54 @@ historically consumed `distance` as a short. A full demo-6 replay after this
 change retained the same 5,266 paired steps, first difference at cursor 33
 (`sprite[299].x`), first sector-list difference at cursor 4,705, and identical
 per-extent difference counts to the prior run. The bounded write is therefore
-not the cause of the tested demo-6 divergence. Keep this finding separate from
-the pending impact-path investigation; do not infer a broader behavior change
-from the source fix.
+not the cause of the tested demo-6 divergence. The impact-path cause is R4;
+do not infer a broader behavior change from this source-width fix.
+
+### R4 — PLAYER tests the full EAX from a `char` return (confirmed original ABI bug)
+
+Reconstruction locations: `src/game/player.h` declares
+`checkhitceiling(short)` as `long`, while `src/game/sector.h` and the function
+definition in `src/game/sector.c` declare it as `char`. The original caller in
+`shoot` at `0x206747` calls the callee at `0x203180`, then executes `test eax,
+eax` at `0x20674c`; a nonzero upper part therefore treats a false AL result as
+true and skips `setsprite`.
+
+The original strict callee was run against the saved demo-6 EXEV world after
+cursor 4703. For sect 411, `hitag=0`, `ceilingpicnum=6`, and `ceilingz=31744`.
+The early branch computes `EAX=sect*37=0x3b67`, jumps to the false-return
+block, and executes `xor al,al` without clearing the upper bytes. The observed
+return is `EAX=0x3b00`, `AL=0`; the original full-width test skips `setsprite`.
+The native narrow return produced `EAX=0`, so it performed the extra sprite
+move. This caused the later demo-6 sprite-list, sector, hit, player and random
+state divergence.
+
+The native port now uses `ld_legacy_checkhitceiling` only at this impact
+callsite. It calls the real function for its side effects, then models the
+original false-return producer for both early branches: `(sect*37)&0xffffff00`
+when `hitag==0`, or `(((sect*37)&0xffff0000)|(uint16_t)ceilingpicnum)&
+0xffffff00` for an unsupported picture. A successful call remains nonzero.
+The formulas follow the original callee's `movsx`/stride calculation or
+`mov ax` preserving the sector-offset high word, followed by the common
+`xor al,al` return block; they do not hardcode the demo-6 value.
+
+After this change, demo 6 completed all 5,266 paired steps. The cursor-4,705
+sector-list divergence and the later sector, `hittype`, player and random
+differences disappeared; only sprite extent differences remained, with the
+first known LASERSITE coordinate difference still at cursor 33. The
+reconstruction's logic remains unchanged: this is a confirmed original
+cross-translation-unit ABI bug, not a reconstruction defect.
+
+The local reproduction script and receipt are
+`obj/lameduke/stack-compat/impact6/oracle_checkhitceiling.py` and
+`checkhitceiling.json`. They use the reference's accepted STRICT
+`build/workers/semaudit/game_sector.obj`, saved EXEV state and calibrated RAM;
+they do not modify the reference tree or require a new DOS capture.
 
 ## Original-game bugs exposed by the native port
 
 These are **not** requests to fix the reconstruction by changing game behavior.
 
-### O1 — missed laser ray consumes previous renderer stack contents
+### O1 — missed laser ray consumes reused DOS stack contents
 
 The native full-state comparator reproduces first differences in LASERSITE
 sprite coordinates. On the initial native build, shipped demo 0 first differs
@@ -71,11 +110,13 @@ excluded. Reproducible native/DOS commands are in `tools/lameduke/README.md`.
 
 The reconstruction's existing writer audit identifies concrete producers for
 an original demo-2 miss: a drawsprite stack write, a drawsprite call's return
-address, and a saved register in MVLINEASM1. Compiler frame layout and code
+address, and a saved register in MVLINEASM1. Additional same-cursor probes
+identify `lintersect` temporaries and `clipmove` saved pointers/return addresses.
+Compiler frame layout and code
 placement affect the resulting coordinates. A native implementation needs an
 explicit compatibility model, not modern uninitialized C. See
 [COMPATIBILITY.md](COMPATIBILITY.md) and the producer evidence in
-[STACK_COMPAT.md](STACK_COMPAT.md) when available.
+[STACK_COMPAT.md](STACK_COMPAT.md).
 
 ### O2 — sector-list index −1 aliases the saved keyboard vector
 
