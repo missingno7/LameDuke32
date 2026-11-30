@@ -411,7 +411,13 @@ oracle:
    reconstructed standalone lives in `source/lameduke/reference` as the
    validation-only `lameduke-reference` target. The module matches it on
    83/83 recordings in x64 and x86 (NOASM), debug and release.
-2. **Interactive game on the shared frontend:**
+2. **Interactive game on the shared frontend.** *Done (2026-11-30):* the
+   original attract/menus/level flow, MACT keyboard, mouse and controller
+   input, the startwin launcher, OSD/CVARs and `lameduke32.cfg`, AudioLib
+   sound and music, and native `.lds` saves, all on the shared frontend in
+   both renderers. Headless replay still matches the reference on 83/83.
+   Physical-gamepad play and natural level completion are not yet covered by
+   the scripted tests. The original scope was:
    * the game loop and MACT input (bindings, mouse, controllers);
    * OSD/CVARs and cfg, startwin and the launcher;
    * AudioLib device playback;

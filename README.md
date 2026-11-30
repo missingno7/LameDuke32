@@ -11,39 +11,50 @@ frame for frame, and that reference is itself verified against the original
 DOS executable.
 
 The migration is in progress; see the
-[roadmap](docs/lameduke/MODERNIZATION_ROADMAP.md). The shared-engine game
-currently provides a debug map viewer and headless demo playback.
-Interactive play on the shared frontend (input, menus, settings, audio,
-saves) is the next checkpoint. Until then, the playable build is the
-reconstructed reference, `lameduke32-reference.exe`.
+[roadmap](docs/lameduke/MODERNIZATION_ROADMAP.md). `lameduke32.exe` is
+playable on the shared frontend, with the following:
 
-## Build
+* the original attract demos, menus and level flow;
+* MACT keyboard, mouse and controller input;
+* the startup launcher, console, cfg settings and native saves;
+* AudioLib sound and music;
+* the shared classic renderer or Polymost.
 
-Install the MSYS2 MinGW-w64 x64 C/C++ toolchain. Build the game module like
-the other NBlood games:
+The prototype's special renderer effects (water reflection, dynamic
+lava/water rings, camera screens, heightmaps, 1994 parallax) are the next
+checkpoint. Until then they render as plain textures.
+
+## Build and play
+
+Install the MSYS2 MinGW-w64 x64 C/C++ toolchain. Build from the repository root in PowerShell.
 
 ```powershell
 $env:PATH = 'C:\msys64\mingw64\bin;' + $env:PATH
 mingw32-make -j8 lameduke SHELL=cmd.exe HAVE_SH=0 CC=C:/msys64/mingw64/bin/gcc.exe CXX=C:/msys64/mingw64/bin/g++.exe
-.\lameduke32.exe --assets D:\Games\LameDuke --classic L1.MAP
+.\lameduke32.exe
 ```
 
-Use `--polymost` for the OpenGL renderer. In the viewer:
+On the first launch, point the setup window at the extracted December 30, 1994 LameDuke data folder containing `GAME.CON`, `TILES000.ART`, and the other original files. Choose a resolution, windowed or fullscreen mode, Classic or OpenGL Polymost, and your sound and MIDI options. Select **Start** to watch the original attract demos. Press **Esc**, choose **Begin a New Game**, and select an episode and skill.
 
-* WASD move, Q and E descend and ascend, and the mouse or arrows look
-  around;
-* R resets the camera and Tab toggles mouse capture;
-* Alt+Enter toggles fullscreen and backtick opens the console;
-* F12 saves a PNG.
+Use `--setup` to reopen the launcher. To launch directly from a particular content folder, run `lameduke32.exe --data D:\Games\LameDuke --no-setup`. Use `--classic` or `--polymost` and `--windowed` or `--fullscreen` to override the saved choices for that run.
 
-Headless demo playback:
+| Default controls | Action |
+| --- | --- |
+| Up and Down, Left and Right | Move forward and back, turn |
+| Comma and period, Shift | Strafe left and right, run |
+| Mouse, left click, right click | Look, fire, open or use |
+| Left Ctrl, Space, A, Z | Fire, open or use, jump, crouch |
+| 1 through 5, Tab, I, P | Select a weapon, overhead map, inventory, pause |
+| Esc, F2, F3 | Menu, save, restore |
+| Backtick, Alt+Enter, F12 | Console, toggle fullscreen, screenshot |
+| Controller left and right sticks | Move and strafe, turn and look |
+| Controller A/B/X/Y, right trigger, Start | Jump/crouch/open/inventory, fire, menu |
 
-```powershell
-.\lameduke32.exe --headless --data D:\Games\LameDuke --userdir obj\lameduke\demo-user --demo D:\Games\LameDuke\MYDEMO_0.DMO
-```
+The Windows profile lives in `%APPDATA%\lameduke32`. `lameduke32.cfg` stores launcher and game settings and the keyboard, mouse, and controller bindings. `lameduke32_cvars.cfg` stores console variables and aliases. Use `bindkey` in the console to change keyboard bindings, or edit the profile cfg while the game is closed. The save and restore menus use eight `.lds` slots, `game0000.lds` through `game0007.lds`. The same slots are available through console commands such as `save 0` and `load 0`. Set `--userdir DIR` to use a separate writable profile outside the data folder.
 
-The reference build (`source/lameduke/reference`) is used for validation and
-is currently also the playable version:
+For diagnostics, use `--map-view --data DIR L1.MAP` to explore a map and `--headless --data DIR --userdir PROFILE --demo FILE` to replay a recording without opening a game window.
+
+The reference build (`source/lameduke/reference`) is the validation reference:
 
 ```powershell
 & C:\msys64\mingw64\bin\python.exe -B tools\build_lameduke.py --cc C:/msys64/mingw64/bin/gcc.exe --release
