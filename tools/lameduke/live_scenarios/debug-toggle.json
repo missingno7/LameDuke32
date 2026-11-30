@@ -1,0 +1,218 @@
+{
+  "version": 1,
+  "description": "Start non-debug, toggle D in live play, quit to the main menu and start a debug New Game.",
+  "settings": {
+    "userdefs_patches": {
+      "5": "0000"
+    },
+    "dos_args": [],
+    "bind_debug": true
+  },
+  "duration_ms": 23100,
+  "phases": [
+    {
+      "name": "attract",
+      "dos_ms": 3000,
+      "when": {
+        "gm": 2,
+        "recstat": 2,
+        "clock": {
+          "gt": 80
+        }
+      },
+      "events": [
+        {"ms": 0, "scan": "01", "tap_ms": 80}
+      ],
+      "wait_ms": 150
+    },
+    {
+      "name": "main",
+      "dos_ms": 3900,
+      "when": {
+        "gm": 3,
+        "menu": 0,
+        "menu_ready": 1
+      },
+      "events": [
+        {"ms": 100, "scan": "d0", "tap_ms": 80},
+        {"ms": 400, "scan": "d0", "tap_ms": 80},
+        {"ms": 700, "scan": "d0", "tap_ms": 80},
+        {"ms": 1000, "scan": "d0", "tap_ms": 80},
+        {"ms": 1300, "scan": "d0", "tap_ms": 80},
+        {"ms": 1700, "scan": "1c", "tap_ms": 80}
+      ]
+    },
+    {
+      "name": "episode",
+      "dos_ms": 6300,
+      "when": {
+        "gm": 3,
+        "menu": 1,
+        "menu_ready": 1
+      },
+      "events": [
+        {"ms": 200, "scan": "c8", "tap_ms": 80},
+        {"ms": 500, "scan": "c8", "tap_ms": 80},
+        {"ms": 800, "scan": "c8", "tap_ms": 80},
+        {"ms": 1200, "scan": "1c", "tap_ms": 80}
+      ]
+    },
+    {
+      "name": "skill",
+      "dos_ms": 8300,
+      "when": {
+        "gm": 3,
+        "menu": 2,
+        "menu_ready": 1
+      },
+      "events": [
+        {"ms": 200, "scan": "c8", "tap_ms": 80},
+        {"ms": 500, "scan": "c8", "tap_ms": 80},
+        {"ms": 800, "scan": "c8", "tap_ms": 80},
+        {"ms": 1200, "scan": "1c", "tap_ms": 80}
+      ]
+    },
+    {
+      "name": "new-game-map",
+      "dos_ms": 10000,
+      "when": {
+        "bonus": 1,
+        "ud.debug": 0,
+        "volume": 0,
+        "level": 0,
+        "skill": 0,
+        "ammo.pistol": 24,
+        "score": 0
+      },
+      "events": [
+        {"ms": 1200, "scan": "39", "tap_ms": 80}
+      ],
+      "dos_site": "dobonus",
+      "dos_arm_ms": 9420
+    },
+    {
+      "name": "entered",
+      "dos_ms": 11700,
+      "when": {
+        "gm": 4,
+        "recstat": 0,
+        "volume": 0,
+        "level": 0,
+        "skill": 0,
+        "ud.debug": 0
+      },
+      "events": [
+        {"ms": 150, "scan": "20", "tap_ms": 80}
+      ],
+      "dos_site": "getinput"
+    },
+    {
+      "name": "debug-on",
+      "dos_ms": 12300,
+      "when": {
+        "gm": 4,
+        "recstat": 0,
+        "volume": 0,
+        "level": 0,
+        "skill": 0,
+        "ud.debug": 1
+      },
+      "events": [
+        {"ms": 150, "scan": "01", "tap_ms": 80}
+      ],
+      "dos_site": "getinput"
+    },
+    {
+      "name": "pause",
+      "dos_ms": 12900,
+      "when": {
+        "gm": 5,
+        "menu": 100,
+        "menu_ready": 1
+      },
+      "events": [
+        {"ms": 100, "scan": "c8", "tap_ms": 80},
+        {"ms": 400, "scan": "c8", "tap_ms": 80},
+        {"ms": 700, "scan": "c8", "tap_ms": 80},
+        {"ms": 1000, "scan": "c8", "tap_ms": 80},
+        {"ms": 1340, "scan": "1c", "tap_ms": 80}
+      ]
+    },
+    {
+      "name": "return-attract",
+      "dos_ms": 15600,
+      "when": {
+        "gm": 2,
+        "recstat": 2,
+        "clock": {
+          "gt": 80
+        }
+      },
+      "events": [
+        {"ms": 0, "scan": "01", "tap_ms": 80}
+      ],
+      "wait_ms": 150
+    },
+    {
+      "name": "second-main",
+      "dos_ms": 16500,
+      "when": {
+        "gm": 3,
+        "menu": 0,
+        "menu_ready": 1
+      },
+      "events": [
+        {"ms": 100, "scan": "d0", "tap_ms": 80},
+        {"ms": 400, "scan": "d0", "tap_ms": 80},
+        {"ms": 700, "scan": "d0", "tap_ms": 80},
+        {"ms": 1000, "scan": "d0", "tap_ms": 80},
+        {"ms": 1300, "scan": "d0", "tap_ms": 80},
+        {"ms": 1700, "scan": "1c", "tap_ms": 80}
+      ]
+    },
+    {
+      "name": "second-episode",
+      "dos_ms": 18900,
+      "when": {
+        "gm": 3,
+        "menu": 1,
+        "menu_ready": 1
+      },
+      "events": [
+        {"ms": 200, "scan": "c8", "tap_ms": 80},
+        {"ms": 500, "scan": "c8", "tap_ms": 80},
+        {"ms": 800, "scan": "c8", "tap_ms": 80},
+        {"ms": 1200, "scan": "1c", "tap_ms": 80}
+      ]
+    },
+    {
+      "name": "second-skill",
+      "dos_ms": 20900,
+      "when": {
+        "gm": 3,
+        "menu": 2,
+        "menu_ready": 1
+      },
+      "events": [
+        {"ms": 200, "scan": "c8", "tap_ms": 80},
+        {"ms": 500, "scan": "c8", "tap_ms": 80},
+        {"ms": 800, "scan": "c8", "tap_ms": 80},
+        {"ms": 1200, "scan": "1c", "tap_ms": 80}
+      ]
+    },
+    {
+      "name": "second-new-game",
+      "dos_ms": 22700,
+      "when": {
+        "gm": 4,
+        "recstat": 0,
+        "volume": 0,
+        "level": 0,
+        "skill": 0,
+        "ud.debug": 1,
+        "ammo.pistol": 144
+      },
+      "dos_site": "getinput"
+    }
+  ]
+}

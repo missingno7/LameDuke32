@@ -1,5 +1,8 @@
 #include "game_engine.h"
 #include "control.h"
+#include "_control.h"
+#include "config.h"
+#include "timer.h"
 #include "joystick.h"
 #include "keyboard.h"
 #include "mouse.h"
@@ -17,7 +20,9 @@ extern signed char syncvel[], syncsvel[], syncangvel[];
 extern uint32_t syncbits[];
 extern short menu_x, menu_y, menu_drag, menu_previous_buttons, menu_mouse;
 extern user_defs ud;
-extern int32_t recstat;
+extern int32_t recstat, totalclock;
+extern short myconnectindex;
+extern player_struct ps[];
 
 int32_t user_defs::mouseaiming = 0;
 int32_t user_defs::mouseflip = 1;
@@ -46,15 +51,123 @@ constexpr struct { GameFunction function; uint32_t bit; } commands[] = {
 
 ControlInfo axes;
 MouseViewInput mouseView[LD_MAXPLAYERS];
-int mouseStrafeRemainder, mouseMoveRemainder;
 int64_t cursorRemainderX, cursorRemainderY;
 
-constexpr int kCommandTics = 4;
-constexpr int kMouseMoveDivisor = 8;
+bool movementActive;
+bool keysDown[NUMKEYS];
+uint64_t deviceMovement;
 
-int decay(int value, int rate)
+bool mappedKeyDown(GameFunction function)
 {
-    return value < 0 ? min(value + rate, 0) : max(value - rate, 0);
+    for (auto const key : KeyboardKeys[function])
+        if (key != KEYUNDEFINED && !CONTROL_KeyIsBound(key) && keysDown[key])
+            return true;
+    if (ld_input_classic_keys && function <= gamefunc_Turn_Right)
+    {
+        static constexpr kb_scancode arrows[][2] = {
+            {sc_UpArrow, sc_kpad_8}, {sc_DownArrow, sc_kpad_2},
+            {sc_LeftArrow, sc_kpad_4}, {sc_RightArrow, sc_kpad_6},
+        };
+        for (auto const key : arrows[function])
+            if (!CONTROL_KeyIsBound(key) && keysDown[key])
+                return true;
+    }
+    return false;
+}
+
+bool held(GameFunction function)
+{
+    return mappedKeyDown(function) || ((deviceMovement >> function) & 1);
+}
+
+/* Reference game.c:314-379. The inputs have already been mapped to actions. */
+void keytimerstuff()
+{
+    if (!held(gamefunc_Strafe)) {
+        if (held(gamefunc_Turn_Left)) {
+            angvel -= 16;
+            if (angvel < -128)
+                angvel = -128;
+        }
+        if (held(gamefunc_Turn_Right)) {
+            angvel += 16;
+            if (angvel > 127)
+                angvel = 127;
+        }
+    } else {
+        if (held(gamefunc_Turn_Left)) {
+            svel += 8;
+            if (svel > 127)
+                svel = 127;
+        }
+        if (held(gamefunc_Turn_Right)) {
+            svel -= 8;
+            if (svel < -128)
+                svel = -128;
+        }
+    }
+    if (held(gamefunc_Move_Forward)) {
+        vel += 8;
+        if (vel > 127)
+            vel = 127;
+    }
+    if (held(gamefunc_Move_Backward)) {
+        vel -= 8;
+        if (vel < -128)
+            vel = -128;
+    }
+
+    // MACT exposes dedicated strafe actions for the modern bindings.
+    if (held(gamefunc_Strafe_Left) && !(held(gamefunc_Strafe) && held(gamefunc_Turn_Left)))
+        svel = min(svel + 8, 127);
+    if (held(gamefunc_Strafe_Right) && !(held(gamefunc_Strafe) && held(gamefunc_Turn_Right)))
+        svel = max(svel - 8, -128);
+
+    if (angvel < 0) {
+        angvel += 10;
+        if (angvel > 0)
+            angvel = 0;
+    }
+    if (angvel > 0) {
+        angvel -= 10;
+        if (angvel < 0)
+            angvel = 0;
+    }
+    if (svel < 0) {
+        svel += 2;
+        if (svel > 0)
+            svel = 0;
+    }
+    if (svel > 0) {
+        svel -= 2;
+        if (svel < 0)
+            svel = 0;
+    }
+    if (vel < 0) {
+        vel += 2;
+        if (vel > 0)
+            vel = 0;
+    }
+    if (vel > 0) {
+        vel -= 2;
+        if (vel < 0)
+            vel = 0;
+    }
+}
+
+/* Flush the shared 120 Hz clock against the old state before each SDL edge.
+ * The callback runs on the event-pump thread, including during catch-up. */
+void movementKey(int32_t scan, int32_t down)
+{
+    timerUpdateClock();
+    keysDown[scan] = down != 0;
+}
+
+void liveTimerTick()
+{
+    ++totalclock;
+    if (movementActive)
+        keytimerstuff();
 }
 
 int commandByte(int value)
@@ -84,16 +197,59 @@ void ld_input_clear()
     axes = {};
     angvel = svel = vel = 0;
     memset(mouseView, 0, sizeof(mouseView));
-    mouseStrafeRemainder = mouseMoveRemainder = 0;
+    memset(keysDown, 0, sizeof(keysDown));
+    deviceMovement = 0;
     ld_reset_mouse_view();
     cursorRemainderX = cursorRemainderY = 0;
     menu_drag = menu_previous_buttons = menu_mouse = 0;
+}
+
+void ld_input_start()
+{
+    timerUpdateClock();
+    keySetCallback(movementKey);
+    timerSetCallback(liveTimerTick);
+}
+
+void ld_input_stop()
+{
+    keySetCallback(nullptr);
+    timerSetCallback(nullptr);
+    movementActive = false;
+}
+
+void ld_input_set_movement(bool active)
+{
+    movementActive = active;
 }
 
 void ld_input_poll()
 {
     CONTROL_ProcessBinds();
     CONTROL_GetInput(&axes);
+
+    deviceMovement = 0;
+    for (int i = gamefunc_Move_Forward; i <= gamefunc_Strafe_Right; ++i)
+        if (BUTTON(i) && !mappedKeyDown(static_cast<GameFunction>(i)))
+            deviceMovement |= uint64_t(1) << i;
+}
+
+bool ld_input_keyboard_confirm()
+{
+    return ::keyGetState(sc_Enter) || ::keyGetState(sc_kpad_Enter) ||
+           ::keyGetState(sc_Space) || ::keyGetState(sc_Escape);
+}
+
+void ld_input_score_name(unsigned char *name, unsigned char &length, unsigned limit)
+{
+    while (int const ch = KB_GetCh())
+    {
+        if (ch == 8 && length > 0)
+            --length;
+        if (ch >= 32 && ch < 127 && length < limit)
+            name[length++] = ch;
+        name[length] = 0;
+    }
 }
 
 bool ld_input_take_action(GameFunction function)
@@ -106,25 +262,17 @@ bool ld_input_take_action(GameFunction function)
 
 void ld_input_sample(short player)
 {
-    synctics = kCommandTics;
-    const bool strafe = BUTTON(gamefunc_Strafe);
-    const int left = BUTTON(gamefunc_Turn_Left);
-    const int right = BUTTON(gamefunc_Turn_Right);
-    for (int tick = 0; tick < synctics; ++tick)
+    if (player < 16)
+        synctics = LD_LIVE_TICS;
+    if (ld_input_take_action(gamefunc_Mouse_Aiming))
+        aimmode ^= 1;
+    if (ps[myconnectindex].gm & MODE_MENU)
     {
-        // The DOS PIT applied the acceleration and friction once per 120 Hz tic.
-        if (!strafe)
-        {
-            angvel = commandByte(angvel - left * 16);
-            angvel = commandByte(angvel + right * 16);
-        }
-        svel = commandByte(svel + ((strafe && left) || BUTTON(gamefunc_Strafe_Left)) * 8);
-        svel = commandByte(svel - ((strafe && right) || BUTTON(gamefunc_Strafe_Right)) * 8);
-        vel = commandByte(vel + BUTTON(gamefunc_Move_Forward) * 8);
-        vel = commandByte(vel - BUTTON(gamefunc_Move_Backward) * 8);
-        angvel = decay(angvel, 10);
-        svel = decay(svel, 2);
-        vel = decay(vel, 2);
+        vel = 0;
+        syncbits[myconnectindex] = 0;
+        syncvel[player] = syncsvel[player] = syncangvel[player] = 0;
+        angvel = svel = 0;
+        return;
     }
 
     int mouseX = axes.mousex, mouseY = axes.mousey;
@@ -136,18 +284,21 @@ void ld_input_sample(short player)
             mouseX = tabledivide32_noinline(mouseX, MouseBias);
     }
 
-    // MACT has already applied the master and per-axis sensitivity.
+    // Undo MACT's default gain to recover the reference motion units while
+    // retaining any user changes to its master or per-axis sensitivity.
+    constexpr float defaultGain = DEFAULTMOUSEUNIT * DEFAULTMOUSESENSITIVITY * DEFAULTMOUSESENSITIVITY;
+    int const scale = ud.mouse_sensitivity + 129;
     bool const aiming = aimmode && recstat == 0;
-    int const mouseStrafe = strafe ? mouseX + mouseStrafeRemainder : 0;
-    int const mouseMove = aiming ? 0 : mouseY + mouseMoveRemainder;
-    mouseStrafeRemainder = mouseStrafe % kMouseMoveDivisor;
-    mouseMoveRemainder = mouseMove % kMouseMoveDivisor;
-    syncvel[player] = commandByte(vel - axes.dz / 256 - mouseMove / kMouseMoveDivisor);
-    syncsvel[player] = commandByte(svel - axes.dx / 256 - mouseStrafe / kMouseMoveDivisor);
+    angvel = commandByte(angvel + ((Blrintf(mouseX / defaultGain) * scale) >> 7));
+    if (!aiming)
+        vel = commandByte(vel - ((Blrintf(mouseY / defaultGain) * scale) >> 7));
+    menu_drag = MOUSE_GetButtons() & (M_LEFTBUTTON | M_RIGHTBUTTON);
+
+    syncvel[player] = commandByte(vel - axes.dz / 256);
+    syncsvel[player] = commandByte(svel - axes.dx / 256);
     syncangvel[player] = commandByte(angvel + axes.dyaw / 256);
 
-    // Divide before converting to 16.16 so the full MACT range fits.
-    mouseView[player].q16avel = strafe ? 0 : mouseX * (fix16_one / 32);
+    mouseView[player].q16avel = 0;
     mouseView[player].q16horz = aiming ? mouseY * (fix16_one / 64) : 0;
     if (ud.mouseflip)
         mouseView[player].q16horz = -mouseView[player].q16horz;

@@ -115,6 +115,66 @@ equivalents are `--framebuffer-allowlist` and `--framebuffer-regions`.
 Exit status 0 requires aligned schedules and an explanation for every
 visible difference. Unexplained changes, schedule skew or capture failures
 return 1.
+## Live differential
+
+Build both native executables with debugger symbols. Run the independent
+live stage on Windows with Python-enabled MinGW GDB and the reconstruction
+checkout that supplies the pinned DOSBox-X observer and original DOS image.
+
+```powershell
+python -B tools\lameduke\live_diff.py --output obj/lameduke/live-diff
+python -B tools\lameduke\live_diff.py --scenario save-load --output obj/lameduke/live-save
+```
+
+`--recon`, `--assets`, `--port`, `--reference` and `--gdb` override the
+installation paths. A repeatable `--backend` selects individual drivers for
+diagnosis. Add `--live-diff` to `run_checkpoint.py module` to run the stage
+with its debug executable and reference oracle after the two replay gates.
+The module receipt then includes the live result. The standalone command
+returns 0 for equality, 1 for compared differences and 2 for incomplete
+coverage. Use a fresh output directory for each run.
+
+Each JSON scenario in `live_scenarios/` has a version, settings, a DOS
+duration, and ordered phases. A phase names its checkpoint, the DOS emulated
+time in `dos_ms`, and the required state in `when`. Predicates use equality
+or the operators `lt`, `gt` and `ne`, e.g. `"health": {"lt": 1}`. A timed
+event uses either `ticks` at 120 Hz or `ms`, relative to the phase. Use a
+hexadecimal set-1 keystatus index, such as `"scan": "c8"` for extended Up,
+`"state": "down"` or `"up"`, or `"tap_ms": 80` for both edges. Mouse motion
+uses `"mouse": [dx, dy]`; buttons use DOS indices 0 left, 1 right, 2 middle
+and the same edge or tap syntax. The shipped scripts use button-release
+selection and keep gameplay vertical mouse motion at zero.
+
+Settings default to the shipped `USERDEFS.TMP` bytes. Set
+`userdefs_patches` to a decimal-byte-offset to hex-bytes mapping, or
+`userdefs_hex` to a complete replacement. The debug short starts at byte 5.
+`dos_args` accepts `/d`, which maps to native `--debug`. Port runs apply the
+effective debug setting with a private startup config and bind `D` only
+when `bind_debug` is set. The transition and death cases edit only private
+asset copies. The death case removes the shipped `strength 999` directive.
+
+The DOS driver uses the prior level-start harness and rechecks LE relocation
+against the original instructions on each run. DOS input is scheduled by the
+emulator clock. The observer can take an execution-site dump beginning at
+`dos_arm_ms` using `dos_site` or take a timed dump at `dos_ms`. Native drivers
+queue SDL keyboard and mouse events ahead of the actual event pumps, using
+the normal attract, menu and live loops. GDB supplies a window-scoped SDL
+focus event when the automation desktop starts a window without focus.
+Native phases advance on observed state and native tick events use
+`totalclock`. DOS tick offsets are converted to emulated milliseconds.
+The comparison pairs game-state milestones. Input sampling boundaries and
+simulation call counts remain backend-specific. Clock values and injection
+timestamps remain in the receipts for diagnosing timing-sensitive differences.
+
+`results.json` contains per-backend checkpoints, field differences, and
+the SHA-256 of the common LDC0001 v5 world projection. It uses active sector,
+wall, extra, and indexed sprite records with sprite palettes. It retains
+separate hashes per extent. A world archive stores the four byte strings in
+that order with a little-endian 32-bit length before each. Trace-only fields
+such as typed CON and animation references are outside the live world
+projection. The save/load scenario also checks restored gameplay fields
+against the saved checkpoint for each executable. All writable assets,
+settings, saves and DOS dumps stay below the output directory.
 
 ## Music and chat reference checks
 

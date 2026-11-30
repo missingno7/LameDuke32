@@ -24,8 +24,6 @@ extern void MUSIC_SetVolume(int32_t volume);
 #endif
 extern short menu_x, menu_y, menu_mouse, menu_drag, transition_zoom;
 extern short menu_zoom;
-void ld_game_warp(uint8_t episode, uint8_t level);
-int ld_episode_levels(uint8_t episode);
 
 int32_t lavanumdrops, lavanumframes;
 unsigned char lavabakpic[130 * 130];
@@ -264,8 +262,6 @@ static void draw_slot_error(void)
 void menus(void)
 {
     static int slot_error;
-    static uint8_t selectedEpisode;
-    static int warpEpisode, warpLevel;
     int32_t choice;
 
     if (current_menu == 0 && (ps[myconnectindex].gm & MODE_GAME))
@@ -282,11 +278,7 @@ init_cursor:
         menu_x = 160;
         menu_y = 100;
         menu_zoom = 0;
-        if ((current_menu & 127) == 70)
-        {
-            warpEpisode = ps[0].volume;
-            warpLevel = ps[0].level;
-        }
+
     }
 
     switch (current_menu & 127)
@@ -314,10 +306,10 @@ init_cursor:
         switch (choice)
         {
         case -2: case -1: case 5: current_menu = 0; break;
-        case 1: selectedEpisode = 0; current_menu = 2; break;
-        case 2: selectedEpisode = 1; current_menu = 2; break;
-        case 3: selectedEpisode = 2; current_menu = 2; break;
-        case 4: selectedEpisode = 3; current_menu = 2; break;
+        case 1: ps[0].volume = 0; current_menu = 2; break;
+        case 2: ps[0].volume = 1; current_menu = 2; break;
+        case 3: ps[0].volume = 2; current_menu = 2; break;
+        case 4: ps[0].volume = 3; current_menu = 2; break;
         }
         ld_menu_update_cursor(614);
         break;
@@ -328,8 +320,8 @@ init_cursor:
         {
         case -2: case -1: case 5: current_menu = 1; break;
         case 1: case 2: case 3: case 4:
-            ld_game_start(selectedEpisode, 0, choice - 1);
-            break;
+            ld_game_start_from_menu(choice - 1);
+            return; // enterlevel completes before the final cursor update.
         }
         ld_menu_update_cursor(614);
         break;
@@ -406,30 +398,6 @@ init_cursor:
         default: displayhighscores(); break;
         }
         return;
-
-    case 70:
-    {
-        if (ld_menu_take_key(MenuKey::Back))
-        {
-            ps[myconnectindex].gm &= ~MODE_MENU;
-            break;
-        }
-        bool const previous = ld_menu_take_key(MenuKey::PageDown);
-        bool const next = ld_menu_take_key(MenuKey::PageUp);
-        warpEpisode = (warpEpisode + 4 + int(next) - int(previous)) & 3;
-        int const count = ld_episode_levels(warpEpisode);
-        bool const up = ld_menu_take_key(MenuKey::Up);
-        bool const down = ld_menu_take_key(MenuKey::Down);
-        warpLevel = (warpLevel + count + int(up) - int(down)) % count;
-        gametext(112, 50, textBytes("Warp Mode"), 0);
-        gametext(100, 69, textBytes("Episode"), 0);
-        gametext(100, 88, textBytes("Level"), 0);
-        gamenumber(210, 68, warpEpisode + 1, 0);
-        gamenumber(210, 87, warpLevel + 1, 0);
-        if (ld_menu_take_key(MenuKey::Accept))
-            ld_game_warp(warpEpisode, warpLevel);
-        break;
-    }
 
     case 100:
         choice = draw_and_probe(menu_pause, 4);

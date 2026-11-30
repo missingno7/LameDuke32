@@ -1,3 +1,4 @@
+#include "timer.h"
 #include "game_engine.h"
 
 namespace lameduke
@@ -872,24 +873,13 @@ void newgame(unsigned char vn, unsigned char ln, unsigned char sk)
     reccnt = 0;
 }
 
-/* Load and start the current level; g becomes the game mode (MODE_GAME / MODE_DEMO). */
-void enterlevel(unsigned char g)
+/* The live frontend resumes this body after the reference bonus loop ends. */
+void ld_finish_enterlevel(unsigned char g)
 {
     char levname[] = "L1.MAP";
     short i, p, load_result;
     unsigned char which_palookup;
 
-    if (ud.debug == 0 && (g & 4)) {
-        dobonus();
-    } else {
-        overwritesprite(0, 0, 482, 0, 0, 0);
-        minitext(170, 50, (unsigned char *)"Entering...", 0);
-        minitext(174, 62, (unsigned char *)"Episode", 0);
-        minitext(174, 74, (unsigned char *)"Level", 0);
-        numtext(232, 62, ps[0].volume + 1, 0);
-        numtext(232, 74, ps[0].level + 1, 0);
-        nextpage();
-    }
     levname[0] = 'L' + ps[0].volume;
     levname[1] = '1' + ps[0].level;
     FX_StopAllSounds();
@@ -948,9 +938,30 @@ void enterlevel(unsigned char g)
     if (song)
         playmusic(song);
     displaystatus(myconnectindex);
+    if (!ld_headless)
+        timerUpdateClock();
     lockclock = totalclock = 0;
     level_tick_state = synctics = 0;
     ps[myconnectindex].gm = g;
+}
+
+/* Reference premap.c:1008-1027. MODE_GAME can suspend for the bonus screen. */
+void enterlevel(unsigned char g)
+{
+    if (ud.debug == 0 && (g & MODE_GAME))
+    {
+        dobonus();
+        return;
+    }
+
+    overwritesprite(0, 0, 482, 0, 0, 0);
+    minitext(170, 50, "Entering...", 0);
+    minitext(174, 62, "Episode", 0);
+    minitext(174, 74, "Level", 0);
+    numtext(232, 62, ps[0].volume + 1, 0);
+    numtext(232, 74, ps[0].level + 1, 0);
+    nextpage();
+    ld_finish_enterlevel(g);
 }
 
 /* Check FILE_ID.DIZ against the embedded notice; nonzero = missing or modified. */

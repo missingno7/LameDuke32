@@ -319,6 +319,8 @@ def module_main(argv) -> int:
                         help="reference rebuilt with --framebuffer-out, if different from --oracle")
     parser.add_argument("--framebuffer-allowlist", type=Path)
     parser.add_argument("--framebuffer-regions", type=Path)
+    parser.add_argument("--live-diff", action="store_true",
+                        help="also compare scripted DOS, reference and symbol-bearing debug live sessions")
     args = parser.parse_args(argv)
 
     builds = {}
@@ -408,6 +410,19 @@ def module_main(argv) -> int:
             passed &= stage_passed
             write_json(summary_path, summary)
             print(f"{profile} framebuffers: {len(outcomes) - len(failures)}/{expected} passed", flush=True)
+    if args.live_diff:
+        live_output = output / "live"
+        command = [sys.executable, "-B", str(ROOT / "tools/lameduke/live_diff.py"),
+                   "--port", builds["debug"]["path"], "--reference", builds["oracle"]["path"],
+                   "--assets", str(assets), "--output", str(live_output)]
+        record = run_logged(command, ROOT, output / "logs" / "live.log", 1800)
+        receipt = live_output / "results.json"
+        results = load_json(receipt) if receipt.is_file() else {}
+        live_passed = record["exit_code"] == 0 and results.get("status") == "equal"
+        summary["live"] = {"passed": live_passed, "exit_code": record["exit_code"],
+                           "status": results.get("status"), "counts": results.get("counts"),
+                           "receipt": str(receipt) if receipt.is_file() else None, "log": record["log"]}
+        passed &= live_passed
     summary["status"] = "complete" if passed else "failed"
     write_json(summary_path, summary)
     print(summary_path, flush=True)

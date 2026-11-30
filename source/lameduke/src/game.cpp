@@ -1,5 +1,7 @@
 #include "game_engine.h"
 
+#include "config.h"
+
 namespace lameduke
 {
 #include "ld_animation.h"
@@ -1753,85 +1755,101 @@ void domovethings(void)
     synctics = 0;
 }
 
-/* Bonus/episode-map screen between levels. Duke Nukem 3D 1.5 keeps the name. */
+namespace
+{
+bool bonusActive;
+short bonusStart, bonusPct;
+bool bonusHasPct;
+}
+
+/* Reference game.c:2151-2229, split at the loop's page boundary. */
 void dobonus(void)
 {
-    /* COMPILER_STEERED: declaration order selects the stack homes for these screen values. */
-    /* pct is read uninitialised when a level has no secret rooms; as a short it occupies the stack word the
-       original reads there (behavioural audit 2026-11-29: 26 of 321 runs awarded a different score as a long). */
-    short pct;
-    short shade;
-    short start;
-    short pulse;
-
-    start = totalclock;
+    bonusStart = totalclock;
     menu_drag = 0;
-    while (menu_drag == 0 &&
-           (keystatus[0x1c] | keystatus[0x9c] | keystatus[0x39] | keystatus[1]) == 0 &&
-           start + 2048 > totalclock) {
-        pulse = next_text_shade();
-        shade = (unsigned char)pulse;
-        if (keystatus[0x39])
-            start = totalclock - 2400;
-        switch (ps[0].volume) {
-        case 0:
-            overwritesprite(0, 0, 1132, 0, 0, 0);
-            break;
-        case 1:
-            overwritesprite(0, 0, 1135, 0, 0, 0);
-            break;
-        }
-        gametext(36, 160, textBytes(bonus_press_space), shade);
-        {
-            short i;
+    bonusHasPct = false;
+    bonusActive = true;
+}
 
-            for (i = 0; i < ps[0].level; i++) {
-                short row = bonus_xy[ps[0].volume][i * 2 + 1];
+bool ld_bonus_active()
+{
+    return bonusActive;
+}
 
-                overwritesprite(bonus_xy[ps[0].volume][i * 2], row, 1133, shade, 0, 0);
-            }
-            {
-                short row = bonus_xy[ps[0].volume][i * 2 + 1];
-                short col = bonus_xy[ps[0].volume][i * 2];
-
-                overwritesprite(col, row, 1134, shade, 0, 0);
-            }
-        }
-        if (ps[myconnectindex].gm == MODE_EOL) {
-            gametext(32, 10, textBytes(bonus_title), 0);
-            if (start + 240 < totalclock) {
-                if (ps[0].max_secret_rooms)
-                    pct = (ps[0].secret_rooms * 100) / ps[0].max_secret_rooms;
-                minitext(60, 50, bonus_secrets, shade);
-                numtext(60, 60, (short)pct, shade);
-                minitext(72, 60, bonus_percent, shade);
-                numtext(100, 60, (short)pct * 10000, shade);
-                minitext(140, 60, bonus_points, 0);
-                ps[screenpeek].score += (short)pct * 10000;
-            }
-            if (start + 480 < totalclock) {
-                if (ps[0].max_squashable)
-                    pct = (ps[0].squashable * 100) / ps[0].max_squashable;
-                minitext(60, 80, bonus_squashed, shade);
-                numtext(60, 90, (short)pct, shade);
-                minitext(72, 90, bonus_percent, shade);
-                numtext(100, 90, (short)pct * 1000, shade);
-                minitext(140, 90, bonus_points, shade);
-                ps[screenpeek].score += (short)pct * 1000;
-            }
-            if (start + 720 < totalclock) {
-                if (ps[0].max_actors_killed)
-                    pct = (ps[0].actors_killed * 100) / ps[0].max_actors_killed;
-                minitext(60, 110, bonus_killed, shade);
-                numtext(60, 120, (short)pct, shade);
-                minitext(72, 120, bonus_percent, shade);
-                numtext(100, 120, (short)pct * 1000, shade);
-                minitext(140, 120, bonus_points, shade);
-                ps[screenpeek].score += (short)pct * 1000;
-            }
-        }
-        nextpage();
+bool ld_bonus_frame(bool confirm)
+{
+    if (menu_drag != 0 || confirm || bonusStart + 2048 <= totalclock)
+    {
+        bonusActive = false;
+        return false;
     }
+
+    short const shade = (unsigned char)next_text_shade();
+    switch (ps[0].volume) {
+    case 0:
+        overwritesprite(0, 0, 1132, 0, 0, 0);
+        break;
+    case 1:
+        overwritesprite(0, 0, 1135, 0, 0, 0);
+        break;
+    }
+    gametext(36, 160, textBytes(bonus_press_space), shade);
+    // Preserve the contiguous map marker lookup where a level crosses
+    // a row boundary. Some episode/level pairs have no stored marker.
+    unsigned const first = ps[0].volume * 8;
+    unsigned const selected = first + ps[0].level;
+    for (unsigned i = first; i <= selected && i < sizeof(bonus_xy) / (2 * sizeof(short)); ++i)
+    {
+        auto const *xy = &bonus_xy[i / 8][i % 8 * 2];
+        overwritesprite(xy[0], xy[1], i == selected ? 1134 : 1133, shade, 0, 0);
+    }
+    // RECON_FEEDBACK.md (Original-game bugs) and PORTABLE_STATE.md
+    // require explicit state for DOS stack residue. COMPATIBILITY.md
+    // identifies this reused signed word. An unwritten word awards nothing.
+    if (ps[myconnectindex].gm == MODE_EOL) {
+        gametext(32, 10, textBytes(bonus_title), 0);
+        if (bonusStart + 240 < totalclock) {
+            if (ps[0].max_secret_rooms) {
+                bonusPct = (ps[0].secret_rooms * 100) / ps[0].max_secret_rooms;
+                bonusHasPct = true;
+            }
+            short const pct = bonusHasPct ? bonusPct : 0;
+            minitext(60, 50, bonus_secrets, shade);
+            numtext(60, 60, pct, shade);
+            minitext(72, 60, bonus_percent, shade);
+            numtext(100, 60, pct * 10000, shade);
+            minitext(140, 60, bonus_points, 0);
+            ps[screenpeek].score += pct * 10000;
+        }
+        if (bonusStart + 480 < totalclock) {
+            if (ps[0].max_squashable) {
+                bonusPct = (ps[0].squashable * 100) / ps[0].max_squashable;
+                bonusHasPct = true;
+            }
+            short const pct = bonusHasPct ? bonusPct : 0;
+            minitext(60, 80, bonus_squashed, shade);
+            numtext(60, 90, pct, shade);
+            minitext(72, 90, bonus_percent, shade);
+            numtext(100, 90, pct * 1000, shade);
+            minitext(140, 90, bonus_points, shade);
+            ps[screenpeek].score += pct * 1000;
+        }
+        if (bonusStart + 720 < totalclock) {
+            if (ps[0].max_actors_killed) {
+                bonusPct = (ps[0].actors_killed * 100) / ps[0].max_actors_killed;
+                bonusHasPct = true;
+            }
+            short const pct = bonusHasPct ? bonusPct : 0;
+            minitext(60, 110, bonus_killed, shade);
+            numtext(60, 120, pct, shade);
+            minitext(72, 120, bonus_percent, shade);
+            numtext(100, 120, pct * 1000, shade);
+            minitext(140, 120, bonus_points, shade);
+            ps[screenpeek].score += pct * 1000;
+        }
+    }
+    nextpage();
+    return true;
 }
 
 /* Camera-view frame overlay. Later Duke: cameratext(). */
@@ -2076,7 +2094,24 @@ void read_userdefs(void)
 
     recstat = 0;
     if (!ld_headless)
+    {
+        // The resolver reads the user overlay first, then the original data.
+        // Leave the live settings owned by cfg and CVARs.
+        if (auto *file = ld_fopen(userdefs_filename, "rb"))
+        {
+            char names[12][33];
+            int32_t scores[12];
+            if (fseek(file, sizeof(ud), SEEK_SET) == 0 &&
+                fread(names, 1, sizeof(names), file) == sizeof(names) &&
+                fread(scores, 1, sizeof(scores), file) == sizeof(scores))
+            {
+                memcpy(score_names, names, sizeof(names));
+                memcpy(high_scores, scores, sizeof(scores));
+            }
+            fclose(file);
+        }
         return;
+    }
     fp = ld_open(userdefs_filename, O_RDWR | O_BINARY, S_IREAD);
     if (fp == -1) {
         ud.mouse_sensitivity = 128;
@@ -2094,19 +2129,26 @@ void read_userdefs(void)
     close(fp);
 }
 
-/* Write USERDEFS.TMP (settings + high scores). */
+/* Publish the legacy settings and score extent in the user overlay. */
 void write_userdefs(void)
 {
-    int fp;
-
-    if (!ld_headless)
-        return;
-    /* Both text and binary flag bits are present in the original call. */
-    fp = ld_open(userdefs_filename, O_WRONLY | O_CREAT | O_TRUNC | O_TEXT | O_BINARY, 0xb0);
-    write(fp, &ud, sizeof(ud));
-    write(fp, score_names, sizeof(score_names));
-    write(fp, high_scores, sizeof(high_scores));
-    close(fp);
+    char temp[64];
+    snprintf(temp, sizeof(temp), "%s.%lu.tmp", userdefs_filename, (unsigned long)GetCurrentProcessId());
+    auto *file = ld_fopen(temp, "wb");
+    if (file)
+    {
+        bool const written = fwrite(&ud, 1, sizeof(ud), file) == sizeof(ud) &&
+                             fwrite(score_names, 1, sizeof(score_names), file) == sizeof(score_names) &&
+                             fwrite(high_scores, 1, sizeof(high_scores), file) == sizeof(high_scores);
+        bool const closed = fclose(file) == 0;
+        char source[4096], destination[4096];
+        snprintf(source, sizeof(source), "%s/%s", CONFIG_UserDirectory(), temp);
+        snprintf(destination, sizeof(destination), "%s/%s", CONFIG_UserDirectory(), userdefs_filename);
+        if (written && closed && MoveFileExA(source, destination, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            return;
+        ld_unlink(temp);
+    }
+    LOG_F(WARNING, "Could not write USERDEFS.TMP in the user profile.");
 }
 
 /* Save a game to slot spot. Duke Nukem 3D 1.5 keeps the name. */
