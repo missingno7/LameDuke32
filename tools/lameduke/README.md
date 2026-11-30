@@ -25,33 +25,45 @@ reference receipt is also published as `obj/lameduke/reference/build.json`.
 
 ## Module checkpoint
 
+Use a Python installation with NumPy, Pillow and SciPy for the full gate.
+The example uses the Windows Python alias to select it independently of the
+MinGW build tools.
+
 ```powershell
-python -B tools\lameduke\run_checkpoint.py module `
+& "$env:LOCALAPPDATA\Microsoft\WindowsApps\python.exe" -B tools\lameduke\run_checkpoint.py module `
   --debug-exe obj/lameduke-module-debug/lameduke32.exe `
   --release-exe ./lameduke32.exe --oracle ./lameduke32-reference.exe `
   --assets D:/Prog/lameduke_recon/assets `
   --reference-work D:/Prog/lameduke_recon/build/workers/exeval/f2 `
-  --output-root obj/lameduke/module-checkpoint
+  --output-root obj/checkpoints/module --jobs 6 --framebuffer-check --live-diff
 ```
 
 The module gate requires four successful replays of all eight shipped demos
 and 75 unique additional recordings. Debug and release must match canonical
 state. The release executable must also pass both presentation checks.
-Every stage requires byte-identical schedules. The output directory retains
-the executable hashes, logs, schedules and per-recording reports. Raw traces
-are discarded.
+Each replay stage requires byte-identical schedules. Use a fresh output
+directory outside `obj/lameduke` so reference build and validation work
+stay separate. The checkpoint retains executable hashes, logs, schedules
+and per-recording reports. Raw replay traces are discarded.
 
-- Classic compares the full ordered LDP0002 record stream at 320×200.
+- Classic compares the full ordered LDP0003 record stream at 320×200.
 - Polymost compares exact sprite and surface appearance by ID within each
   view pass, plus the ordered overlays. Admission, submission order and
   repeated identical submissions may differ. This stage uses a real OpenGL
   context and fails if Polymost is unavailable. The reference stays in Classic
   for both stages.
+- Both modes compare the full 16-bit sprite `cstat` received by the shared
+  renderer with flags derived from the reference's 1994 draw path. This
+  covers alignment, sidedness, X/Y flips, centering and both blend bits. The
+  E1L1 recording `fixtures/can-shot.DMO` is checked separately in both modes.
+  At cursor 211 it exposes the settled-debris bit-7 toggle, which is inert
+  in 1994 and vertically centers shared Build sprites. For a focused run,
+  add `--recording tools/lameduke/fixtures/can-shot.DMO` to `replay_shared.py`.
 
 Run an individual presentation check with `replay_shared.py --presentation
 --mode classic` or `--presentation --mode polymost` alongside the normal
 recording, executable and asset arguments. Both executables must be rebuilt
-with the LDP0002 exporter. For retained traces, use
+with the LDP0003 exporter. For retained traces, use
 `compare_presentation.py port.ldp oracle.ldp --mode classic --diagnostics`
 or select `--mode polymost`.
 

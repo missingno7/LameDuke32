@@ -15,6 +15,47 @@ evidence of that executable.
 
 ## Findings requiring reconstruction review
 
+### R17 — settled can debris toggles sprite cstat bit 7 (original behavior)
+
+The E1L1 can-shot recording reaches a floor-resting side fragment that
+stays in `STAT_MISC`. It has exhausted horizontal velocity and its contact
+count has never reached the threshold for moving to `STAT_DEFAULT`. The
+stationary branch in `moveactors` can toggle bit 7 while its Z and queried
+floor Z stay equal. The original DOS observer and rebuilt reference agree
+on the fragment's state. The 1994 renderer ignores that bit and anchors
+the face sprite at its bottom. In shared Build it means
+`CSTAT_SPRITE_YCENTER`, so forwarding it made the fragment shift vertically
+as it toggled. The port clears the bit on the draw candidate and keeps it
+in world state. The recording is in `tools/lameduke/fixtures/can-shot.DMO`.
+
+### R16 — DOS live synctics depends on the frame rate (original behavior)
+
+`reference/game/player.c:getinput` samples `totalclock - lockclock` for the
+local slot, capped at 255. The DOS play loop samples once per iteration,
+so elapsed tics per live update depend on frame rate. Recorded commands
+carry their tic counts. The native live loop uses four-tic updates at
+120 Hz, following Rednukem. The live differential therefore checks native
+state tick for tick and compares DOS observations at gameplay milestones.
+
+### R15 — bonus percentage can read an uninitialized local (original behavior)
+
+The original bonus routine shares a local `pct` across the secret, squashed
+and killed rows. A row computes a new percentage only for a nonzero
+denominator. A zero denominator reuses the last computed percentage or
+reads an uninitialized stack value if none has been computed. The native
+rule uses zero until the first computed percentage and preserves the
+last computed percentage for later rows with zero denominators. Score
+accumulation still follows the original per-update order.
+
+### R14 — shipped startup and CON enable separate cheats (original data)
+
+The shipped `USERDEFS.TMP` stores `debug=1` in the short at bytes 5–6,
+and `GO.BAT` launches `d3d /d`. These settings affect such things as the
+entry screen and starting ammo. Separately, `GAME.CON:973` sets
+`strength 999` in the player actor, which grants the shipped game's
+god mode. The port starts with debug disabled and keeps the CON behavior.
+No reconstruction change is requested.
+
 ### R13 — tile-572 reflection ignores the horizon and carries runs across columns (original behavior; corrected)
 
 The original compositor scans only from screen row 99 downward, on the

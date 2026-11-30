@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare LDP0002 semantic presentation records."""
+"""Compare LDP0003 semantic presentation records."""
 import argparse
 from collections import Counter, defaultdict
 from itertools import zip_longest
@@ -14,7 +14,7 @@ SCHEMA = {
     2: ("end", ""),
     3: ("pass", "target x y z angle horizon sector clock"),
     4: ("sprite", "index picnum cstat palette shade x y z xrepeat yrepeat xoffset yoffset "
-                  "appearance_picnum angle base_picnum"),
+                  "appearance_picnum angle base_picnum renderer_cstat"),
     5: ("wall", SURFACE),
     6: ("mask", SURFACE),
     7: ("ceiling", SURFACE),
@@ -26,11 +26,11 @@ SCHEMA = {
 SCHEMA = {kind: (name, keys.split(), Struct("<" + "i" * len(keys.split())))
           for kind, (name, keys) in SCHEMA.items()}
 TYPE = Struct("<i")
-MAGIC = b"LDP0002\0"
+MAGIC = b"LDP0003\0"
 MODES = ("classic", "polymost")
 APPEARANCE = {
     4: ("picnum", "cstat", "palette", "shade", "xrepeat", "yrepeat", "xoffset", "yoffset",
-        "appearance_picnum"),
+        "appearance_picnum", "renderer_cstat"),
     **dict.fromkeys(range(5, 9), ("picnum", "shade", "palette", "xpanning", "ypanning", "cstat",
                                 "xrepeat", "yrepeat")),
 }

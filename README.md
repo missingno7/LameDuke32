@@ -6,9 +6,9 @@ PowerSlave. The game module (`source/lameduke/src`) runs the historical CON,
 actors and gameplay on NBlood's shared Build engine. A 1994 engine
 compatibility mode, `ENGINE_19941230`, follows the pattern of PowerSlave's
 `ENGINE_19950829`. The module loads the original data files directly. On
-all 83 recordings it matches the reconstructed reference implementation
-frame for frame, and that reference is itself verified against the original
-DOS executable.
+all 83 recordings its canonical gameplay state and replay schedules match
+the reconstructed reference. The reference's DOS results and documented
+original quirks are part of the validation history below.
 
 The migration is in progress; see the
 [roadmap](docs/lameduke/MODERNIZATION_ROADMAP.md). `lameduke32.exe` is
@@ -20,9 +20,9 @@ playable on the shared frontend, with the following:
 * AudioLib sound and music;
 * the shared classic renderer or Polymost.
 
-The prototype's special renderer effects (water reflection, dynamic
-lava/water rings, camera screens, heightmaps, 1994 parallax) are the next
-checkpoint. Until then they render as plain textures.
+Checkpoint 3 brings the prototype's renderer effects to Classic and
+Polymost: water reflection, dynamic lava and water rings, mirror and camera
+screens, heightmaps, 1994 parallax and per-view sprite appearance.
 
 ## Build and play
 
@@ -34,21 +34,42 @@ mingw32-make -j8 lameduke SHELL=cmd.exe HAVE_SH=0 CC=C:/msys64/mingw64/bin/gcc.e
 .\lameduke32.exe
 ```
 
-On the first launch, point the setup window at the extracted December 30, 1994 LameDuke data folder containing `GAME.CON`, `TILES000.ART`, and the other original files. Choose a resolution, windowed or fullscreen mode, Classic or OpenGL Polymost, and your sound and MIDI options. Select **Start** to watch the original attract demos. Press **Esc**, choose **Begin a New Game**, and select an episode and skill.
+The PCExhumed-style launcher opens by default. Point it at the extracted
+December 30, 1994 LameDuke data folder containing `GAME.CON`,
+`TILES000.ART` and the other original files. The OpenGL build defaults to
+fullscreen Polymost at desktop resolution. The launcher also offers Classic,
+windowed modes, other resolutions, and sound and MIDI settings. Select
+**Start** to watch the original attract demos. Press **Esc**, choose
+**Begin a New Game**, and select an episode and skill.
 
 Use `--setup` to reopen the launcher. To launch directly from a particular content folder, run `lameduke32.exe --data D:\Games\LameDuke --no-setup`. Use `--classic` or `--polymost` and `--windowed` or `--fullscreen` to override the saved choices for that run.
 
-| Default controls | Action |
-| --- | --- |
-| Up and Down, Left and Right | Move forward and back, turn |
-| Comma and period, Shift | Strafe left and right, run |
-| Mouse, left click, right click | Look, fire, open or use |
-| Left Ctrl, Space, A, Z | Fire, open or use, jump, crouch |
-| 1 through 5, Tab, I, P | Select a weapon, overhead map, inventory, pause |
-| Esc, F2, F3 | Menu, save, restore |
-| Backtick, Alt+Enter, F12 | Console, toggle fullscreen, screenshot |
-| Controller left and right sticks | Move and strafe, turn and look |
-| Controller A/B/X/Y, right trigger, Start | Jump/crouch/open/inventory, fire, menu |
+Use `ld_keys_default` in the console to reset to the modern keyboard layout,
+or `ld_keys_classic` for the prototype layout.
+
+| Action | Modern (default) | Classic |
+| --- | --- | --- |
+| Move forward and back | W, S | Up, Down |
+| Turn | Left, Right | Left, Right |
+| Strafe | A, D or Alt + turn | Right Ctrl + turn |
+| Run | Shift | Shift |
+| Jump, crouch | Space, Left Ctrl | A, Z |
+| Fire, open or use | Right Ctrl, E | Left Ctrl, Space |
+| Weapon selection, overhead map, inventory | 1–6, Tab, I | 1–6, Tab, I |
+
+Mouse aiming is on by default. Move the mouse to turn and look, left-click
+to fire and right-click to use. F7 toggles aiming in either layout. Use
+`in_aimmode 1` for hold-to-aim and `in_mouseflip` to change the pitch direction.
+Esc opens the menu, backtick opens the console, Alt+Enter toggles fullscreen
+and F12 takes a screenshot. Controller defaults include left-stick movement,
+right-stick view, right-trigger fire and Start for the menu.
+
+Debug is off by default. Use `--debug` at launch or `ld_debug 1` in the console
+to enable the original debug mode. The shipped `GAME.CON` separately enables
+god mode through the player actor's `strength 999` directive. Comment out that
+line in a private copy of the data if you want to play with normal damage.
+The original **High Scores** menu reads scores that the game saves in the
+profile's `USERDEFS.TMP`.
 
 The Windows profile lives in `%APPDATA%\lameduke32`. `lameduke32.cfg` stores launcher and game settings and the keyboard, mouse, and controller bindings. `lameduke32_cvars.cfg` stores console variables and aliases. Use `bindkey` in the console to change keyboard bindings, or edit the profile cfg while the game is closed. The save and restore menus use eight `.lds` slots, `game0000.lds` through `game0007.lds`. The same slots are available through console commands such as `save 0` and `load 0`. Set `--userdir DIR` to use a separate writable profile outside the data folder.
 
@@ -92,51 +113,14 @@ each cause, intentional change and later Duke3D reference. Deterministic
 original bugs and gameplay quirks remain. DOS comparison reports retain every
 changed field; no broader cosmetic exclusion or per-demo workaround is used.
 
-The accepted [modernization roadmap](docs/lameduke/MODERNIZATION_ROADMAP.md)
-integrates shared runtime/build services, Windows x64, VFS, configuration and
-portable state before broader input and UI work. Early Linux portability checks
-are included. Renderer-effect separation precedes widescreen and independent
-presentation. An isolated shared-VFS probe passes in both optimization modes;
-production file access has not switched yet.
-Shared allocator/division-table lifetime now belongs to the application and
-survives audio device restarts. Host performance counters are shared with the
-existing ports; historical pulse scheduling and RNG remain game-owned.
-The private Win32 window/event/DIB backend has been removed. Existing ports
-consume the same extracted SDL2 host and software presenter. The remaining
-Windows asset-path resolver awaits the shared-VFS/content cutover.
-Portable state export and historical pointer
-migration remain necessary before the full game can build as x64.
-The [portable-state foundation](docs/lameduke/PORTABLE_STATE.md) now provides
-single-owned fixed-width v5 world records and production little-endian board
-codecs, checked on Windows x86/x64 and Linux LP64.
-CON compilation now preserves explicit value/reference identity through labels
-and fixups, with original emitted values and gameplay unchanged. Actor-cell
-stores, copies and updates now retain that identity too. Animation targets now
-use stable world-record/field identities. Song selection and chat quotes also
-use stable identities, removing their process addresses from live state.
-CON actor definitions, compiler cursors and interpreter cursors use checked
-script indices. The compiler also stores label references as IDs. Bytecode
-words and actor cells are fixed-width values: references hold the original
-DOS script addresses, and identity comes from compiler/actor tags rather
-than process pointers. The raw save dump is replaced by a versioned native
-save format with content identities and transactional loading. An address-free
-canonical trace (LDC0001) proves x86/x64 equivalence on all 83 recordings
-in both profiles; the full game builds and runs as Windows x64. Linux LP64
-still needs fixed-width replacements for the legacy engine's `long`
-arithmetic. Gameplay no longer depends on presentation (milestones 5a and 5b).
-Render-time effects go through one effect module and are driven by a
-logical visibility pass at the historical projection. Presentation draws
-captured snapshots any number of times at any window. Sound voices are
-logical and advance on the simulation clock. All 83 recordings give
-identical state with extra, skipped or resized presentation. The
-software renderer draws natively at any resolution with Hor+ widescreen
-(`--resolution WxH`, `--fov DEG`). The classic 320x200 profile stays
-pixel-identical, and every recording produces identical game state at
-every tested resolution. Interpolation and the modern Polymost renderer
-([plan](docs/lameduke/POLYMOST_PLAN.md)) come next.
-The recorded corpus does not cover every renderer path: an original reflective
-water invalid read is documented as R6 in the reconstruction feedback and remains
-deferred to the renderer audit.
+The standalone work established portable v5 world and CON state, native saves,
+and x86/x64 canonical equivalence. The shared-engine module then took over as
+the game target, followed by interactive play on the shared frontend and the
+checkpoint 3 renderer effects. Validation now covers ordered Classic
+presentation, Polymost appearance by draw identity, Classic framebuffer
+regressions and tick-exact native live input and state. DOS live observations
+are compared at gameplay milestones. See the [validation results](docs/lameduke/VALIDATION.md)
+and [modernization roadmap](docs/lameduke/MODERNIZATION_ROADMAP.md).
 
 See the [validation results](docs/lameduke/VALIDATION.md),
 [architecture and roadmap](docs/lameduke/ARCHITECTURE.md),

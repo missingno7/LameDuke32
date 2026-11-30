@@ -3650,9 +3650,14 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
     if (!traversal_only && renderPresentationTap &&
         sprite[spritenum].xrepeat && sprite[spritenum].yrepeat) {
         const struct spritetype *spr = &sprite[spritenum];
+        /* v5 ignores bit 7 and has no high byte. Alignment 48 follows
+         * the facing path below. */
+        int renderer_cstat = cstat & 127;
+        if ((renderer_cstat & 48) == 48)
+            renderer_cstat &= ~48;
         RP_WRITE(renderPresentationTap, RP_SPRITE, spritenum, tilenum, cstat & 126,
                  (unsigned char)dapalnum, spr->shade, spr->x, spr->y, spr->z, spr->xrepeat,
-                 spr->yrepeat, xoff, yoff, appearance, spr->ang, spr->picnum);
+                 spr->yrepeat, xoff, yoff, appearance, spr->ang, spr->picnum, renderer_cstat);
     }
 	if ((cstat&4) > 0) xoff = -xoff;
 	if ((cstat&8) > 0) yoff = -yoff;

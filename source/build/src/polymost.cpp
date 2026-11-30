@@ -9028,7 +9028,7 @@ void polymost_drawsprite(int32_t snum)
     if (tspr->xrepeat && tspr->yrepeat && (unsigned)spritenum < MAXSPRITES)
         RP_WRITE(renderPresentationTap, RP_SPRITE, spritenum, globalpicnum, tspr->cstat & 638, globalpal,
                  tspr->shade, tspr->x, tspr->y, tspr->z, tspr->xrepeat, tspr->yrepeat,
-                 off.x, off.y, appearance, tspr->ang, sprite[spritenum].picnum);
+                 off.x, off.y, appearance, tspr->ang, sprite[spritenum].picnum, uint16_t(tspr->cstat));
 
     polymost_updaterotmat();
 

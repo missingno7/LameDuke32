@@ -40,6 +40,11 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "control.h"
 #include "config.h"
 #include "grpscan.h"
+
+using lameduke::AddGroup;
+using lameduke::foundgrps;
+using lameduke::g_selectedGrp;
+using lameduke::grpfile_t;
 #include "startwin.game.h"
 #include "windows_inc.h"
 

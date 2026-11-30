@@ -32,7 +32,6 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "build.h"  // vec3_t
 #include "editor.h"
 
-#include "macros.h"
 #include "common.h"
 
 #ifdef _WIN32
@@ -54,9 +53,7 @@ int32_t MixRate = 44100;
 
 int32_t g_numEnvSoundsPlaying;
 
-void MUSIC_Update(void) {}  // needed when linking
-
-void S_Callback(uint32_t);
+void S_Callback(intptr_t);
 
 /*
 ===================
@@ -142,7 +139,7 @@ int32_t S_LoadSound(uint32_t num)
 
     g_sounds[num].lock = 200;
 
-    cacheAllocateBlock((intptr_t *)&g_sounds[num].ptr,l,(char *)&g_sounds[num].lock);
+    g_cache.allocateBlock((intptr_t *)&g_sounds[num].ptr,l,(char *)&g_sounds[num].lock);
     kread(fp, g_sounds[num].ptr , l);
     kclose(fp);
     return 1;
@@ -186,8 +183,8 @@ int32_t S_PlaySound3D(int32_t num, int32_t i, const vec3_t *pos)
 
     sndist = FindDistance3D((cx-pos->x),(cy-pos->y),(cz-pos->z));
 
-    if (i >= 0 && (g_sounds[num].m & SF_GLOBAL) == 0 && PN(i) == MUSICANDSFX && SLT(i) < 999 && (sector[SECT(i)].lotag&0xff) < 9)
-        sndist = divscale14(sndist,(SHT(i)+1));
+    if (i >= 0 && (g_sounds[num].m & SF_GLOBAL) == 0 && sprite[i].picnum == MUSICANDSFX && sprite[i].lotag < 999 && (sector[sprite[i].sectnum].lotag&0xff) < 9)
+        sndist = divscale14(sndist,(sprite[i].hitag+1));
 
     pitchs = g_sounds[num].ps;
     pitche = g_sounds[num].pe;
@@ -203,7 +200,7 @@ int32_t S_PlaySound3D(int32_t num, int32_t i, const vec3_t *pos)
 
     sndist += g_sounds[num].vo;
     if (sndist < 0) sndist = 0;
-    if (cs > -1 && sndist && PN(i) != MUSICANDSFX && !cansee(cx,cy,cz-(24<<8),cs,SX(i),SY(i),SZ(i)-(24<<8),SECT(i)))
+    if (cs > -1 && sndist && sprite[i].picnum != MUSICANDSFX && !cansee(cx,cy,cz-(24<<8),cs,sprite[i].x,sprite[i].y,sprite[i].z-(24<<8),sprite[i].sectnum))
         sndist += sndist>>5;
     /*
         switch (num)
@@ -220,12 +217,12 @@ int32_t S_PlaySound3D(int32_t num, int32_t i, const vec3_t *pos)
     */
     if (cursectnum > -1 && sector[cursectnum].lotag == 2 && (g_sounds[num].m & SF_TALK) == 0)
         pitch = -768;
-    if (sndist > 31444 && PN(i) != MUSICANDSFX)
+    if (sndist > 31444 && sprite[i].picnum != MUSICANDSFX)
         return -1;
 //        break;
 //    }
 
-    if (g_sounds[num].num > 0 && PN(i) != MUSICANDSFX)
+    if (g_sounds[num].num > 0 && sprite[i].picnum != MUSICANDSFX)
     {
         if (g_sounds[num].SoundOwner[0].ow == i) S_StopSound(num);
         else if (g_sounds[num].num > 1) S_StopSound(num);
@@ -257,12 +254,12 @@ int32_t S_PlaySound3D(int32_t num, int32_t i, const vec3_t *pos)
             return -1;
 
         voice = FX_Play(g_sounds[num].ptr, g_sounds[num].soundsiz, 0, -1,
-                                  pitch, sndist>>6, sndist>>6, 0, g_sounds[num].pr, num);
+                                  pitch, sndist>>6, sndist>>6, 0, g_sounds[num].pr, 1.f, num);
     }
     else
     {
         voice = FX_Play3D(g_sounds[num].ptr, g_sounds[num].soundsiz, FX_ONESHOT,
-                              pitch, sndang>>4, sndist>>6, g_sounds[num].pr, num);
+                              pitch, sndang>>4, sndist>>6, g_sounds[num].pr, 1.f, num);
     }
 
     if (voice >= FX_Ok)
@@ -404,16 +401,16 @@ void S_Update(void)
             sndang = 2048 + ca - getangle(cx-sx,cy-sy);
             sndang &= 2047;
             sndist = FindDistance3D((cx-sx),(cy-sy),(cz-sz));
-            if (i >= 0 && (g_sounds[j].m & SF_GLOBAL) == 0 && PN(i) == MUSICANDSFX && SLT(i) < 999 && (sector[SECT(i)].lotag&0xff) < 9)
-                sndist = divscale14(sndist,(SHT(i)+1));
+            if (i >= 0 && (g_sounds[j].m & SF_GLOBAL) == 0 && sprite[i].picnum == MUSICANDSFX && sprite[i].lotag < 999 && (sector[sprite[i].sectnum].lotag&0xff) < 9)
+                sndist = divscale14(sndist,(sprite[i].hitag+1));
 
             sndist += g_sounds[j].vo;
             if (sndist < 0) sndist = 0;
 
-            if (cs > -1 && sndist && PN(i) != MUSICANDSFX && !cansee(cx,cy,cz-(24<<8),cs,sx,sy,sz-(24<<8),SECT(i)))
+            if (cs > -1 && sndist && sprite[i].picnum != MUSICANDSFX && !cansee(cx,cy,cz-(24<<8),cs,sx,sy,sz-(24<<8),sprite[i].sectnum))
                 sndist += sndist>>5;
 
-            if (PN(i) == MUSICANDSFX && SLT(i) < 999)
+            if (sprite[i].picnum == MUSICANDSFX && sprite[i].lotag < 999)
                 g_numEnvSoundsPlaying++;
             /*
                         switch (j)
@@ -425,7 +422,7 @@ void S_Update(void)
                             break;
                         default:
             */
-            if (sndist > 31444 && PN(i) != MUSICANDSFX)
+            if (sndist > 31444 && sprite[i].picnum != MUSICANDSFX)
             {
                 S_StopSound(j);
                 continue;
@@ -442,7 +439,7 @@ void S_Update(void)
         }
 }
 
-void S_Callback(uint32_t num)
+void S_Callback(intptr_t num)
 {
     int32_t i,j,k;
 

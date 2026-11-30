@@ -26,6 +26,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "vfs.h"
 #include "windows_inc.h"
 
+namespace lameduke
+{
 grpfile_t *foundgrps = NULL;
 grpfile_t const *g_selectedGrp = NULL;
 
@@ -116,4 +118,5 @@ void FreeGroups(void)
         foundgrps = fg;
     }
     g_selectedGrp = NULL;
+}
 }

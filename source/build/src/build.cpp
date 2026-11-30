@@ -719,7 +719,7 @@ int app_main(int argc, char const* const* argv)
         M32_FatalEngineError();
 
 #ifdef STARTUP_SETUP_WINDOW
-    if (i || forcesetup || cmdsetup)
+    if (forcesetup || cmdsetup)
     {
         if (quitevent || !startwin_run())
         {
@@ -9272,6 +9272,10 @@ static int32_t deletesector(int16_t sucksect)
 
 int32_t fixspritesectors(void)
 {
+    // V5 sprites may intentionally name a sector other than the one enclosing XY.
+    if (enginecompatibilitymode == ENGINE_19941230)
+        return 0;
+
     int32_t i;
     int32_t numfixedsprites = 0, printfirsttime = 0;
     int deleted = 0;
@@ -11306,10 +11310,14 @@ void test_map(int32_t mode)
         Bstrcat(fullparam, param);
 
         editorEventPreSaveMap();
-        if (mode)
-            saveboard(PLAYTEST_MAPNAME, &startpos, startang, startsectnum);
-        else
-            saveboard(PLAYTEST_MAPNAME, &pos, ang, cursectnum);
+        int const saved = mode ? saveboard(PLAYTEST_MAPNAME, &startpos, startang, startsectnum)
+                               : saveboard(PLAYTEST_MAPNAME, &pos, ang, cursectnum);
+        if (saved != 0)
+        {
+            message("Could not save " PLAYTEST_MAPNAME ".");
+            Xfree(fullparam);
+            return;
+        }
 
         message("Board saved to " PLAYTEST_MAPNAME ". Starting the game...");
         OSD_Printf("...as `%s'\n", fullparam);
@@ -11325,7 +11333,12 @@ void test_map(int32_t mode)
             ZeroMemory(&pi,sizeof(pi));
             si.cb = sizeof(si);
 
-            if (!CreateProcess(NULL,fullparam,NULL,NULL,0,0,NULL,NULL,&si,&pi))
+            if (CreateProcess(NULL,fullparam,NULL,NULL,0,0,NULL,NULL,&si,&pi))
+            {
+                CloseHandle(pi.hThread);
+                CloseHandle(pi.hProcess);
+            }
+            else
                 message("Error launching the game!");
         }
 #else
