@@ -73,9 +73,9 @@ codecs, checked on Windows x86/x64 and Linux LP64.
 CON compilation now preserves explicit value/reference identity through labels
 and fixups, with original emitted values and gameplay unchanged. Actor-cell
 stores, copies and updates now retain that identity too. Animation targets now
-use stable world-record/field identities; their production pointer list is
-removed. Full canonical snapshot export and the remaining live-reference
-migrations are still pending.
+use stable world-record/field identities. Song selection and chat quotes also
+use stable identities, removing their process addresses from live state.
+Full canonical snapshot export and CON runtime references remain pending.
 The recorded corpus does not cover every renderer path: an original reflective
 water invalid read is documented as R6 in the reconstruction feedback and remains
 deferred to the renderer audit.

@@ -40,6 +40,7 @@ is removed. The Windows file resolver remains scheduled for the VFS cutover.
 | Forced DirectSound device selection | Retired; AudioLib's SDL2 PCM capability profile selects the existing driver. Historical voice semantics remain game glue. |
 | Duplicate engine/game v5 records and raw-struct board I/O | Retired; one fixed-width historical world definition and explicit production wire codecs. |
 | Animation pointer list and pointer-taking registration API | Retired; stable world kind/index/field identities own targets. Only the existing raw regression observer synthesizes legacy pointer words. |
+| Player song and HUD chat pointers | Retired. Song IDs identify table entries and the chat source ID selects the shared typing buffer. Legacy raw validation projects their historical addresses. |
 | `paths_win32.c`, CRT asset macros and map alias | Remain until production VFS/content/level-request integration; remove together after byte/precedence/write-isolation checks. |
 | Pointer-bearing records and trace export | Remain until canonical state/reference migration proves semantic equality, then full Windows x64 and Linux replay gates. |
 | Actor historical-long binding and untyped-restore hook | Identity tracking is implemented; retire the long binding at typed actor storage and the restore hook with the raw save path. Keep explicit store/copy/update semantics; no inferred-reference fallback. |
@@ -80,9 +81,10 @@ Animation targets have now crossed their storage gate: fixed-width identities
 replace the runtime pointer array, including retained inactive entries and the
 documented historical wall-tail alias. Goals, velocities and count are fixed
 width too. The raw observer retains its original schema; no parallel pointer
-backend or persistent format is introduced. Player/music/quote and CON runtime
-references, canonical export, renderer resources and full x64 gameplay remain
-foundation work before VFS/settings and wider user-facing modernization.
+backend or persistent format is introduced. The player song and chat references
+now use stable IDs too. CON runtime references, canonical export, renderer
+resources and full x64 gameplay remain foundation work before VFS/settings
+and wider user-facing modernization.
 
 ## Integration requirement and remaining bootstrap ownership
 

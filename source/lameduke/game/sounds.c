@@ -136,7 +136,7 @@ void loadsounds(void)
 }
 
 /* Load and loop a MIDI song through MUSIC_PlaySong. */
-void playmusic(char *fn)
+void playmusic(const char *fn)
 {
     FILE *fp;
     long l;

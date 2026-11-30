@@ -15,6 +15,21 @@ evidence of that executable.
 
 ## Findings requiring reconstruction review
 
+### R8 — unchecked music table indices and filename writes
+
+The reconstructed `src/game/actors.c` selects an environment filename with
+`env_music_fn[sprite[i].lotag]`. The status-11 music path accepts tags through
+999, while the filename table has ten rows. An invalid row can select unrelated
+memory. LameDuke32 now rejects invalid song selections at the table boundary.
+The effect advances normally and keeps its current song.
+
+The reconstruction's `CON_MUSIC` handler in `src/game/gamedef.c` also uses
+the episode operand as a table index and copies filename tokens plus a
+terminator without checking the 13-byte row width. These are source-level
+findings. DOS provenance is pending, and the original shipped corpus has
+shown no new divergence. The runtime reference migration covers selection.
+Compiler input handling remains a separate change.
+
 ### R7 — nested include terminator/cache adjacency (DOS provenance pending)
 
 A compiler fixture with `include outer.con`, where `outer.con` includes

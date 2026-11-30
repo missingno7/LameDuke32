@@ -169,7 +169,7 @@ signed char recsyncangvel[16384];
 int32_t animatevel[LD_ANIMATION_CAPACITY];
 long script[LD_CON_SCRIPT_WORDS];
 char playerreadyflag[16];
-unsigned char *user_quote;
+ld_quote_source user_quote_source;
 short menu_mouse;
 short menu_previous_buttons;
 struct menu menu_load;
@@ -209,12 +209,12 @@ void checkhitwall(long w, long x, long y, long z, short weapon);
 char checkhitceiling(short sn);
 
 /* symbol page 9 */
-char music_fn[4][10][13];
+char music_fn[LD_MUSIC_EPISODES][LD_MUSIC_LEVELS][LD_MUSIC_NAME_BYTES];
 long *insptr;
 char *textptr;
 long labelcnt;
 char *label;
-char env_music_fn[10][13];
+char env_music_fn[LD_MUSIC_ENVIRONMENT][LD_MUSIC_NAME_BYTES];
 short camsprite;
 signed char syncvel[17];
 signed char osyncvel[17];

@@ -59,6 +59,10 @@ to historical pointer words, including inactive slots; it never drives gameplay.
 The documented `wall[-1]` tail view has an explicit identity and codec-backed
 access rather than an arbitrary pointer fallback. This LameDuke world contract
 does not import modern Build records or change shared host services.
+Music selection uses fixed-width table IDs and chat uses an explicit source
+ID for the mutable typing buffer. Playback borrows a filename only for the
+call into the existing audio path. The raw observer projects the original
+pointer words for both fields.
 Native C++ bridges and shared components retain their own headers. Debug/release
 and target-bitness profiles have separate object and executable directories;
 the selected validated product is published as `lameduke32.exe`. A stable

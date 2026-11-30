@@ -18,6 +18,18 @@ New CON and v5 harnesses consume that command directly. Historical receipts
 remain retained with their original hashes; the correction's object/binary
 equivalence evidence is recorded in the validation guide.
 
+## Music and chat reference checks
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\test_text_ref.py
+```
+
+The harness checks the actual music-effect transitions, mutable chat buffer
+and partial old-save reads in debug and release. It wraps the playback, packet,
+glyph and board calls so the checks need neither game data nor devices. Use
+`--semantics-only --cc cc` for the portable song-ID checks on Linux. Commands
+and results are written to `obj/lameduke/text-refs/check-*/runs.json`.
+
 ## Animation target and portable world-reference checks
 
 ```powershell

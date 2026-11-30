@@ -1459,7 +1459,7 @@ void movefx(void)
 {
     short i;
     long dist;
-    char *song;
+    ld_music_id song;
 
     for (i = headspritestat[STAT_FX]; i >= 0; i = nextspritestat[i]) {
         if (sprite[i].lotag > 999) {
@@ -1488,13 +1488,13 @@ void movefx(void)
             switch (hittype[i][0]) {
             case 0: case 2:
                 if (hittype[i][0] == 0)
-                    song = music_fn[ps[screenpeek].volume][ps[screenpeek].level];
+                    song = ld_level_music(ps[screenpeek].volume, ps[screenpeek].level);
                 else
-                    song = env_music_fn[sprite[i].lotag];
+                    song = ld_environment_music(sprite[i].lotag);
                 LD_ACTOR_MODIFY(hittype[i][0])++;
-                if (song != ps[screenpeek].music) {
+                if (song != LD_MUSIC_NONE && song != ps[screenpeek].music) {
                     ps[screenpeek].music = song;
-                    playmusic(ps[screenpeek].music);
+                    playmusic(ld_music_name(song));
                     MUSIC_SetVolume(ud.music_volume);
                 }
                 break;

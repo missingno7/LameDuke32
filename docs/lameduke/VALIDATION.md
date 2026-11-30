@@ -3,6 +3,52 @@
 This is a measured checkpoint for the historical game/renderer baseline.
 Shared NBlood/Rednukem service integration is progressing incrementally.
 
+## Music and chat reference migration
+
+Song IDs preserve identity by music table row, including rows with identical
+filenames. Chat retains a source ID for the shared typing buffer. LDV0001
+projects these two fields to their historical pointer words while preserving
+the extent order, sizes and existing comparison policy.
+
+The debug and release integration checks exercise the actual music-effect
+transitions, volume callback, mutable chat buffer, and partial legacy save
+reads. Malformed song requests skip playback, and old save pointer words are
+cleared when loaded. Portable song row tests pass at O0 and O2 on Windows
+x86/x64 and Linux LP64. The map sweep passed all 29 maps. Attract/menu and
+the real AudioLib VOC and MIDI lifecycle harnesses also passed.
+
+The test commands and results are under `obj/lameduke/text-refs/` in
+`check-l80_lmn4/runs.json` (Windows x86 and integration),
+`check-71koqmaf/runs.json` (Windows x64) and `check-bambrw7w/runs.json`
+(Linux LP64). Device and attract logs are `text-refs-audio.log` and
+`text-refs-attract.log`. The original/custom CON checks passed and recorded
+`con-metadata/check-8wwbv2vg/receipt.json`. Map evidence is
+`validation/maps-text-refs-release/map-sweep.json`.
+
+The DOS results retain 1 strict-equal and 7 cosmetic-only shipped demos.
+The additional 75 recordings retain 52 strict-equal results, 18 cosmetic-only
+results and the same 5 documented original-UB deviations. All input, frame
+and clock schedules match. The raw additional reports retain the five
+`unexplained` classifications.
+
+Both profiles match the preceding native build in **83/83 recordings**.
+The comparison includes numeric and auxiliary state with the existing
+pointer normalization and no cosmetic mask. `text-refs-controls.json`
+verifies the extent order and widths, source/build hashes, and absence of
+reference projection errors.
+
+Archived products under `obj/lameduke/` use these SHA-256 hashes:
+
+- `lameduke32-text-refs-debug.exe`
+  `e8f10188a6de500b2d911aa71d6ddc0a2025a6d69684b525c07590c727dc335f`
+- `lameduke32-text-refs-release.exe`
+  `596184b27487302cfa65210054712afb6806ff62b1c0751d2b0b044947f0929f`
+
+The corresponding `build-text-refs-{debug,release}.json` receipts record
+the 65 linked objects and their common Make commands. Raw DOS and native
+comparison results are under
+`validation/{shipped,additional,baseline-cross}-text-refs-{debug,release}/`.
+
 ## Animation target storage migration
 
 Production animation targets now store explicit world kind/index/field IDs,

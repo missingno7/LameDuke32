@@ -49,7 +49,6 @@ extern long *parsing_actor;
 extern char parsing_state;
 extern signed char brace_depth;
 extern char *sound_names[39];
-extern char music_fn[4][10][13], env_music_fn[10][13];
 extern long *insptr;
 extern char killit_flag;
 extern short cached_cansee;

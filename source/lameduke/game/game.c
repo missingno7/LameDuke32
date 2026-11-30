@@ -13,6 +13,7 @@
 #endif
 #include <io.h>
 #include <limits.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -97,7 +98,6 @@ extern unsigned char show2dsprite[512], show2dwall[1024];
 extern unsigned char parallaxtype, visibility, option[];
 extern long waloff[4096], totalclock, lockclock, randomseed;
 extern short numanimwalls, tilesizy[4096];
-extern char music_fn[4][10][13];
 
 extern long krand(void);
 extern long ksqrt(long square);
@@ -143,7 +143,7 @@ extern void FX_StopAllSounds(void);
 extern int loadboard(char *name, long *x, long *y, long *z, short *ang, short *sect);
 extern void precache(void);
 extern void allignwarpelevators(void);
-extern void playmusic(char *name);
+extern void playmusic(const char *name);
 extern void call_level_load_hook(char *name);
 #pragma aux call_level_load_hook "level_load_hook_"
 extern short disable_armor;
@@ -165,7 +165,7 @@ extern void copybuf(void *source, void *dest, long count);
 
 
 extern short user_quote_time;
-extern unsigned char *user_quote;
+extern ld_quote_source user_quote_source;
 extern short thesprite[], spritepicnum[];
 extern char spritepal[];
 extern long spritesortcnt;
@@ -510,7 +510,7 @@ void getpackets(void)
                 typemessageleng = 0; /* 9.5b keeps only the xor, as in the oracle */
                 for (j = 1; j < tempbufleng; j++)
                     typemessage[typemessageleng++] = tempbuf[j];
-                user_quote = typemessage;
+                user_quote_source = LD_QUOTE_TYPED_MESSAGE;
                 user_quote_time = typemessageleng << 4;
                 typemessage[0] = 0;
                 break;
@@ -679,7 +679,8 @@ void operatefta(short snum)
 
     if (user_quote_time > 0) {
         user_quote_time--;
-        minitext(8, 162, user_quote, 0);
+        if (user_quote_source == LD_QUOTE_TYPED_MESSAGE)
+            minitext(8, 162, typemessage, 0);
     }
     if (ps[snum].fta[ps[snum].ftq] > 0) {
         ps[snum].fta[ps[snum].ftq]--;
@@ -2327,7 +2328,13 @@ void saveplayer(char spot)
     boardname[7] = spot;
     gamename[7] = spot;
     fil = open(gamename, O_WRONLY | O_CREAT | O_TRUNC | O_TEXT | O_BINARY, 0xb0);
-    write(fil, ps, sizeof(ps));
+    /* This transitional save slot used to contain a process pointer. The
+     * loader does not restart music, so store a null word until native saves. */
+    struct player_struct saved_players[17];
+    memcpy(saved_players, ps, sizeof(saved_players));
+    for (unsigned i = 0; i < 17; ++i)
+        saved_players[i].music = LD_MUSIC_NONE;
+    write(fil, saved_players, sizeof(saved_players));
     write(fil, hittype, sizeof(hittype));
     write(fil, animwall, sizeof(animwall));
     write(fil, msx, sizeof(msx));
@@ -2350,7 +2357,15 @@ void loadplayer(char spot)
     gamename[7] = spot;
     fil = open(gamename, O_RDWR | O_BINARY, S_IREAD);
     if (fil != -1) {
-        read(fil, ps, sizeof(ps));
+        int player_bytes = read(fil, ps, sizeof(ps));
+        /* Old saves may contain pointers, including a partial last word.
+         * A touched slot is unknown until the next authored selection. */
+        for (unsigned i = 0; i < 17; ++i) {
+            int music_offset = i * sizeof(ps[0]) + offsetof(struct player_struct, music);
+            if (player_bytes <= music_offset)
+                break;
+            ps[i].music = LD_MUSIC_NONE;
+        }
         ld_actor_legacy_read_result(read(fil, hittype, sizeof(hittype)));
         read(fil, animwall, sizeof(animwall));
         read(fil, msx, sizeof(msx));

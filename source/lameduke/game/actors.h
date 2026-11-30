@@ -25,7 +25,6 @@ extern short screenpeek, camsprite, music_volume;
 extern short randomstash, disable_armor;
 extern unsigned long syncbits[];
 extern unsigned char synctics, parallaxtype;
-extern char music_fn[4][10][13], env_music_fn[10][13];
 
 extern long hittype[MAXSPRITES][5], msy[1024], msx[1024];
 
@@ -55,7 +54,7 @@ extern int cansee(long x1, long y1, long z1, short sect1,
 extern void FTA(short quote);
 extern void spritesound(long sound, short i);
 extern void stopsound(long sound);
-extern void playmusic(char *name);
+extern void playmusic(const char *name);
 #ifndef LAMEDUKE_NATIVE
 extern void MUSIC_SetVolume(long volume);
 #endif

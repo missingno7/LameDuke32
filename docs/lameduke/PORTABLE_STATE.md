@@ -71,8 +71,8 @@ equal to a real script address remains a numeric literal.
 This is provenance, not full operand-role/type validation. A historical label
 used in a numeric opcode or flag position can still be address-dependent even
 when its origin is a simple reference. Audit those uses before changing the
-interpreter/storage semantics. Actor scratch-cell storage, world animation
-references and the other rows below still need their own migration.
+interpreter/storage semantics. The actor scratch-cell values still need
+portable runtime storage, in addition to the provenance described below.
 The full canonical snapshot/export gate and x64 game remain incomplete.
 
 The read-only semantic observation API can already produce address-independent
@@ -133,8 +133,8 @@ the operand audit described above. The native save schema must retain cell
 identity explicitly, and content identity must precede reference reconstruction.
 Retire the long-lvalue/address binding when actor runtime storage migrates;
 keep the explicit store/copy/update semantics, without parallel runtime modes.
-Player/music/quote references and full canonical export remain subsequent gates
-before the complete x64 game. Animation target storage has migrated below.
+CON runtime references and full canonical export remain subsequent gates before
+the complete x64 game. Animation and text reference storage have migrated below.
 
 ### Animation world references: retired pointer storage
 
@@ -179,6 +179,28 @@ and ordered callbacks. Portable field tests check rebinding, malformed inputs,
 unaligned packed fields and wall-tail bytes on ILP32, LLP64 and LP64. Evidence
 and raw-corpus comparisons are in [VALIDATION.md](VALIDATION.md).
 
+### Song and chat references
+
+The player record stores a 32-bit song ID. Zero means no selection, 1–40 select
+episode/level rows, and 41–50 select environment rows. This keeps the old
+identity comparison even when CON places the same filename in several rows.
+The game resolves the selected name at playback and passes it to the existing
+audio path. A malformed song selection skips the playback request. An invalid
+environment selection still advances the effect and leaves the current song.
+
+The chat source is either none or the shared typing buffer. The packet handler
+still clears the first byte after setting the timer. Drawing reads the current
+buffer on each frame, and help quotes still use the existing player quote
+index. Neither the runtime nor a future save needs a pointer into these tables.
+
+Raw LDV0001 snapshots preserve the 176-byte player rows and original pointer
+words for music and chat. The observer reports invalid IDs instead of guessing
+addresses. Transitional saves still have their old layout. Their writer zeros
+the music word in the saved copy, and their reader clears every music slot it
+touches, including a partially read word. Playback was never restarted by
+this load path, so the next authored song selection establishes the ID.
+The transitional read/write handling retires with the raw save path.
+
 ### Remaining state/reference work
 
 The current x86 comparator relocates values that fall inside known target
@@ -194,8 +216,8 @@ Do not turn it into save relocation or widen it to arbitrary words.
 | `hittype[][1]` and `[4]` | Action/move references for CON actors, but also sector numbers, counters, shades, coordinates and `msx` indices for other effects. Reused/free rows may retain old values. A current sprite type alone does not prove every retained cell's origin. Reference kind must follow assignments/copies and resets; scalar writes must clear that kind. Preserve numeric values even if equal to a valid process address. |
 | `actorscrptr`, `scriptptr`, `insptr`, `parsing_actor` | Actual nullable script references. Use checked script indices and explicit null/end semantics; retain inactive/stale state that the regression profile currently observes. |
 | Animation targets (formerly `animateptr`) | Implemented world kind, record index and field ID, with allocated-capacity and allowed-field checks. Runtime pointer storage is retired; inactive slots remain observed through validation-only legacy projection. Full canonical wire export remains pending. |
-| `ps[].music` | A reference into the music-name tables. Encode table/row/position or another stable content reference; do not serialize the process pointer or copy a borrowed string as its identity. |
-| `user_quote` | Nullable reference into `typemessage` or the fixed quote table. Retain target identity and offset independently of text contents. |
+| `ps[].music` | Implemented song ID identifying an exact music table row independently of its filename. Canonical saves will also need content identity. |
+| Chat source (formerly `user_quote`) | Implemented nullable typing-buffer source ID. The actual assignment site always selected the buffer start. Help quotes already use the separate player quote index. |
 | Tile/framebuffer/cache/device addresses | Runtime resources. Rebuild or bind them from stable identities; they are not gameplay integers merely because the current code stores them in `long`. Renderer side effects still require the separate schedule audit. |
 
 Source anchors: `game/gamedef.c` (`transword`, `transnum`, `parsecommand`,

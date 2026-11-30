@@ -91,7 +91,6 @@ extern unsigned char show2dsprite[512], show2dwall[1024];
 extern unsigned char parallaxtype, visibility, option[];
 extern long waloff[4096], totalclock, lockclock, randomseed;
 extern short numanimwalls, tilesizy[4096];
-extern char music_fn[4][10][13];
 
 extern long krand(void);
 extern long ksqrt(long square);
@@ -134,7 +133,7 @@ extern void FX_StopAllSounds(void);
 extern int loadboard(char *name, long *x, long *y, long *z, short *ang, short *sect);
 extern void precache(void);
 extern void allignwarpelevators(void);
-extern void playmusic(char *name);
+extern void playmusic(const char *name);
 extern void call_level_load_hook(char *name);
 #pragma aux call_level_load_hook "level_load_hook_"
 extern short disable_armor;
@@ -156,7 +155,6 @@ extern void copybuf(void *source, void *dest, long count);
 
 
 extern short user_quote_time;
-extern unsigned char *user_quote;
 extern short thesprite[], spritepicnum[];
 extern char spritepal[];
 extern long spritesortcnt;
@@ -1064,8 +1062,10 @@ void enterlevel(unsigned char g)
         updatesector(sprite[i].x, sprite[i].y, &ps[p].cursectnum);
         i = nextspritestat[i];
     }
-    ps[myconnectindex].music = music_fn[ps[myconnectindex].volume][0] + 13 * ps[myconnectindex].level;
-    playmusic(ps[myconnectindex].music);
+    ps[myconnectindex].music = ld_level_music(ps[myconnectindex].volume, ps[myconnectindex].level);
+    const char *song = ld_music_name(ps[myconnectindex].music);
+    if (song)
+        playmusic(song);
     displaystatus(myconnectindex);
     lockclock = totalclock = 0;
     level_tick_state = synctics = 0;

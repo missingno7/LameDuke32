@@ -3,10 +3,15 @@
 #include "ld_animation.h"
 
 #include <stdio.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "ld_platform.h"
+
+#pragma pack(push)
+#include "records.h"
+#pragma pack(pop)
 
 #define LDV_MAX_EXTENTS 128
 #define LDV_PAGE 256u
@@ -16,6 +21,42 @@ static extent_t extents[LDV_MAX_EXTENTS];
 static uint32_t extent_count, state_size, demo_count, cursor_next;
 static uint8_t *previous, *current;
 static FILE *out, *demo;
+extern struct player_struct ps[17];
+extern unsigned char typemessage[80];
+extern ld_quote_source user_quote_source;
+
+/* Raw player rows keep the x86 DOS stride and pointer slot. */
+typedef char ldv_player_size[sizeof(ps[0]) == 176 ? 1 : -1];
+typedef char ldv_player_music_offset[offsetof(struct player_struct, music) == 134 ? 1 : -1];
+static struct player_struct legacy_players[17];
+static uint32_t legacy_quote_word;
+
+static int refresh_text_view(void)
+{
+    memcpy(legacy_players, ps, sizeof(legacy_players));
+    for (unsigned i = 0; i < 17; ++i) {
+        ld_music_id id = ps[i].music;
+        const char *name = ld_music_name(id);
+        if ((id != LD_MUSIC_NONE && !name) || (uintptr_t)name > UINT32_MAX) {
+            fprintf(stderr, "cannot project player %u music ID %u\n", i, (unsigned)id);
+            return 0;
+        }
+        legacy_players[i].music = name ? (uint32_t)(uintptr_t)name : 0;
+    }
+    switch (user_quote_source) {
+    case LD_QUOTE_NONE:
+        legacy_quote_word = 0;
+        return 1;
+    case LD_QUOTE_TYPED_MESSAGE:
+        if ((uintptr_t)typemessage > UINT32_MAX)
+            break;
+        legacy_quote_word = (uint32_t)(uintptr_t)typemessage;
+        return 1;
+    }
+    fprintf(stderr, "cannot project user quote source %u\n", (unsigned)user_quote_source);
+    return 0;
+}
+
 /* Legacy observation only; no production animation target uses this buffer. */
 static uint32_t animation_pointer_words[LD_ANIMATION_CAPACITY];
 static int refresh_animation_view(void)
@@ -30,7 +71,7 @@ static int refresh_animation_view(void)
  * this translation unit only takes their addresses, and keeps the audited DOS
  * extents independent of the individual source declarations. */
 #define LDV_EXTERN(name) extern uint8_t name[]
-LDV_EXTERN(ps); LDV_EXTERN(sprite); LDV_EXTERN(sector); LDV_EXTERN(wall);
+LDV_EXTERN(sprite); LDV_EXTERN(sector); LDV_EXTERN(wall);
 LDV_EXTERN(hittype); LDV_EXTERN(actorscrptr); LDV_EXTERN(script); LDV_EXTERN(scriptptr);
 LDV_EXTERN(insptr); LDV_EXTERN(parsing_actor); LDV_EXTERN(killit_flag); LDV_EXTERN(animwall);
 LDV_EXTERN(numanimwalls);
@@ -41,11 +82,11 @@ LDV_EXTERN(neartagsprite); LDV_EXTERN(neartagsector); LDV_EXTERN(neartagwall); L
 LDV_EXTERN(camsprite); LDV_EXTERN(numwalls); LDV_EXTERN(numsectors); LDV_EXTERN(spritepal);
 LDV_EXTERN(show2dwall); LDV_EXTERN(show2dsprite); LDV_EXTERN(headspritesect); LDV_EXTERN(headspritestat);
 LDV_EXTERN(prevspritesect); LDV_EXTERN(prevspritestat); LDV_EXTERN(nextspritesect); LDV_EXTERN(nextspritestat);
-LDV_EXTERN(user_quote); LDV_EXTERN(user_quote_time); LDV_EXTERN(hudpulse); LDV_EXTERN(syncbits);
+LDV_EXTERN(user_quote_time); LDV_EXTERN(hudpulse); LDV_EXTERN(syncbits);
 LDV_EXTERN(syncvel); LDV_EXTERN(syncsvel); LDV_EXTERN(syncangvel); LDV_EXTERN(synctics);
 LDV_EXTERN(screenpeek); LDV_EXTERN(numplayers); LDV_EXTERN(connecthead); LDV_EXTERN(myconnectindex);
-LDV_EXTERN(reccnt); LDV_EXTERN(recstat); LDV_EXTERN(music_fn); LDV_EXTERN(env_music_fn);
-LDV_EXTERN(typemessage); LDV_EXTERN(typemessageleng); LDV_EXTERN(current_menu); LDV_EXTERN(extra);
+LDV_EXTERN(reccnt); LDV_EXTERN(recstat);
+LDV_EXTERN(typemessageleng); LDV_EXTERN(current_menu); LDV_EXTERN(extra);
 LDV_EXTERN(numextras); LDV_EXTERN(vel); LDV_EXTERN(svel); LDV_EXTERN(angvel); LDV_EXTERN(connectpoint2);
 LDV_EXTERN(osyncbits); LDV_EXTERN(osyncvel); LDV_EXTERN(osyncsvel); LDV_EXTERN(osyncangvel);
 LDV_EXTERN(playerreadyflag); LDV_EXTERN(keystatus); LDV_EXTERN(labelcnt); LDV_EXTERN(warning);
@@ -58,7 +99,8 @@ LDV_EXTERN(hit_sprite); LDV_EXTERN(fta_quotes);
 int ldv_register_game_state(void)
 {
 #define R(name, bytes) do { if (!ldv_register_extent(#name, &name, (bytes))) return 0; } while (0)
-    R(ps,176u*17u); R(sprite,38u*4096u); R(sector,37u*1024u); R(wall,35u*8192u);
+    if (!refresh_text_view() || !ldv_register_extent("ps", legacy_players, sizeof(legacy_players))) return 0;
+    R(sprite,38u*4096u); R(sector,37u*1024u); R(wall,35u*8192u);
     R(hittype,20u*4096u); R(actorscrptr,4u*4096u); R(script,4u*6144u); R(scriptptr,4);
     R(insptr,4); R(parsing_actor,4); R(killit_flag,1); R(animwall,6u*256u); R(numanimwalls,2);
     R(animatesect,2u*512u);
@@ -70,7 +112,9 @@ int ldv_register_game_state(void)
     R(neartagsprite,2); R(neartagsector,2); R(neartagwall,2); R(neartaghitdist,4); R(camsprite,2);
     R(numwalls,2); R(numsectors,2); R(spritepal,4096); R(show2dwall,1024); R(show2dsprite,512);
     R(headspritesect,2050); R(headspritestat,2050); R(prevspritesect,8192); R(prevspritestat,8192);
-    R(nextspritesect,8192); R(nextspritestat,8192); R(user_quote,4); R(user_quote_time,2); R(hudpulse,2);
+    R(nextspritesect,8192); R(nextspritestat,8192);
+    if (!ldv_register_extent("user_quote", &legacy_quote_word, sizeof(legacy_quote_word))) return 0;
+    R(user_quote_time,2); R(hudpulse,2);
     R(syncbits,68); R(syncvel,17); R(syncsvel,17); R(syncangvel,17); R(synctics,1); R(screenpeek,2);
     R(numplayers,2); R(connecthead,2); R(myconnectindex,2); R(reccnt,4); R(recstat,4); R(music_fn,520);
     R(env_music_fn,130); R(typemessage,80); R(typemessageleng,1); R(current_menu,4); R(extra,40960);
@@ -143,7 +187,7 @@ int ldv_step(uint32_t cursor, const uint8_t input8[8])
     bits &= ~0x00180000u;
     memcpy(expected+4,&bits,4);
     if (memcmp(expected,input8,8)) return 0;
-    if (!refresh_animation_view()) return 0;
+    if (!refresh_animation_view() || !refresh_text_view()) return 0;
     unsigned actor_cell;
     int actor_status = ld_actor_validate(&actor_cell);
     if (actor_status == LD_CON_OBSERVATION_INVALID) {

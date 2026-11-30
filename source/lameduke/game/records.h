@@ -10,6 +10,7 @@
 #define RECORDS_H
 
 #include "ld_world.h"
+#include "ld_text_ref.h"
 #pragma pack(1)
 
 /* The player record, ps[17] (2:88830, 176 bytes). Names follow Duke Nukem 3D 1.5's struct player_struct
@@ -51,7 +52,7 @@ struct player_struct {
     short somethingonplayer;            /* 80 GREENSLIME on the player's face, -1 = none */
     short on_crane;                     /* 82 CRANE carrying the player, -1 = none */
     short one_parallax_sectnum;         /* 84 first sky sector (ps[0] only) */
-    char *music;                        /* 86 song file name playing */
+    ld_music_id music;                  /* 86 selected song table row */
     unsigned char gm;                   /* 8a MODE_* bits */
     unsigned char weapon_clock;         /* 8b low byte of lockclock at the last weapon frame */
     unsigned char skill;                /* 8c */
