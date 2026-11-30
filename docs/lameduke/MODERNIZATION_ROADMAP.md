@@ -337,7 +337,9 @@ automatic private fallbacks when a new shared service fails.
 | **2. Filesystem, settings, content and native saves** | Production shared VFS, profile/write paths, single settings owner, content discovery/mounts, unified level request, portable save/load. | Loose/archive reads preserve bytes and documented precedence; profile and portable installs write only intended files; CLI/config/CVAR agree after restart. Built-in and explicit user maps use one loading route. Save in one process, load in another, then compare continued commands/state, including active CON/animations; reject wrong content, truncated and unsupported saves cleanly. Eliminate L1 alias, CRT asset resolver and raw native save path. |
 | **3. Shared controls and usable settings UI** | MACT actions/bindings, mouse aim/sensitivity, joystick/gamepad, native replay commands. A small set of final menu definitions edits the real settings model. | Rebinding persists; focus/menu/hotplug transitions leave no stuck actions; native recorded controls replay deterministically. Original DMO semantics and corpus remain unchanged. Remove bootstrap key/mouse polling from production ownership; retain original-menu behavior where still intentionally used. |
 | **4. Device services and complete frontends** | Audio/video mode enumeration and reconfiguration; fullscreen and aspect-correct classic presentation; LameDuke settings menus, startup launcher and map/mod browser on common models. | Launcher and menus select the same effective content/options; discovery works when the executable is placed with original assets; cancellation and device recreation are recoverable. Audio restart preserves logical sound behavior and timing. No parallel launcher configuration or level-loader path. Higher physical output resolution here may still present the classic logical framebuffer. |
-| **5. Render-effects boundary and modern software viewport** | Separate authoritative effects from draws; dynamic viewport/pitch/buffers, true higher resolution, widescreen/FOV, HUD/UI scaling and correct aspect. | Original reference-profile demos retain classifications. Repeated/omitted extra presentations and multiple resolutions/aspects preserve canonical gameplay/RNG for the same commands; verify cameras, mirrors, heightmaps, water and palette effects visually. Document any necessary semantic decision with raw before/after evidence. No fixed-320 buffer indexing outside an explicit classic profile. |
+| **5a. Render-effects boundary** | Move every simulation-affecting render operation (wall/lava/camera animation, render-time RNG draws, actor-cell and sprite-flag writes, tile-use feed, render-time sound requests, clock freezes) behind one deterministic logical-frame event, separated from presentation. Inventory in [RENDER_EFFECTS.md](RENDER_EFFECTS.md). | Under the original reference schedule, extracted events reproduce the pre-extraction state at every simulation return; all 83 classifications and schedules unchanged; no new masks. |
+| **5b. Resolution- and framerate-independent gameplay** | Logical visibility/tile-use decoupled from the output viewport and cache residency; native command schedule with a fixed effect event per update; logical audio completion independent of devices. | Same commands give identical canonical state/RNG with zero, one, repeated or skipped draws and at several resolutions/aspects; original DMO profile retains its recorded schedule. Document any unavoidable semantic decision with raw evidence. |
+| **5c. Modern software renderer** | Dynamic target size/pitch/row lookup, true higher resolutions, widescreen with calibrated Hor+ FOV, HUD/UI scaling and correct aspect, reusing shared projection/aspect, HUD-anchoring and presentation code. | Classic 320x200 output matches the pre-change reference; water ripples (tile 49), the tile-572 reflection, mirrors/camera tiles and heightmaps keep their authored look at every resolution; no fixed-320 indexing outside an explicit classic profile. |
 | **6. Interpolation and independent presentation** | Interpolate presentation snapshots without modifying authoritative state; independent frame pacing. | Identical command streams produce identical state at low/high/variable FPS. Verify discontinuities, teleports, moving sectors, cameras and focus/pause behavior; avoid interpolation across invalidated references. |
 | **7. Adapted Polymost** | Hardware renderer over LameDuke-native world/render data, sharing GL/platform/texture utilities where appropriate. | No modern collision/CON/world substitution; match historical geometry, dual neighbors, masking, slopes/heightmaps and palette behavior. Renderer switching leaves simulation invariant; retain the software renderer as a supported option. |
 | **Editor track: LameMapster32** | Feasibility work after milestone 0; implementation after portable v5 world/I/O/content services are stable. Can run beside milestones 3–7. | Lossless no-edit v5 round trips, preservation of unknown fields and both neighbor pairs, valid edited topology, historical heightmap/effect support and playtest through the same content/level request. Do not silently convert to v7. Basic editing is not gated on Polymost. |
@@ -348,6 +350,30 @@ relevant mode/device services exist; they need not wait for every milestone 3
 control. Milestone 5's effect audit should start early, but its renderer changes
 remain gated on the deterministic boundary. This is a dependency order, not a
 requirement to assign separate teams or maintain half-integrated backends.
+
+### Agreed sequencing (2026-11-30)
+
+1. **Finish the portable foundation first:** canonical state export and the
+   full Windows x64 game, with x86/x64 semantic equivalence across the full
+   recorded corpus. No renderer behavior changes are introduced before this.
+2. **Then the rendering progression, in this order:** 5a separate
+   simulation-affecting render operations from presentation; 5b
+   resolution- and framerate-independent gameplay; 5c modern software
+   renderer (native higher resolutions, widescreen, FOV); 6 interpolation
+   and independent presentation framerates; 7 Polymost adapted to
+   LameDuke's historical world semantics.
+3. **Renderer work does not wait for frontends.** Settings menus, launcher,
+   user-map browsing and modern input (milestones 2–4) proceed in parallel
+   once their own foundations (settings/content models, VFS, MACT) are
+   ready.
+
+Throughout, preserve the original visual characteristics: water ripples and
+the fake water reflection, mirrors and camera tiles, heightmaps, palette and
+shade behavior. Changes to them are opt-in presentation choices backed by
+reference captures. Reuse NBlood/EDuke32 rendering infrastructure (projection
+and aspect math, HUD anchoring, softsurface/glsurface presentation,
+Polymost's GL/texture/palette services) through narrow adapters over the v5
+world. Do not create parallel renderer, platform or world systems.
 
 ## Existing debt and what stays
 
