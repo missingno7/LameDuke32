@@ -2324,63 +2324,20 @@ void write_userdefs(void)
 /* Save a game to slot spot. Duke Nukem 3D 1.5 keeps the name. */
 void saveplayer(char spot)
 {
-    int fil;
-    char *gamename = savegame_filename, *boardname = saveboard_filename;
+    extern int ld_savegame_write(unsigned slot);
+    extern const char *ld_savegame_error(void);
 
-    spot += '1';
-    boardname[5] = '1' + ps[0].volume;
-    boardname[6] = '1' + ps[0].level;
-    boardname[7] = spot;
-    gamename[7] = spot;
-    fil = open(gamename, O_WRONLY | O_CREAT | O_TRUNC | O_TEXT | O_BINARY, 0xb0);
-    /* This transitional save slot used to contain a process pointer. The
-     * loader does not restart music, so store a null word until native saves. */
-    struct player_struct saved_players[17];
-    memcpy(saved_players, ps, sizeof(saved_players));
-    for (unsigned i = 0; i < 17; ++i)
-        saved_players[i].music = LD_MUSIC_NONE;
-    write(fil, saved_players, sizeof(saved_players));
-    write(fil, hittype, sizeof(hittype));
-    write(fil, animwall, sizeof(animwall));
-    write(fil, msx, sizeof(msx));
-    write(fil, msy, sizeof(msy));
-    close(fil);
-    saveboard(boardname, &ps[0].posx, &ps[0].posy, &ps[0].posz,
-              &ps[0].ang, &ps[0].cursectnum);
+    if (!ld_savegame_write((unsigned char)spot))
+        fprintf(stderr, "%s\n", ld_savegame_error());
 }
 
-/* Load a game from slot spot. Duke Nukem 3D 1.5 keeps the name. */
 void loadplayer(char spot)
 {
-    int fil;
-    char *gamename = savegame_filename, *boardname = saveboard_filename;
+    extern int ld_savegame_read(unsigned slot);
+    extern const char *ld_savegame_error(void);
 
-    spot += '1';
-    boardname[5] = '1' + ps[0].volume;
-    boardname[6] = '1' + ps[0].level;
-    boardname[7] = spot;
-    gamename[7] = spot;
-    fil = open(gamename, O_RDWR | O_BINARY, S_IREAD);
-    if (fil != -1) {
-        int player_bytes = read(fil, ps, sizeof(ps));
-        /* Old saves may contain pointers, including a partial last word.
-         * A touched slot is unknown until the next authored selection. */
-        for (unsigned i = 0; i < 17; ++i) {
-            int music_offset = i * sizeof(ps[0]) + offsetof(struct player_struct, music);
-            if (player_bytes <= music_offset)
-                break;
-            ps[i].music = LD_MUSIC_NONE;
-        }
-        ld_actor_legacy_read_result(read(fil, hittype, sizeof(hittype)));
-        read(fil, animwall, sizeof(animwall));
-        read(fil, msx, sizeof(msx));
-        read(fil, msy, sizeof(msy));
-        close(fil);
-    }
-    if (loadboard(boardname, &ps[0].posx, &ps[0].posy, &ps[0].posz,
-                  &ps[0].ang, &ps[0].cursectnum) == -1)
-        gameexit(saveboard_missing);
-    ps[myconnectindex].gm = MODE_GAME;
+    if (!ld_savegame_read((unsigned char)spot))
+        fprintf(stderr, "%s\n", ld_savegame_error());
 }
 
 /* Open and load demo which_demo. Later Duke: opendemoread(). */

@@ -4,6 +4,9 @@
 
 #include <stdlib.h>
 #include "menues.h"
+#include "ld_savegame.h"
+
+extern long minitext(long x, long y, unsigned char *text, unsigned char shade);
 
 extern struct menu menu_main, menu_pause, menu_episode, menu_skill;
 extern struct menu menu_load, menu_save, menu_instructions, menu_options;
@@ -286,8 +289,16 @@ long lavadropsiz[16];
 /* Run the current menu page for one frame (pages 0,1,2,10,20,30,40,50,60,100).
    Each page ends with its own update_menu_cursor(614) call: the oracle keeps identical choice bodies of
    different pages apart (no cross-jumping), which one shared call after the switch does not reproduce. */
+static void draw_slot_error(void)
+{
+    unsigned char text[72];
+    snprintf((char *)text, sizeof(text), "%s", ld_savegame_error());
+    minitext(8, 188, text, 0);
+}
+
 void menus(void)
 {
+    static int slot_error;
     long choice;
 
     if (current_menu == 0 && (ps[myconnectindex].gm & MODE_GAME))
@@ -298,6 +309,7 @@ void menus(void)
     if (current_menu < 128)
     {
 init_cursor:
+        slot_error = 0;
         current_menu |= 128;
         menu_mouse = 0;
         menu_x = 160;
@@ -369,18 +381,14 @@ init_cursor:
 
     case 10:
         choice = draw_and_probe(menu_load, 4);
-        switch (choice)
-        {
-        case -2: case -1: case 9: current_menu = 0; break;
-        case 1: loadplayer(0); break;
-        case 2: loadplayer(1); break;
-        case 3: loadplayer(2); break;
-        case 4: loadplayer(3); break;
-        case 5: loadplayer(4); break;
-        case 6: loadplayer(5); break;
-        case 7: loadplayer(6); break;
-        case 8: loadplayer(7); break;
+        if (choice == -2 || choice == -1 || choice == 9)
+            current_menu = 0;
+        else if (choice >= 1 && choice <= LD_SAVEGAME_SLOTS) {
+            loadplayer(choice - 1);
+            slot_error = *ld_savegame_error() != 0;
         }
+        if (slot_error)
+            draw_slot_error();
         update_menu_cursor(614);
         break;
 
@@ -422,18 +430,16 @@ init_cursor:
 
     case 50:
         choice = draw_and_probe(menu_save, 4);
-        switch (choice)
-        {
-        case -2: case -1: case 9: current_menu = 0; break;
-        case 1: saveplayer(0); current_menu = 0; break;
-        case 2: saveplayer(1); current_menu = 0; break;
-        case 3: saveplayer(2); current_menu = 0; break;
-        case 4: saveplayer(3); current_menu = 0; break;
-        case 5: saveplayer(4); current_menu = 0; break;
-        case 6: saveplayer(5); current_menu = 0; break;
-        case 7: saveplayer(6); current_menu = 0; break;
-        case 8: saveplayer(7); current_menu = 0; break;
+        if (choice == -2 || choice == -1 || choice == 9)
+            current_menu = 0;
+        else if (choice >= 1 && choice <= LD_SAVEGAME_SLOTS) {
+            saveplayer(choice - 1);
+            slot_error = *ld_savegame_error() != 0;
+            if (!slot_error)
+                current_menu = 0;
         }
+        if (slot_error)
+            draw_slot_error();
         update_menu_cursor(614);
         break;
 
