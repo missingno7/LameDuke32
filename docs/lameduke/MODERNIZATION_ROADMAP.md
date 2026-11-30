@@ -341,7 +341,7 @@ automatic private fallbacks when a new shared service fails.
 | **5b. Resolution- and framerate-independent gameplay** | Logical visibility/tile-use decoupled from the output viewport and cache residency; native command schedule with a fixed effect event per update; logical audio completion independent of devices. | Same commands give identical canonical state/RNG with zero, one, repeated or skipped draws and at several resolutions/aspects; original DMO profile retains its recorded schedule. Document any unavoidable semantic decision with raw evidence. |
 | **5c. Modern software renderer** | Dynamic target size/pitch/row lookup, true higher resolutions, widescreen with calibrated Hor+ FOV, HUD/UI scaling and correct aspect, reusing shared projection/aspect, HUD-anchoring and presentation code. | Classic 320x200 output matches the pre-change reference; water ripples (tile 49), the tile-572 reflection, mirrors/camera tiles and heightmaps keep their authored look at every resolution; no fixed-320 indexing outside an explicit classic profile. |
 | **6. Interpolation and independent presentation** | Interpolate presentation snapshots without modifying authoritative state; independent frame pacing. | Identical command streams produce identical state at low/high/variable FPS. Verify discontinuities, teleports, moving sectors, cameras and focus/pause behavior; avoid interpolation across invalidated references. |
-| **7. Adapted Polymost** | Hardware renderer over LameDuke-native world/render data, sharing GL/platform/texture utilities where appropriate. | No modern collision/CON/world substitution; match historical geometry, dual neighbors, masking, slopes/heightmaps and palette behavior. Renderer switching leaves simulation invariant; retain the software renderer as a supported option. |
+| **7. Adapted Polymost** | Modern hardware renderer in the NBlood/Rednukem/EDuke32 philosophy: shared `polymost.cpp` adapted in place through a narrow v5 input seam, fed only by presentation snapshots. Palette emulation, optional smooth shading, filtering/anisotropy, fog, high resolution/widescreen/FOV, interpolation and texture replacement. See [POLYMOST_PLAN.md](POLYMOST_PLAN.md) (checkpoints CP1–CP6; raynorpat/lameduke used as a technical reference). | Recognizable, faithful art, geometry and LameDuke effects (water rings, water reflection, mirror/camera screens, heightmaps, skies). Pixel equality with software is not required; the software renderer stays the exact reference. Canonical traces and schedules identical with software, Polymost or no presentation; renderer switching and GL recreation recover; other ports keep building. |
 | **Editor track: LameMapster32** | Feasibility work after milestone 0; implementation after portable v5 world/I/O/content services are stable. Can run beside milestones 3–7. | Lossless no-edit v5 round trips, preservation of unknown fields and both neighbor pairs, valid edited topology, historical heightmap/effect support and playtest through the same content/level request. Do not silently convert to v7. Basic editing is not gated on Polymost. |
 
 Milestones 1 and 2 may overlap after ownership/type contracts settle. Launcher
@@ -371,6 +371,10 @@ requirement to assign separate teams or maintain half-integrated backends.
    user-map browsing and modern input (milestones 2–4) proceed in parallel
    once their own foundations (settings/content models, VFS, MACT) are
    ready.
+
+The software renderer is the exact visual reference. Polymost is a modern
+hardware renderer comparable to the other NBlood-based ports, not an
+emulation of the software rasterizer.
 
 Throughout, preserve the original visual characteristics: water ripples and
 the fake water reflection, mirrors and camera tiles, heightmaps, palette and
