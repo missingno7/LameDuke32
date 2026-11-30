@@ -386,6 +386,53 @@ and aspect math, HUD anchoring, softsurface/glsurface presentation,
 Polymost's GL/texture/palette services) through narrow adapters over the v5
 world. Do not create parallel renderer, platform or world systems.
 
+## Engineering philosophy (2026-11-30)
+
+LameDuke is developed as a fourth officially supported game in NBlood,
+alongside Blood, Redneck Rampage and PowerSlave. It is not an independent
+port that happens to live in the repository. The guiding question for
+every change is how an NBlood maintainer would implement it as an
+upstream contribution.
+
+Before implementing any functionality:
+
+1. Investigate how the existing ports implement it.
+2. Prefer extending or generalizing that implementation over a parallel
+   one. Even where a component is coupled to the modern Build engine,
+   first consider whether a small change to its interfaces, data access or
+   initialization lets LameDuke use it directly.
+3. Follow the repository's conventions, component boundaries, APIs and
+   configuration mechanisms: CVARs, cfg files, OSD, MACT, DEF and VFS.
+4. Add LameDuke-specific code only where game or engine semantics
+   genuinely differ: the historical v5 engine, the classic reference
+   renderer, CON and gameplay. Reuse compatible algorithms and
+   infrastructure even there.
+
+Avoid both duplication and overengineering. Do not create a new framework
+just to make something shareable when a straightforward modification
+suffices, and keep LameDuke-specific assumptions out of generic
+components.
+
+The aims are easy merges from upstream NBlood, picking up its future
+fixes and features, consistency with its conventions, and a realistic
+path to upstream integration. Validation of shared changes is
+proportionate to their scope and risk: build the affected ports, and
+smoke-test only where shared behavior changes.
+
+Existing LameDuke code to retire gradually in favor of the shared
+implementation, subject to the reuse audit:
+
+| LameDuke code | Shared destination |
+|---|---|
+| `platform/shared_sdl.cpp` private video/window adapter | `sdlayer.cpp`/`baselayer.cpp` video modes, fullscreen and Alt+Enter, DPI, vsync and `glsurface` presentation |
+| `platform/runtime.cpp` startup and console sink | Shared startup, logging and shutdown lifecycle |
+| CLI-only options (`--resolution`, `--fov`, `--sound`, presentation switches) | CVARs with cfg persistence and OSD; the CLI stays as overrides |
+| Packed legacy settings (SETUP.DAT/USERDEFS.TMP as live authorities) | Shared CVAR/SCRIPTLIB configuration |
+| Bootstrap key/mouse polling | MACT actions and bindings |
+| `paths_win32.c` CRT resolver | Shared VFS and group mounting |
+| Native save container and I/O | Re-evaluate against the existing ports' savegame conventions and helpers; keep the portable v5 schema |
+| Crash report and screenshot code in `platform/main.c` and the engine | Existing shared handlers where compatible |
+
 ## Existing debt and what stays
 
 The private product build graph, monolithic Win32 window host, duplicate host
