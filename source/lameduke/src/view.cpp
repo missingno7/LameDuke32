@@ -75,7 +75,8 @@ void drawPass(const ld_view_pass &pass)
         auto const &appearance = pass.appearance[candidate.owner];
         candidate.picnum = appearance.picnum;
         candidate.pal = appearance.palette;
-        candidate.cstat = (candidate.cstat & ~127) | (appearance.flags & 127);
+        // The v5 renderer ignores bit 7, which the shared renderers use to center sprites vertically.
+        candidate.cstat = (candidate.cstat & ~0xff) | (appearance.flags & ~CSTAT_SPRITE_YCENTER);
     }
     renderDrawMasks();
     if (classic)
