@@ -156,6 +156,10 @@ struct user_defs {
     short camerasprite;                 /* camera sprite viewed, -1 = none; Duke 1.5 ud.camerasprite */
     short mouse_sensitivity;            /* 0..255, default 128 */
     unsigned char reserved[4];          /* saved and loaded, never read */
+
+    // Frontend settings are independent of the legacy USERDEFS.TMP record.
+    static int32_t mouseaiming;          // 0: toggle, 1: hold to aim
+    static int32_t mouseflip;
 };
 
 /* One menu page descriptor (menu_main .. menu_scores). */

@@ -17,6 +17,12 @@ extern signed char syncvel[], syncsvel[], syncangvel[];
 extern uint32_t syncbits[];
 extern short menu_x, menu_y, menu_drag, menu_previous_buttons, menu_mouse;
 extern user_defs ud;
+extern int32_t recstat;
+
+int32_t user_defs::mouseaiming = 0;
+int32_t user_defs::mouseflip = 1;
+int32_t MouseBias;
+int32_t aimmode = 1;
 
 namespace
 {
@@ -39,9 +45,12 @@ constexpr struct { GameFunction function; uint32_t bit; } commands[] = {
 };
 
 ControlInfo axes;
+MouseViewInput mouseView[LD_MAXPLAYERS];
+int mouseStrafeRemainder, mouseMoveRemainder;
 int64_t cursorRemainderX, cursorRemainderY;
 
 constexpr int kCommandTics = 4;
+constexpr int kMouseMoveDivisor = 8;
 
 int decay(int value, int rate)
 {
@@ -74,6 +83,9 @@ void ld_input_clear()
     CONTROL_GetInput(&axes); // Drain relative motion from the previous context.
     axes = {};
     angvel = svel = vel = 0;
+    memset(mouseView, 0, sizeof(mouseView));
+    mouseStrafeRemainder = mouseMoveRemainder = 0;
+    ld_reset_mouse_view();
     cursorRemainderX = cursorRemainderY = 0;
     menu_drag = menu_previous_buttons = menu_mouse = 0;
 }
@@ -115,27 +127,51 @@ void ld_input_sample(short player)
         vel = decay(vel, 2);
     }
 
-    int const mouseScale = clamp<int>(ud.mouse_sensitivity, 0, 255) + 129;
-    int const mouseTurn = int(int64_t(axes.mousex) * mouseScale / 2048);
-    syncvel[player] = commandByte(vel - axes.dz / 256);
-    syncsvel[player] = commandByte(svel - axes.dx / 256 - (strafe ? mouseTurn : 0));
-    syncangvel[player] = commandByte(angvel + axes.dyaw / 256 + (strafe ? 0 : mouseTurn));
+    int mouseX = axes.mousex, mouseY = axes.mousey;
+    if (MouseBias)
+    {
+        if (klabs(mouseX) > klabs(mouseY))
+            mouseY = tabledivide32_noinline(mouseY, MouseBias);
+        else
+            mouseX = tabledivide32_noinline(mouseX, MouseBias);
+    }
+
+    // MACT has already applied the master and per-axis sensitivity.
+    bool const aiming = aimmode && recstat == 0;
+    int const mouseStrafe = strafe ? mouseX + mouseStrafeRemainder : 0;
+    int const mouseMove = aiming ? 0 : mouseY + mouseMoveRemainder;
+    mouseStrafeRemainder = mouseStrafe % kMouseMoveDivisor;
+    mouseMoveRemainder = mouseMove % kMouseMoveDivisor;
+    syncvel[player] = commandByte(vel - axes.dz / 256 - mouseMove / kMouseMoveDivisor);
+    syncsvel[player] = commandByte(svel - axes.dx / 256 - mouseStrafe / kMouseMoveDivisor);
+    syncangvel[player] = commandByte(angvel + axes.dyaw / 256);
+
+    // Divide before converting to 16.16 so the full MACT range fits.
+    mouseView[player].q16avel = strafe ? 0 : mouseX * (fix16_one / 32);
+    mouseView[player].q16horz = aiming ? mouseY * (fix16_one / 64) : 0;
+    if (ud.mouseflip)
+        mouseView[player].q16horz = -mouseView[player].q16horz;
 
     uint32_t bits = 0;
     for (auto const &command : commands)
         if (BUTTON(command.function))
             bits |= command.bit;
 
-    // Recorded commands have two discrete pitch steps. Keep the keyboard in
-    // control if its pitch keys are held and apply only one direction per step.
+    // Preserve the controller's existing digital pitch mapping.
     if (!(bits & (SB_LOOK_UP | SB_LOOK_DOWN)))
     {
-        int const mousePitch = int(int64_t(axes.mousey) * mouseScale / 16384);
-        int const pitch = mousePitch ? mousePitch : axes.dpitch / 4096;
+        int const pitch = axes.dpitch / 4096;
         if (pitch < 0) bits |= SB_LOOK_UP;
         if (pitch > 0) bits |= SB_LOOK_DOWN;
     }
     syncbits[player] = bits;
+}
+
+MouseViewInput ld_input_take_mouse_view(short player)
+{
+    MouseViewInput const input = mouseView[player];
+    mouseView[player] = {};
+    return recstat == 0 ? input : MouseViewInput{};
 }
 
 void ld_input_local_keys(bool inGame)

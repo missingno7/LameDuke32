@@ -25,6 +25,18 @@ namespace lameduke
 #define CLUB 1230
 extern struct user_defs ud;         /* the 21-byte USERDEFS.TMP block defined by GLOBAL */
 
+namespace
+{
+// DOS player state stores whole Build angles and horizons. Carry the fractions
+// between live commands so repeated small mouse movements still move the view.
+MouseViewInput mouseViewRemainder[LD_MAXPLAYERS];
+}
+
+void ld_reset_mouse_view()
+{
+    memset(mouseViewRemainder, 0, sizeof(mouseViewRemainder));
+}
+
 /* dataown: one object, one name. Code uses the fields of GLOBAL's settings block ud directly; the unused
    externs user_visibility, mouse_sensitivity, sound_volume and disable_armor in player.h only keep this
    unit's symbol slots (docs/BSS_LAYOUT.md). */
@@ -558,6 +570,9 @@ void processinput(short snum)
     int32_t tics2;
     int32_t eye;
 
+    auto const mouseView = ld_input_take_mouse_view(snum);
+    auto &mouseRemainder = mouseViewRemainder[snum];
+
     if (ps[snum].health <= 0) {
         if ((sector[ps[snum].cursectnum].lotag & 0x7FFF) == 2) {
             if (klabs(ps[snum].posz - sector[ps[snum].cursectnum].floorz) > 4608)
@@ -746,6 +761,11 @@ doturn:
         ps[snum].ang += doubvel * syncangvel[snum] / 24;
         ps[snum].ang = (ps[snum].ang + 2048) & 2047;
     }
+    if (mouseView.q16avel) {
+        mouseRemainder.q16avel += mouseView.q16avel;
+        ps[snum].ang = (ps[snum].ang + mouseRemainder.q16avel / fix16_one) & 2047;
+        mouseRemainder.q16avel %= fix16_one;
+    }
     if (klabs(cz - fz) < 7168) {
         sectortype *sec = &sector[ps[snum].cursectnum];
         psectlotag = sec->lotag & 0x7FFF;
@@ -818,10 +838,24 @@ domove:
         ps[snum].hard_landing--;
         ps[snum].horiz -= 13 * ps[snum].hard_landing;
     }
-    if (ps[snum].horiz > 199)
+    if (syncbits[snum] & SB_CENTER_VIEW)
+        mouseRemainder.q16horz = 0;
+    if (mouseView.q16horz) {
+        // As in Duke and Exhumed, add the mouse delta in angular space.
+        float const horiz = ps[snum].horiz + fix16_to_float(mouseRemainder.q16horz);
+        float const pitch = atan2f(horiz - 100.f, 128.f) + fix16_to_float(mouseView.q16horz) * (fPI / 512.f);
+        float const boundedPitch = clamp(pitch, atan2f(-100.f, 128.f), atan2f(99.f, 128.f));
+        fix16_t const q16horiz = fix16_clamp(fix16_from_float(100.f + 128.f * tanf(boundedPitch)), 0, F16(199));
+        ps[snum].horiz = fix16_to_int(q16horiz);
+        mouseRemainder.q16horz = q16horiz - fix16_from_int(ps[snum].horiz);
+    }
+    if (ps[snum].horiz > 199) {
         ps[snum].horiz = 199;
-    else if (ps[snum].horiz < 0)
+        mouseRemainder.q16horz = 0;
+    } else if (ps[snum].horiz < 0) {
         ps[snum].horiz = 0;
+        mouseRemainder.q16horz = 0;
+    }
 
     if (ps[snum].knuckle_incs && lockclock - ps[snum].weapon_clock > 5) {
         ps[snum].weapon_clock = (unsigned char)lockclock;
