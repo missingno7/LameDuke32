@@ -43,11 +43,11 @@ class ReturnObservation(gdb.FinishBreakpoint):
         return True
 
 
-def sdl_events(event):
+def sdl_events(event, port=False):
     """Return each SDL2 event with its offset in logical 120 Hz tics."""
     data = bytearray(56)
     if "scan" in event:
-        _, sdl_scan = KEYS[int(event["scan"], 16)]
+        _, sdl_scan = KEYS[int(event.get("port_scan", event["scan"]) if port else event["scan"], 16)]
         down = event.get("state", "down") == "down"
         # SDL_KeyboardEvent.type, state, and keysym.scancode.
         struct.pack_into("<I", data, 0, 0x300 if down else 0x301)
@@ -64,7 +64,7 @@ def sdl_events(event):
     if "tap_ms" in event:
         release = {**event, "state": "up"}
         del release["tap_ms"]
-        yield ms_ticks(event["tap_ms"]), next(sdl_events(release))[1]
+        yield ms_ticks(event["tap_ms"]), next(sdl_events(release, port))[1]
 
 
 def ms_ticks(ms):
@@ -143,10 +143,28 @@ class Session:
         if pushed != 1:
             raise RuntimeError(f"SDL_PushEvent returned {pushed}")
 
+    def push_input(self, payload, event):
+        cursor = event.get("port_cursor") if self.port else None
+        if cursor is not None and payload[17] == 1:  # pressed button
+            width = int(gdb.parse_and_eval("xres"))
+            height = int(gdb.parse_and_eval("yres"))
+            canvas = min(width, height * 4 // 3)
+            enter = bytearray(56)
+            struct.pack_into("<I", enter, 0, 0x200)
+            enter[12] = 10  # SDL_WINDOWEVENT_ENTER
+            self.push(enter)
+            motion = bytearray(56)
+            struct.pack_into("<I", motion, 0, 0x400)
+            struct.pack_into("<ii", motion, 20, (width - canvas) // 2 + cursor[0] * canvas // 320,
+                             cursor[1] * height // 200)
+            self.push(motion)
+        self.push(payload)
+
 
 def observe(request):
     port = request["backend"] == "port"
     phases = request["scenario"]["phases"]
+    phase_events = {phase["name"]: phase.get("events", []) for phase in phases}
     response = Path(request["response"])
     result = {}
     hits = []
@@ -187,7 +205,7 @@ def observe(request):
             if hits[-1] == "input":
                 for due, prior_name, ordinal, target, payload in list(pending):
                     if now >= due:
-                        session.push(payload)
+                        session.push_input(payload, phase_events[prior_name][ordinal])
                         result[prior_name]["injected"].append(injection(context, ordinal, target))
                         pending.remove((due, prior_name, ordinal, target, payload))
             phase = phases[phase_index]
@@ -210,7 +228,7 @@ def observe(request):
                 events = sorted(
                     (event.get("ticks", ms_ticks(event.get("ms", 0))) + delay, ordinal, delay, payload)
                     for ordinal, event in enumerate(phase.get("events", []))
-                    for delay, payload in sdl_events(event)
+                    for delay, payload in sdl_events(event, port)
                 )
                 player = struct.unpack("<h", session.read("myconnectindex", 2))[0]
                 result[name] = {"fields": fields, "context": context, "matched": True,
@@ -227,7 +245,7 @@ def observe(request):
             for target, ordinal, _, payload in events:
                 if elapsed_ticks < target:
                     break
-                session.push(payload)
+                session.push_input(payload, phase["events"][ordinal])
                 delivered += 1
                 result[name]["injected"].append(injection(context, ordinal, target))
             del events[:delivered]

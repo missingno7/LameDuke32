@@ -201,7 +201,7 @@ def probe(request):
         text_events = ((13, b"j"), (12, b"i"), (16, b"m"))
         if port:
             emit(41, True)  # Escape opens the in-game menu.
-            menu = gdb.Breakpoint("lameduke::menus")
+            menu = gdb.Breakpoint("lameduke::M_DisplayMenus")
             gdb.execute("continue")
             menu.delete()
             emit(41, False)
@@ -259,9 +259,9 @@ def probe(request):
                 return False
 
         step = Step("lameduke::domovethings", internal=True)
-        draw = gdb.Breakpoint("lameduke::ld_view_present_requested", internal=True)
+        draw = gdb.Breakpoint("lameduke::ld_view_present_interpolated", internal=True)
         try:
-            # The inferior is paused at getinput after drawing a live frame.
+            # The inferior is paused at the start of a live command.
             time.sleep(1.2)
             gdb.execute("continue")
         finally:

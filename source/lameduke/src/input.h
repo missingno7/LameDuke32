@@ -28,11 +28,16 @@ void ld_input_sample(short player);
 bool ld_input_keyboard_confirm();
 void ld_input_score_name(unsigned char *name, unsigned char &length, unsigned limit);
 MouseViewInput ld_input_take_mouse_view(short player);
+MouseViewInput ld_input_preview_mouse();
+bool ld_input_mouse_aiming();
+fix16_t ld_player_mouse_yaw_remainder(short player);
+fix16_t ld_player_preview_pitch(short player, fix16_t pitchDelta);
 void ld_reset_mouse_view();
 void ld_input_local_keys(bool inGame);
 bool ld_input_take_action(GameFunction function);
 
 enum class MenuKey { Up, Down, Left, Right, PageUp, PageDown, Accept, Back, Quit };
 bool ld_menu_take_key(MenuKey key);
+bool ld_menu_right_released();
 void ld_menu_update_cursor(short tile, short shade = -1);
 } // namespace lameduke

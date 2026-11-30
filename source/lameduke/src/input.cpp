@@ -62,7 +62,7 @@ bool mappedKeyDown(GameFunction function)
     for (auto const key : KeyboardKeys[function])
         if (key != KEYUNDEFINED && !CONTROL_KeyIsBound(key) && keysDown[key])
             return true;
-    if (ld_input_classic_keys && function <= gamefunc_Turn_Right)
+    if (function <= gamefunc_Turn_Right && CONFIG_UsesLegacyMovementKeys(function))
     {
         static constexpr kb_scancode arrows[][2] = {
             {sc_UpArrow, sc_kpad_8}, {sc_DownArrow, sc_kpad_2},
@@ -160,6 +160,7 @@ void keytimerstuff()
 void movementKey(int32_t scan, int32_t down)
 {
     timerUpdateClock();
+    KB_KeyEvent(scan, down);
     keysDown[scan] = down != 0;
 }
 
@@ -266,6 +267,52 @@ bool ld_input_take_action(GameFunction function)
     return true;
 }
 
+static void biasMouse(int &x, int &y)
+{
+    if (MouseBias)
+    {
+        if (klabs(x) > klabs(y))
+            y = tabledivide32_noinline(y, MouseBias);
+        else
+            x = tabledivide32_noinline(x, MouseBias);
+    }
+}
+
+bool ld_input_mouse_aiming()
+{
+    return (ud.mouseaiming ? BUTTON(gamefunc_Mouse_Aiming) : aimmode) && recstat == 0;
+}
+
+static MouseViewInput mouseViewMotion(int x, int y)
+{
+    int const pitch = y * (ud.mouseflip ? -(fix16_one / 64) : fix16_one / 64);
+    // Same units as Rednukem's q16avel. Keep the existing in-game
+    // sensitivity setting relative to its default of 128.
+    int const yaw = int64_t(x) * (fix16_one / 32) * (ud.mouse_sensitivity + 129) / 257;
+    return {clamp(yaw, F16(-1024), F16(1024)), pitch};
+}
+
+static int legacyMouseAxis(int axis)
+{
+    constexpr float defaultGain = DEFAULTMOUSEUNIT * DEFAULTMOUSESENSITIVITY * DEFAULTMOUSESENSITIVITY;
+    return (Blrintf(axis / defaultGain) * (ud.mouse_sensitivity + 129)) >> 7;
+}
+
+// Inspect the same relative motion MACT will consume at the next game update.
+MouseViewInput ld_input_preview_mouse()
+{
+    if (recstat != 0)
+        return {};
+    ControlInfo pending;
+    CONTROL_PeekMouseInput(&pending);
+    biasMouse(pending.mousex, pending.mousey);
+    if (ld_input_mouse_aiming())
+        return mouseViewMotion(pending.mousex, pending.mousey);
+    int const turn = commandByte(angvel + legacyMouseAxis(pending.mousex)) - commandByte(angvel);
+    int const tics = BUTTON(gamefunc_Run) && !BUTTON(gamefunc_Crouch) ? 2 * LD_LIVE_TICS : LD_LIVE_TICS;
+    return {turn * tics * fix16_one / 24, 0};
+}
+
 void ld_input_sample(short player)
 {
     if (player < 16)
@@ -282,32 +329,21 @@ void ld_input_sample(short player)
     }
 
     int mouseX = axes.mousex, mouseY = axes.mousey;
-    if (MouseBias)
-    {
-        if (klabs(mouseX) > klabs(mouseY))
-            mouseY = tabledivide32_noinline(mouseY, MouseBias);
-        else
-            mouseX = tabledivide32_noinline(mouseX, MouseBias);
-    }
+    biasMouse(mouseX, mouseY);
 
-    // Undo MACT's default gain to recover the reference motion units while
-    // retaining any user changes to its master or per-axis sensitivity.
-    constexpr float defaultGain = DEFAULTMOUSEUNIT * DEFAULTMOUSESENSITIVITY * DEFAULTMOUSESENSITIVITY;
-    int const scale = ud.mouse_sensitivity + 129;
-    bool const aiming = (ud.mouseaiming ? BUTTON(gamefunc_Mouse_Aiming) : aimmode) && recstat == 0;
-    angvel = commandByte(angvel + ((Blrintf(mouseX / defaultGain) * scale) >> 7));
+    bool const aiming = ld_input_mouse_aiming();
     if (!aiming)
-        vel = commandByte(vel - ((Blrintf(mouseY / defaultGain) * scale) >> 7));
+    {
+        angvel = commandByte(angvel + legacyMouseAxis(mouseX));
+        vel = commandByte(vel - legacyMouseAxis(mouseY));
+    }
     menu_drag = MOUSE_GetButtons() & (M_LEFTBUTTON | M_RIGHTBUTTON);
 
     syncvel[player] = commandByte(vel - axes.dz / 256);
     syncsvel[player] = commandByte(svel - axes.dx / 256);
     syncangvel[player] = commandByte(angvel + axes.dyaw / 256);
 
-    mouseView[player].q16avel = 0;
-    mouseView[player].q16horz = aiming ? mouseY * (fix16_one / 64) : 0;
-    if (ud.mouseflip)
-        mouseView[player].q16horz = -mouseView[player].q16horz;
+    mouseView[player] = aiming ? mouseViewMotion(mouseX, mouseY) : MouseViewInput{};
 
     uint32_t bits = 0;
     for (auto const &command : commands)
@@ -384,6 +420,15 @@ bool ld_menu_take_key(MenuKey key)
     if (pressed)
         CONTROL_ClearUserInput(input);
     return pressed;
+}
+
+bool ld_menu_right_released()
+{
+    static bool held;
+    bool const down = (mouseReadButtons() & M_RIGHTBUTTON) != 0;
+    bool const release = held && !down;
+    held = down;
+    return release && appactive && !(osd && (osd->flags & OSD_CAPTURE));
 }
 
 void ld_menu_update_cursor(short tile, short shade)

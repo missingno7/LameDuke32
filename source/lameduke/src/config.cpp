@@ -164,6 +164,7 @@ static constexpr struct { unsigned slot; GameFunction action; } legacyKeySlots[]
 static kb_scancode legacyKeys[] = {sc_UpArrow, sc_DownArrow, sc_LeftArrow, sc_RightArrow, sc_RightControl};
 static_assert(ARRAY_SIZE(legacyKeys) == ARRAY_SIZE(legacyKeySlots), "one key per legacy slot");
 bool ld_input_classic_keys;
+static kb_scancode legacyMovementKeys[4][2];
 
 static const char *mousedefaults[MAXMOUSEBUTTONS] =
 {
@@ -284,6 +285,14 @@ static void applyKeyDefaults(bool classic)
             if (legacyKeys[i] != KeyboardKeys[action][1] || action == gamefunc_Strafe)
                 CONFIG_MapKey(action, legacyKeys[i], KeyboardKeys[action][1]);
         }
+    if (classic)
+        memcpy(legacyMovementKeys, KeyboardKeys, sizeof(legacyMovementKeys));
+}
+
+bool CONFIG_UsesLegacyMovementKeys(GameFunction function)
+{
+    return ld_input_classic_keys &&
+        !memcmp(KeyboardKeys[function], legacyMovementKeys[function], sizeof(legacyMovementKeys[function]));
 }
 
 static int setDefaultKeys(osdcmdptr_t parameters)
@@ -517,7 +526,7 @@ void CONFIG_MapKey(int which, kb_scancode key1, kb_scancode key2)
     KeyboardKeys[which][0] = key1;
     KeyboardKeys[which][1] = key2;
     if (which == gamefunc_Show_Console)
-        OSD_CaptureKey(key1);
+        OSD_CaptureKey(key1 ? key1 : key2);
     else
         CONTROL_MapKey(which, key1, key2);
 }
@@ -592,7 +601,7 @@ static void CONFIG_SetupMouse(void)
 }
 
 
-static void CONFIG_SetupJoystick(void)
+static void CONFIG_ReadJoystick()
 {
     int32_t i;
     char str[80];
@@ -631,12 +640,16 @@ static void CONFIG_SetupJoystick(void)
         CONFIG_ReadNumber("Controls", str, JoystickAnalogueSaturate[i], JoystickAnalogueDead[i] + 1, 10000);
     }
 
-    for (i=0; i<MAXJOYBUTTONSANDHATS; i++)
+}
+
+static void CONFIG_ApplyJoystickMappings()
+{
+    for (int i=0; i<MAXJOYBUTTONSANDHATS; i++)
     {
         CONTROL_MapButton(JoystickFunctions[i][0], i, 0, controldevice_joystick);
         CONTROL_MapButton(JoystickFunctions[i][1], i, 1,  controldevice_joystick);
     }
-    for (i=0; i<MAXJOYAXES; i++)
+    for (int i=0; i<MAXJOYAXES; i++)
     {
         CONTROL_MapAnalogAxis(i, JoystickAnalogueAxes[i]);
         CONTROL_MapDigitalAxis(i, JoystickDigitalFunctions[i][0], 0);
@@ -644,6 +657,18 @@ static void CONFIG_SetupJoystick(void)
         CONTROL_SetAnalogAxisScale(i, JoystickAnalogueScale[i], controldevice_joystick);
         CONTROL_SetAnalogAxisInvert(i, JoystickAnalogueInvert[i]);
     }
+    for (int i = 0; i < min(joystick.numAxes, MAXJOYAXES); ++i)
+        JOYSTICK_SetDeadZone(i, JoystickAnalogueDead[i], JoystickAnalogueSaturate[i]);
+}
+
+void CONFIG_ResetJoystick()
+{
+    memset(JoystickFunctions, -1, sizeof(JoystickFunctions));
+    memset(JoystickDigitalFunctions, -1, sizeof(JoystickDigitalFunctions));
+    memset(JoystickAnalogueAxes, -1, sizeof(JoystickAnalogueAxes));
+    memset(JoystickAnalogueInvert, 0, sizeof(JoystickAnalogueInvert));
+    CONFIG_SetGameControllerDefaultsStandard();
+    CONFIG_ApplyJoystickMappings();
 }
 
 bool SetupInput()
@@ -653,14 +678,13 @@ bool SetupInput()
     SetupGameButtons();
     ld_input_register_key_defaults();
     CONFIG_SetupMouse();
-    CONFIG_SetupJoystick();
+    CONFIG_ReadJoystick();
+    CONFIG_ApplyJoystickMappings();
 
     CONTROL_JoystickEnabled = (gSetup.usejoystick && CONTROL_JoyPresent);
     CONTROL_MouseEnabled    = (gSetup.usemouse && CONTROL_MousePresent);
     CONTROL_BindsEnabled = true;
 
-    for (int i=0; i<min(joystick.numAxes, MAXJOYAXES); i++)
-        JOYSTICK_SetDeadZone(i,JoystickAnalogueDead[i],JoystickAnalogueSaturate[i]);
     return true;
 }
 

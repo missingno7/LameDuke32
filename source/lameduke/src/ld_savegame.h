@@ -8,4 +8,12 @@ int ld_savegame_write(unsigned slot);
 int ld_savegame_read(unsigned slot);
 const char *ld_savegame_error(void);
 
+enum ld_savegame_slot_status { LD_SLOT_EMPTY, LD_SLOT_VALID, LD_SLOT_INVALID };
+struct ld_savegame_metadata
+{
+    unsigned episode, level;
+    char time[24];
+};
+ld_savegame_slot_status ld_savegame_slot_metadata(unsigned slot, ld_savegame_metadata *metadata);
+
 #endif

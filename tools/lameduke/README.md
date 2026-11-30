@@ -44,7 +44,8 @@ state. The release executable must also pass both presentation checks.
 Each replay stage requires byte-identical schedules. Use a fresh output
 directory outside `obj/lameduke` so reference build and validation work
 stay separate. The checkpoint retains executable hashes, logs, schedules
-and per-recording reports. Raw replay traces are discarded.
+and per-recording reports. Raw replay traces are discarded. The replay
+presentation stages use full simulation poses with interpolation off.
 
 - Classic compares the full ordered LDP0003 record stream at 320×200.
 - Polymost compares exact sprite and surface appearance by ID within each
@@ -141,17 +142,34 @@ another reviewed baseline. To calibrate a candidate, add
 ### Interactive smoke and live checks
 
 ```powershell
-./lameduke32.exe --data D:/Prog/lameduke_recon/assets --no-setup --windowed --classic --smoke obj/lameduke/smoke-classic
-./lameduke32.exe --data D:/Prog/lameduke_recon/assets --no-setup --windowed --polymost --smoke obj/lameduke/smoke-polymost
+$profile = (New-Item -ItemType Directory -Force obj/checkpoints/smoke-classic-1).FullName
+./lameduke32.exe --data D:/Prog/lameduke_recon/assets --no-setup --windowed --classic --userdir $profile --smoke $profile
 python -B tools\lameduke\live_checks\check_live.py --port obj/lameduke-module-debug/lameduke32.exe `
   --reference ./lameduke32-reference.exe --assets D:/Prog/lameduke_recon/assets `
   --output obj/lameduke/live-checks
 ```
 
-The smokes drive a fresh frontend profile through attract, menus, play,
-console, mouse view, save/load, settings and quit. The debugger checks
-match live command bytes, firing, intermission, warp and high scores,
-and verify the port's fixed-step catch-up after a stall.
+Repeat with `--polymost` and a separate profile. The smoke waits for active
+pages and gameplay transitions. It covers the attract demo, mid-game
+menu and pause, moving and firing, the console, mouse aim, save and
+restore, the options pages and quit. In `lameduke32.cfg`, enable
+`MusicEnabled=1` under `[Sound Setup]`. Set `MusicDevice=2` to exercise
+AudioLib's OPL3 MIDI playback.
+
+The debugger checks compare live command bytes, firing, intermission,
+warp and high scores. They also verify four-tic catch-up after a stall.
+`live_checks/check_pages.py` takes the same `--port`, `--assets` and
+`--output` arguments. It checks the fixed-tic 2D screens, menu layout,
+wide margins, save metadata, VFS map listing and key-binding persistence.
+Run it at its default 2560×1080 and with `--resolution 640x400` for the
+320×200-equivalent windowed mode.
+
+`check_interpolation.py` uses `--port`, `--assets` and `--output`.
+It checks five interior phases of a moving door and walking Troop in
+Classic and Polymost. To replay a newly recorded native demo against
+the oracle, use `replay_shared.py --recording FILE --no-debug --discard-traces`.
+When replaying directly in `lameduke32.exe --headless`, pass `--no-debug`
+so the original profile's debug flag cannot change the recording's start state.
 
 ## Live differential
 

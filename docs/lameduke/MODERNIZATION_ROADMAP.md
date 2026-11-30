@@ -340,7 +340,7 @@ automatic private fallbacks when a new shared service fails.
 | **5a. Render-effects boundary** | Move every simulation-affecting render operation (wall/lava/camera animation, render-time RNG draws, actor-cell and sprite-flag writes, tile-use feed, render-time sound requests, clock freezes) behind one deterministic logical-frame event, separated from presentation. Inventory in [RENDER_EFFECTS.md](RENDER_EFFECTS.md). | Under the original reference schedule, extracted events reproduce the pre-extraction state at every simulation return; all 83 classifications and schedules unchanged; no new masks. |
 | **5b. Resolution- and framerate-independent gameplay** | Logical visibility/tile-use decoupled from the output viewport and cache residency; native command schedule with a fixed effect event per update; logical audio completion independent of devices. | Same commands give identical canonical state/RNG with zero, one, repeated or skipped draws and at several resolutions/aspects; original DMO profile retains its recorded schedule. Document any unavoidable semantic decision with raw evidence. |
 | **5c. Modern software renderer** | Dynamic target size/pitch/row lookup, true higher resolutions, widescreen with calibrated Hor+ FOV, HUD/UI scaling and correct aspect, reusing shared projection/aspect, HUD-anchoring and presentation code. | Classic 320x200 output matches the pre-change reference; water ripples (tile 49), the tile-572 reflection, mirrors/camera tiles and heightmaps keep their authored look at every resolution; no fixed-320 indexing outside an explicit classic profile. |
-| **6. Interpolation and independent presentation** | Interpolate presentation snapshots without modifying authoritative state; independent frame pacing. | Identical command streams produce identical state at low/high/variable FPS. Verify discontinuities, teleports, moving sectors, cameras and focus/pause behavior; avoid interpolation across invalidated references. |
+| **6. Interpolation and independent presentation** | **Done.** Both renderers interpolate 3D snapshots over the fixed 30 Hz simulation. Play uses independent frame pacing. Menus and 2D pages retain fixed cadence. | The moving-sector and actor probe verifies intermediate poses, and the module gate verifies gameplay and replay schedules. See [VALIDATION.md](VALIDATION.md). |
 | **7. Adapted Polymost** | Modern hardware renderer in the NBlood/Rednukem/EDuke32 philosophy: shared `polymost.cpp` adapted in place through a narrow v5 input seam, fed only by presentation snapshots. Palette emulation, optional smooth shading, filtering/anisotropy, fog, high resolution/widescreen/FOV, interpolation and texture replacement. See [POLYMOST_PLAN.md](POLYMOST_PLAN.md) (checkpoints CP1–CP6; raynorpat/lameduke used as a technical reference). | Recognizable, faithful art, geometry and LameDuke effects (water rings, water reflection, mirror/camera screens, heightmaps, skies). Pixel equality with software is not required; the software renderer stays the exact reference. Canonical traces and schedules identical with software, Polymost or no presentation; renderer switching and GL recreation recover; other ports keep building. |
 | **Editor track: LameMapster32** | Feasibility work after milestone 0; implementation after portable v5 world/I/O/content services are stable. Can run beside milestones 3–7. | Lossless no-edit v5 round trips, preservation of unknown fields and both neighbor pairs, valid edited topology, historical heightmap/effect support and playtest through the same content/level request. Do not silently convert to v7. Basic editing is not gated on Polymost. |
 
@@ -445,26 +445,71 @@ oracle:
    is opt-in. The shared frontend follows the other ports' conventions,
    including the PCExhumed launcher and initial video defaults.
 
-4. **Interpolation and decoupled rendering.** Use shared interpolation and
-   independent presentation pacing over the fixed-tic simulation.
-5. **Port-style menus.** Use the Duke3D/Rednukem framework
-   (`source/rr/src/menus.cpp`), retaining LameDuke's page styling as
-   Rednukem retains RR's. Include:
-   * video (resolution, renderer, fullscreen), sound, mouse (sensitivity,
-     aiming, invert), controller, both keyboard layouts and full remapping;
-   * a user-map browser for `.map` files and the other ports' default behavior;
-   * the framework's full-window mouse cursor;
-   * native `.lds` save metadata and thumbnails with level and time, and
-     consistent slot numbering across the menus, console and filenames.
-     Saving to the first slot currently writes `game0000.lds` and restoring
-     works, but the menu can still show the slot as empty;
-   * demo recording in live play.
+4. **Interpolation and decoupled rendering.** *Done.* Shared frame pacing
+   presents live 3D independently of the four-tic simulation. Interpolation
+   covers player view, planes, wall coordinates and sprites. Mouse aiming
+   updates the local view between commands. Menus and 2D pages use fixed
+   pacing, including the menu over the attract demo.
+5. **Port-style menus.** *Done.* The Duke3D/Rednukem framework uses
+   LameDuke's page art and fonts with these features:
+   * video, sound, mouse and controller options, both keyboard layouts and
+     a persistent two-column binding editor;
+   * a full-window pointer and a VFS browser that starts user maps through
+     the regular New Game flow;
+   * thumbnail-free native `.lds` slot lists with episode, level and time.
+     The menu and console use the same zero-based slot numbers and filenames;
+   * native demo recording from the fixed-update command stream.
 6. **LameMapster32.** In progress on the editor track above.
 7. **DEF and texture replacement.** Integrate the shared material and
    replacement path.
 8. **Retire the standalone tree.** Resolve remaining validation dependencies
    on the standalone reference before removing it.
 9. **Linux.** Complete and validate the native Linux build.
+
+### Historical engine compatibility (non-blocking, requested 2026-12-01)
+
+These items extend the shared engine and editor beyond what the December 1994
+prototype could do. They follow NBlood's existing architecture and run beside
+the migration without gating it.
+
+1. **Native Build v4 maps.** LameDuke ships `L9.MAP` and `M8.MAP` in the v4
+   board format. The original executable rejects them: its loader accepts only
+   v5 and level entry ends with "Board not found." (confirmed against the
+   original `D3D.EXE` in the reconstruction's behavioural runs, and in
+   `reference/game/premap.c:1023-1027`). Supporting them is an improvement over
+   the prototype.
+   * Extend the shared loader next to `engineLoadBoardV5V6`. No separate loader
+     and no external conversion step. Map the v4 records into the shared
+     structures with the same historical-field preservation the v5 path uses.
+   * References: Ken Silverman's CONVMAP5/BACKMAP5 sources, raynorpat's convmap4,
+     and the reconstruction's engine sources.
+   * LameMapster32: lossless load and save of v4 and v5 boards, preserving
+     historical fields. A save keeps the board's version unless the user asks to
+     convert.
+   * Playability: investigate whether L9 and M8 need game-side compatibility for
+     tags, sector effectors, actor tiles or CON names that changed between the
+     v4-era content and the December 1994 GAME.CON. Document the findings. Any
+     adjustment stays a gated compatibility rule, not a change to v5 behaviour.
+   * Validation: round-trip both v4 maps byte-identically; load them in the game
+     and editor; the 83 recordings and v5 round trips stay unchanged.
+2. **Historical heightmaps in LameMapster32.** No shipped map uses heightmaps.
+   The 1994 engine draws them through grouvline/groudraw, and the shared engine
+   now has that path under `ENGINE_19941230` (classic) plus the heightfield voxel
+   path (Polymost).
+   * Rendering lives in the shared Build engine, so LameDuke32 and LameMapster32
+     both use it.
+   * Editor support in the existing Mapster32 architecture: enable a heightmap
+     surface, choose the heightmap ART tile independently of the surface texture,
+     edit the related sector properties and preview the result in 3D. The editor
+     lane added a first version of tile selection and preview.
+   * Keep historical heightmaps (v4/v5/early v6) distinct from planar slopes (late
+     v6/v7). In an earlier compatibility mode, `heinum` is never read or edited as
+     a slope parameter.
+   * References: Ken's historical engine sources, our matching reconstruction and
+     raynorpat's implementation.
+   * Validation: real heightmap test maps checked against the original DOS
+     executable, the reference build and both shared renderers. A lane started
+     this on 2026-12-01.
 
 The earlier milestone plan for the standalone engine (5c follow-ups,
 POLYMOST_PLAN's adapter seam) is superseded where it assumed a separate
