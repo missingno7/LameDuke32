@@ -1,9 +1,0 @@
-#define WIN_STARTWIN            1000
-#define IDC_CONTENT             1100
-#define IDC_BROWSE              1101
-#define IDC_VIDEO_MODE          1102
-#define IDC_FULLSCREEN          1103
-#define IDC_POLYMOST            1104
-#define IDC_SOUND               1105
-#define IDC_MUSIC               1106
-#define IDC_SHOW_LAUNCHER       1107

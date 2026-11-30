@@ -1267,6 +1267,7 @@ lameduke_game_objs := \
     game.cpp \
     gamedef.cpp \
     global.cpp \
+    grpscan.cpp \
     init.cpp \
     input.cpp \
     lameduke.cpp \
@@ -1290,7 +1291,7 @@ lameduke_game_objs := \
 
 ifeq ($(PLATFORM),WINDOWS)
     lameduke_game_ldflags := -Wl,--subsystem,console
-    lameduke_game_rsrc_objs := gameres.rc
+    lameduke_game_rsrc_objs := gameres.rc game_icon.c
     lameduke_game_objs += startwin.game.cpp
 endif
 ifneq (,$(filter lameduke $(lameduke_game)$(EXESUFFIX),$(MAKECMDGOALS)))
@@ -1627,7 +1628,7 @@ $(foreach i,$(components),$(eval $(call OBJECTRULES,$i)))
 ### Other special cases
 
 ifeq ($(PLATFORM),WINDOWS)
-$(lameduke_obj)/gameres.$o: $(lameduke_rsrc)/manifest.game.xml $(lameduke_rsrc)/startwin.h
+$(lameduke_obj)/gameres.$o: $(lameduke_rsrc)/manifest.game.xml $(lameduke_src)/startwin.game.h $(lameduke_rsrc)/game.bmp $(lameduke_rsrc)/game_icon.ico
 endif
 
 # Comment out the following rule to debug a-c.o

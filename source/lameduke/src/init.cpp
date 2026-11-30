@@ -1,6 +1,7 @@
 #include "lameduke.h"
 
 #include "config.h"
+#include "grpscan.h"
 #include "osdcmds.h"
 #include "game_engine.h"
 #include "osd.h"
@@ -13,7 +14,6 @@
 
 #include <string>
 
-extern "C" void FX_InitCvars();
 namespace lameduke
 {
 namespace
@@ -161,9 +161,9 @@ void frontendSyncVideoMode()
 {
     if (in3dmode())
     {
-        gSetup.width = xres;
-        gSetup.height = yres;
-        gSetup.depth = bpp;
+        gSetup.xdim = xres;
+        gSetup.ydim = yres;
+        gSetup.bpp = bpp;
         gSetup.fullscreen = fullscreen;
     }
 }
@@ -173,13 +173,14 @@ int runFrontend(int argc, const char *const *argv)
     const char *assetsOverride = nullptr, *userdirOverride = nullptr, *startupScript = nullptr;
     const char *smokeDir = nullptr;
     int depthOverride = 0, fullscreenOverride = -1, launcherOverride = -1;
+    bool debugOverride = false;
     for (int i = 1; i < argc; ++i)
     {
         auto const *arg = argv[i];
         if (!strcmp(arg, "--help"))
         {
             printf("%s [--data DIR] [--userdir DIR] [--setup|--no-setup] "
-                   "[--classic|--polymost] [--fullscreen|--windowed] [--exec FILE]\n", AppTechnicalName);
+                   "[--classic|--polymost] [--fullscreen|--windowed] [--exec FILE] [--debug]\n", AppTechnicalName);
             return 0;
         }
         if (!strcmp(arg, "--smoke"))
@@ -207,6 +208,8 @@ int runFrontend(int argc, const char *const *argv)
             depthOverride = !strcmp(arg, "--classic") ? 8 : 32;
         else if (!strcmp(arg, "--fullscreen") || !strcmp(arg, "--windowed"))
             fullscreenOverride = !strcmp(arg, "--fullscreen");
+        else if (!strcmp(arg, "--debug"))
+            debugOverride = true; // the original /d switch
         else if (!strcmp(arg, "--setup") || !strcmp(arg, "--no-setup"))
             launcherOverride = !strcmp(arg, "--setup");
         else
@@ -220,59 +223,86 @@ int runFrontend(int argc, const char *const *argv)
     if (!CONFIG_SetUserDirectory(smokeDir && !userdirOverride ? smokeProfile.c_str() : userdirOverride))
         return 1;
     auto const *userdir = CONFIG_UserDirectory();
-    bool const haveConfig = CONFIG_ReadSetup();
-    std::string const initialAssets = assetsOverride ? assetsOverride : gSetup.content;
-    if (!haveConfig)
-        CONFIG_ImportLegacy(initialAssets.c_str());
+    bool const haveConfig = CONFIG_ReadSetup() == 0;
+    ScanGroups(assetsOverride, gSetup.content);
     wm_setapptitle(AppProperName);
 
-#ifdef STARTUP_SETUP_WINDOW
-    if (!smokeDir && (launcherOverride == 1 || (launcherOverride < 0 && (!haveConfig || gSetup.showLauncher))))
+    // SDL and the OpenGL driver must be ready for startwin's video mode list.
+    if (enginePreInit())
     {
-        startwin_set_content_override(assetsOverride);
-        if (!startwin_run())
-            return 0;
+        FreeGroups();
+        return 1;
+    }
+
+    int const initialMouse = gSetup.usemouse, initialJoystick = gSetup.usejoystick;
+#ifdef STARTUP_SETUP_WINDOW
+    if (!smokeDir && (!assetsOverride || g_selectedGrp) &&
+        (launcherOverride == 1 || (launcherOverride < 0 && (!g_selectedGrp || !haveConfig || gSetup.forcesetup))))
+    {
+        startwin_set_content_override(assetsOverride != nullptr);
+        int const start = startwin_run();
+        if (start <= 0)
+        {
+            FreeGroups();
+            startwin_close();
+            engineUnInit();
+            return start < 0;
+        }
     }
 #endif
 
-    auto const *assets = assetsOverride ? assetsOverride : gSetup.content;
-    if (ld_platform_init(assets, userdir, 0))
+    std::string const assets = g_selectedGrp ? g_selectedGrp->filename : "";
+    FreeGroups();
+    if (assets.empty())
     {
-        LOG_F(ERROR, "Could not initialize the content and profile paths.");
+        LOG_F(ERROR, "Game data not found in %s. Use --data DIR or --setup.", assetsOverride ? assetsOverride : gSetup.content);
+        engineUnInit();
         return 1;
     }
-    if (!haveConfig && initialAssets != assets)
+    if (!assetsOverride)
+        Bstrncpyz(gSetup.content, assets.c_str(), sizeof(gSetup.content));
+
+    if (ld_platform_init(assets.c_str(), userdir, 0) ||
+        addsearchpath(assets.c_str()) != 0 || addsearchpath(userdir) != 0)
     {
-        int32_t const effects = gSetup.effects, music = gSetup.music;
-        CONFIG_ImportLegacy(assets);
-        gSetup.effects = effects;
-        gSetup.music = music;
+        LOG_F(ERROR, "Could not initialize the content and profile paths.");
+        engineUnInit();
+        return 1;
+    }
+    if (!haveConfig)
+    {
+        int const mouse = gSetup.usemouse;
+        CONFIG_ImportLegacy(assets.c_str());
+        if (mouse != initialMouse || gSetup.usejoystick != initialJoystick)
+            gSetup.usemouse = mouse;
     }
 
     auto const log = std::string(userdir) + "/lameduke32.log";
     OSD_SetLogFile(log.c_str());
-    if (enginePreInit())
-        return 1;
 
     timerInit(120);
-    if (CONTROL_Startup(controltype_keyboardandmouse, nullptr, 120))
+    if (!SetupInput())
     {
         engineUnInit();
         return 1;
     }
-    CONFIG_ApplyControls();
-    CONFIG_RegisterCvars();
-    OSD_RegisterCommands();
-    FX_InitCvars();
-    auto const cvars = std::string(userdir) + "/lameduke32_cvars.cfg";
+    registerosdcommands();
+    auto const cvars = std::string(userdir) + "/" kSettingsFilename;
     if (auto *file = fopen(cvars.c_str(), "rb"))
     {
         fclose(file);
         executeConfig(cvars.c_str());
     }
     system_getcvars();
+    CONFIG_ApplyGameSettings();
+    if (debugOverride)
+        OSD_Dispatch("ld_debug 1", true);
 
-    int const width = gSetup.width, height = gSetup.height, depth = gSetup.depth, full = gSetup.fullscreen;
+#ifdef USE_OPENGL
+    glrendmode = REND_POLYMOST;
+#endif
+
+    int const width = gSetup.xdim, height = gSetup.ydim, depth = gSetup.bpp, full = gSetup.fullscreen;
     bool const configuredMode = frontendSetVideoMode(width, height, depthOverride ? depthOverride : depth,
                                                      fullscreenOverride >= 0 ? fullscreenOverride : full);
     if (!configuredMode && (smokeDir || !frontendSetVideoMode(640, 480, 8, 0)))
@@ -284,9 +314,8 @@ int runFrontend(int argc, const char *const *argv)
     }
 
     S_Startup();
-    CONFIG_ApplyGameSettings();
     int result = 1;
-    if (addsearchpath(assets) == 0 && addsearchpath(userdir) == 0 && loadContent())
+    if (loadContent())
     {
         videoSetPalette(gSetup.brightness, 0, 0);
 #ifdef USE_OPENGL
@@ -314,8 +343,8 @@ int runFrontend(int argc, const char *const *argv)
             ready = false;
         }
         frontendSyncVideoMode();
-        if (depthOverride && gSetup.depth == depthOverride)
-            gSetup.depth = depth;
+        if (depthOverride && gSetup.bpp == depthOverride)
+            gSetup.bpp = depth;
         if (fullscreenOverride >= 0 && gSetup.fullscreen == fullscreenOverride)
             gSetup.fullscreen = full;
         CONFIG_WriteSetup();

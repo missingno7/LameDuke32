@@ -68,19 +68,30 @@ void openDevices()
     effectsEnabled = gSetup.effects;
     musicEnabled = gSetup.music;
     Bstrncpyz(audioDriver, SDLAudioDriverName, sizeof(audioDriver));
-    if (effectsEnabled)
+    if (effectsEnabled || musicEnabled)
     {
-        if (FX_Init(LD_SOUND_VOICE_LIMIT, gSetup.channels, gSetup.mixRate, nullptr) == FX_Ok)
+        if (FX_Init(gSetup.voices, gSetup.channels, gSetup.mixRate, nullptr) == FX_Ok)
             LOG_F(INFO, "AudioLib PCM initialized (%d Hz, %d channels)", FX_MixRate, gSetup.channels);
         else
             LOG_F(WARNING, "AudioLib PCM: %s", FX_ErrorString(FX_Error));
     }
     if (musicEnabled)
     {
-        int const status = MUSIC_Init(ASS_WinMM);
+        int status = MUSIC_Init(gSetup.musicDevice);
+        if (status != MUSIC_Ok && gSetup.musicDevice != ASS_AutoDetect)
+            status = MUSIC_Init(ASS_AutoDetect);
         midiActive = status == MUSIC_Ok;
         if (midiActive)
-            LOG_F(INFO, "AudioLib MIDI initialized (%s)", MIDI_GetDevice() == ASS_WinMM ? "Windows MME" : "OPL3");
+        {
+            gSetup.musicDevice = MIDI_GetDevice();
+            if (!FX_Installed && (gSetup.musicDevice == ASS_OPL3 || gSetup.musicDevice == ASS_SF2))
+            {
+                ld_music_shutdown();
+                LOG_F(WARNING, "AudioLib MIDI device %d requires an active PCM mixer", gSetup.musicDevice);
+            }
+            else
+                LOG_F(INFO, "AudioLib MIDI initialized (device %d)", gSetup.musicDevice);
+        }
         else
             LOG_F(WARNING, "AudioLib MIDI: %s", MUSIC_ErrorString(status));
     }
@@ -150,13 +161,13 @@ void ld_audio_init(int)
 }
 
 int ld_fx_shutdown() { return FX_Shutdown(); }
-int ld_fx_device_active() { return FX_Installed; }
+int ld_fx_device_active() { return effectsEnabled && FX_Installed; }
 int ld_fx_set_callback(void (*)(uint32_t)) { return FX_Ok; }
 void ld_fx_set_volume(int volume) { if (FX_Installed) FX_SetVolume(volume); }
 
 int ld_fx_play_voc_3d(char *data, uint32_t length, int pitch, int angle, int distance, int priority, uint32_t sound)
 {
-    if (!FX_Installed || !data || !length)
+    if (!ld_fx_device_active() || !data || !length)
         return -1;
     return FX_Play3D(data, length, FX_ONESHOT, pitch, angle, distance, priority, fix16_one, sound);
 }

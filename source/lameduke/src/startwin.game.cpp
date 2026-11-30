@@ -1,188 +1,674 @@
+//-------------------------------------------------------------------------
+/*
+Copyright (C) 2010 EDuke32 developers and contributors
+
+This file is part of EDuke32.
+
+EDuke32 is free software; you can redistribute it and/or
+modify it under the terms of the GNU General Public License version 2
+as published by the Free Software Foundation.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+See the GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program; if not, write to the Free Software
+Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
+*/
+//-------------------------------------------------------------------------
+
+#ifndef _WIN32
+#error Only for Windows
+#endif
+
 #include "renderlayer.h"
 
-#if defined RENDERTYPESDL && !defined __APPLE__ && !defined EDUKE32_TOUCH_DEVICES
-extern "C" {
-static Uint8 iconPixel[] = {0, 0, 0, 0};
-struct sdlappicon sdlappicon = {1, 1, iconPixel};
-}
-#endif
-
 #ifdef STARTUP_SETUP_WINDOW
+
+#define NEED_WINDOWSX_H
+#define NEED_COMMCTRL_H
+#define NEED_SHLOBJ_H
+
+#include "_control.h"
+#include "build.h"
+#include "cache1d.h"
+#include "compat.h"
+#include "keyboard.h"
+#include "control.h"
 #include "config.h"
+#include "grpscan.h"
 #include "startwin.game.h"
-#include "../rsrc/startwin.h"
+#include "windows_inc.h"
 
-#include <windows.h>
-#include <shlobj.h>
+using lameduke::gSetup;
+using lameduke::ud_setup_t;
 
-namespace
+#define TAB_CONFIG 0
+#define TAB_MESSAGES 1
+
+static struct
 {
-HWND dialog;
-const char *contentOverride;
-int done = -1;
-
-struct Resolution { int width, height; };
-constexpr Resolution resolutions[] = {
-    {640, 480}, {800, 600}, {1024, 768}, {1280, 720}, {1280, 960},
-    {1366, 768}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3840, 2160}
-};
-
-void addMode(HWND hwnd, int index, int width, int height)
-{
-    char label[32];
-    Bsnprintf(label, sizeof(label), "%d x %d", width, height);
-    SendDlgItemMessageA(hwnd, IDC_VIDEO_MODE, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
-    SendDlgItemMessageA(hwnd, IDC_VIDEO_MODE, CB_SETITEMDATA, index, MAKELPARAM(width, height));
+    struct grpfile_t const * grp;
+    ud_setup_t shared;
 }
+settings;
 
-void populate(HWND hwnd)
-{
-    auto const &config = lameduke::gSetup;
-    SetDlgItemTextA(hwnd, IDC_CONTENT, contentOverride ? contentOverride : config.content);
-    SendDlgItemMessage(hwnd, IDC_CONTENT, EM_LIMITTEXT, sizeof(config.content) - 1, 0);
-    EnableWindow(GetDlgItem(hwnd, IDC_CONTENT), contentOverride == nullptr);
-    EnableWindow(GetDlgItem(hwnd, IDC_BROWSE), contentOverride == nullptr);
+static HWND startupdlg;
+static HWND pages[3];
+static int done = -1;
+static int mode = TAB_CONFIG;
 
-    int selected = ARRAY_SIZE(resolutions);
-    SendDlgItemMessage(hwnd, IDC_VIDEO_MODE, CB_RESETCONTENT, 0, 0);
-    for (int i = 0; i < ARRAY_SSIZE(resolutions); ++i)
-    {
-        auto const &mode = resolutions[i];
-        addMode(hwnd, i, mode.width, mode.height);
-        if (mode.width == config.width && mode.height == config.height)
-            selected = i;
-    }
-    if (selected == ARRAY_SIZE(resolutions))
-        addMode(hwnd, selected, config.width, config.height);
-    SendDlgItemMessage(hwnd, IDC_VIDEO_MODE, CB_SETCURSEL, selected, 0);
+static bool contentLocked;
 
-    CheckDlgButton(hwnd, IDC_FULLSCREEN, config.fullscreen);
-    CheckDlgButton(hwnd, IDC_POLYMOST, config.depth > 8);
-#ifndef USE_OPENGL
-    EnableWindow(GetDlgItem(hwnd, IDC_POLYMOST), FALSE);
+#define POPULATE_VIDEO 1
+#define POPULATE_CONFIG 2
+#define POPULATE_GAME 4
+
+#ifdef INPUT_MOUSE
+#undef INPUT_MOUSE
 #endif
-    CheckDlgButton(hwnd, IDC_SOUND, config.effects);
-    CheckDlgButton(hwnd, IDC_MUSIC, config.music);
-    CheckDlgButton(hwnd, IDC_SHOW_LAUNCHER, config.showLauncher);
+
+#define INPUT_KB 0
+#define INPUT_MOUSE 1
+#define INPUT_JOYSTICK 2
+#define INPUT_ALL 3
+
+const char *controlstrings[] = { "Keyboard only", "Keyboard and mouse", "Keyboard and joystick", "All supported devices" };
+
+static void PopulateForm(int32_t pgs)
+{
+    char buf[512];
+
+    if (pgs & POPULATE_VIDEO)
+    {
+        HWND hwnd = GetDlgItem(pages[TAB_CONFIG], IDCVMODE);
+        int mode = videoCheckMode(&settings.shared.xdim, &settings.shared.ydim, settings.shared.bpp, settings.shared.fullscreen, 1);
+
+        if (mode < 0)
+        {
+            int CONSTEXPR cd[] = { 32, 8, 0 };
+            int i;
+
+            for (i=0; cd[i];)
+            {
+                if (cd[i] >= settings.shared.bpp) i++;
+                else break;
+            }
+            for (; cd[i]; i++)
+            {
+                mode = videoCheckMode(&settings.shared.xdim, &settings.shared.ydim, cd[i], settings.shared.fullscreen, 1);
+                if (mode < 0) continue;
+                settings.shared.bpp = cd[i];
+                break;
+            }
+        }
+
+        Button_SetCheck(GetDlgItem(pages[TAB_CONFIG], IDCFULLSCREEN), ((settings.shared.fullscreen) ? BST_CHECKED : BST_UNCHECKED));
+
+        (void)ComboBox_ResetContent(hwnd);
+
+        for (int i=0; i<validmodecnt; i++)
+        {
+            if (validmode[i].fs != (settings.shared.fullscreen)) continue;
+
+            // all modes get added to the 3D mode list
+            Bsprintf(buf, "%dx%d %s", validmode[i].xdim, validmode[i].ydim, validmode[i].bpp == 8 ? "software" : "OpenGL");
+            int const j = ComboBox_AddString(hwnd, buf);
+            (void)ComboBox_SetItemData(hwnd, j, i);
+            if (i == mode)(void)ComboBox_SetCurSel(hwnd, j);
+        }
+    }
+
+    if (pgs & POPULATE_CONFIG)
+    {
+        Button_SetCheck(GetDlgItem(pages[TAB_CONFIG], IDCALWAYSSHOW), (settings.shared.forcesetup ? BST_CHECKED : BST_UNCHECKED));
+
+        HWND hwnd = GetDlgItem(pages[TAB_CONFIG], IDCINPUT);
+
+        (void)ComboBox_ResetContent(hwnd);
+
+        int j = 4;
+
+        for (int i=0; i<j; i++)
+        {
+            (void)ComboBox_InsertString(hwnd, i, controlstrings[i]);
+            (void)ComboBox_SetItemData(hwnd, i, i);
+
+            switch (i)
+            {
+            case INPUT_KB:
+                if (!settings.shared.usemouse && !settings.shared.usejoystick)(void)ComboBox_SetCurSel(hwnd, i);
+                break;
+            case INPUT_MOUSE:
+                if (settings.shared.usemouse && !settings.shared.usejoystick)(void)ComboBox_SetCurSel(hwnd, i);
+                break;
+            case INPUT_JOYSTICK:
+                if (!settings.shared.usemouse && settings.shared.usejoystick)(void)ComboBox_SetCurSel(hwnd, i);
+                break;
+            case INPUT_ALL:
+                if (settings.shared.usemouse && settings.shared.usejoystick)(void)ComboBox_SetCurSel(hwnd, i);
+                break;
+            }
+        }
+    }
+
+    if (pgs & POPULATE_GAME)
+    {
+        HWND hwnd = GetDlgItem(pages[TAB_CONFIG], IDCDATA);
+
+        (void)ListBox_ResetContent(hwnd);
+        HDC hdc = GetDC(hwnd);
+        auto font = (HFONT)SendMessage(hwnd, WM_GETFONT, 0, 0);
+        auto oldfont = font ? SelectObject(hdc, font) : NULL;
+        int extent = 0;
+        for (auto fg = foundgrps; fg; fg=fg->next)
+        {
+            int const j = ListBox_AddString(hwnd, fg->filename);
+            (void)ListBox_SetItemData(hwnd, j, (LPARAM)fg);
+            if (settings.grp == fg)
+                (void)ListBox_SetCurSel(hwnd, j);
+
+            SIZE size;
+            if (GetTextExtentPoint32A(hdc, fg->filename, Bstrlen(fg->filename), &size))
+                extent = max(extent, int(size.cx) + 8);
+        }
+        if (oldfont)
+            SelectObject(hdc, oldfont);
+        ReleaseDC(hwnd, hdc);
+        ListBox_SetHorizontalExtent(hwnd, extent);
+        EnableWindow(GetDlgItem(startupdlg, WIN_STARTWIN_START), settings.grp != NULL);
+    }
 }
 
-void browseContent(HWND hwnd)
+static void BrowseGameDirectory(HWND hwnd)
 {
     BROWSEINFOA browse{};
     browse.hwndOwner = hwnd;
-    browse.lpszTitle = "Select the folder containing GAME.CON and TILES000.ART";
-    HRESULT const apartment = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    browse.lpszTitle = "Select the folder containing the LameDuke game files.";
+    HRESULT const apartment = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     browse.ulFlags = BIF_RETURNONLYFSDIRS | (SUCCEEDED(apartment) ? BIF_NEWDIALOGSTYLE : 0);
 
-    if (auto *folder = SHBrowseForFolderA(&browse))
+    if (auto folder = SHBrowseForFolderA(&browse))
     {
         char path[MAX_PATH];
         if (SHGetPathFromIDListA(folder, path))
-            SetDlgItemTextA(hwnd, IDC_CONTENT, path);
+        {
+            if (auto group = AddGroup(path))
+            {
+                settings.grp = group;
+                PopulateForm(POPULATE_GAME);
+            }
+            else
+                MessageBoxA(hwnd, "Choose the folder containing GAME.CON, TILES000.ART and L1.MAP.",
+                            AppProperName, MB_OK | MB_ICONWARNING);
+        }
         CoTaskMemFree(folder);
     }
     if (SUCCEEDED(apartment))
         CoUninitialize();
 }
 
-INT_PTR CALLBACK dialogProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM)
+void startwin_set_content_override(bool locked)
 {
-    switch (message)
+    contentLocked = locked;
+}
+
+static INT_PTR CALLBACK ConfigPageProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+    switch (uMsg)
     {
     case WM_COMMAND:
-        switch (LOWORD(wparam))
+        switch (LOWORD(wParam))
         {
-        case IDC_BROWSE:
-            browseContent(hwnd);
+        case IDCFULLSCREEN:
+            settings.shared.fullscreen = !settings.shared.fullscreen;
+            PopulateForm(POPULATE_VIDEO);
             return TRUE;
-        case IDOK:
-        {
-            auto &config = lameduke::gSetup;
-            char content[BMAX_PATH];
-            GetDlgItemTextA(hwnd, IDC_CONTENT, content, sizeof(content));
-            char check[BMAX_PATH + 12];
-            Bsnprintf(check, sizeof(check), "%s/GAME.CON", content);
-            DWORD const attributes = GetFileAttributesA(check);
-            if (!*content || attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY))
+        case IDCVMODE:
+            if (HIWORD(wParam) == CBN_SELCHANGE)
             {
-                MessageBoxA(hwnd, "Choose the folder containing GAME.CON.", "LameDuke Setup", MB_OK | MB_ICONWARNING);
-                return TRUE;
+                int i = ComboBox_GetCurSel((HWND)lParam);
+                if (i != CB_ERR) i = ComboBox_GetItemData((HWND)lParam, i);
+                if (i != CB_ERR)
+                {
+                    settings.shared.xdim = validmode[i].xdim;
+                    settings.shared.ydim = validmode[i].ydim;
+                    settings.shared.bpp  = validmode[i].bpp;
+                }
             }
-            if (!contentOverride)
-                Bstrncpyz(config.content, content, sizeof(config.content));
+            return TRUE;
+        case IDCALWAYSSHOW:
+            settings.shared.forcesetup = IsDlgButtonChecked(hwndDlg, IDCALWAYSSHOW) == BST_CHECKED;
+            return TRUE;
+        case IDCINPUT:
+            if (HIWORD(wParam) == CBN_SELCHANGE)
+            {
+                int i = ComboBox_GetCurSel((HWND)lParam);
+                if (i != CB_ERR) i = ComboBox_GetItemData((HWND)lParam, i);
+                if (i != CB_ERR)
+                {
+                    switch (i)
+                    {
+                    case INPUT_KB:
+                        settings.shared.usemouse = settings.shared.usejoystick = 0;
+                        break;
+                    case INPUT_MOUSE:
+                        settings.shared.usemouse = 1;
+                        settings.shared.usejoystick = 0;
+                        break;
+                    case INPUT_JOYSTICK:
+                        settings.shared.usemouse = 0;
+                        settings.shared.usejoystick = 1;
+                        break;
+                    case INPUT_ALL:
+                        settings.shared.usemouse = settings.shared.usejoystick = 1;
+                        break;
+                    }
+                }
+            }
+            return TRUE;
 
-            auto const selected = SendDlgItemMessage(hwnd, IDC_VIDEO_MODE, CB_GETCURSEL, 0, 0);
-            auto const size = SendDlgItemMessage(hwnd, IDC_VIDEO_MODE, CB_GETITEMDATA, selected, 0);
-            config.width = LOWORD(size);
-            config.height = HIWORD(size);
-            config.depth = IsDlgButtonChecked(hwnd, IDC_POLYMOST) ? 32 : 8;
-            config.fullscreen = IsDlgButtonChecked(hwnd, IDC_FULLSCREEN);
-            config.effects = IsDlgButtonChecked(hwnd, IDC_SOUND);
-            config.music = IsDlgButtonChecked(hwnd, IDC_MUSIC);
-            config.showLauncher = IsDlgButtonChecked(hwnd, IDC_SHOW_LAUNCHER);
-            done = 1;
+        case IDCBROWSE:
+            BrowseGameDirectory(hwndDlg);
+            return TRUE;
+        case IDCDATA:
+        {
+            if (HIWORD(wParam) != LBN_SELCHANGE) break;
+            intptr_t i = ListBox_GetCurSel((HWND)lParam);
+            if (i != LB_ERR) i = ListBox_GetItemData((HWND)lParam, i);
+            if (i != LB_ERR)
+            {
+                settings.grp = (grpfile_t const *)i;
+            }
             return TRUE;
         }
-        case IDCANCEL:
-            done = 0;
-            return TRUE;
+        default:
+            break;
         }
         break;
-
-    case WM_CLOSE:
-        done = 0;
-        return TRUE;
+    default:
+        break;
     }
     return FALSE;
 }
+
+
+static void SetPage(int pageNum)
+{
+    HWND tab = GetDlgItem(startupdlg, WIN_STARTWIN_TABCTL);
+    auto const cur = SendMessage(tab, TCM_GETCURSEL, 0, 0);
+    if (cur >= 0) ShowWindow(pages[cur], SW_HIDE);
+    SendMessage(tab, TCM_SETCURSEL, pageNum, 0);
+    ShowWindow(pages[pageNum], SW_SHOW);
+    mode = pageNum;
+
+    SetFocus(GetDlgItem(startupdlg, WIN_STARTWIN_TABCTL));
 }
 
-void startwin_set_content_override(const char *assets) { contentOverride = assets; }
-
-int32_t startwin_open() { return 0; }
-
-int32_t startwin_close()
+static void EnableConfig(bool n)
 {
-    if (dialog)
-        DestroyWindow(dialog);
-    dialog = nullptr;
-    return 0;
+    //EnableWindow(GetDlgItem(startupdlg, WIN_STARTWIN_CANCEL), n);
+    EnableWindow(GetDlgItem(startupdlg, WIN_STARTWIN_START), n);
+    EnableWindow(GetDlgItem(pages[TAB_CONFIG], IDCDATA), n);
+    EnableWindow(GetDlgItem(pages[TAB_CONFIG], IDCFULLSCREEN), n);
+    EnableWindow(GetDlgItem(pages[TAB_CONFIG], IDCBROWSE), n && !contentLocked);
+    EnableWindow(GetDlgItem(pages[TAB_CONFIG], IDCINPUT), n);
+    EnableWindow(GetDlgItem(pages[TAB_CONFIG], IDCVMODE), n);
 }
 
-bool startwin_isopen() { return dialog != nullptr && IsWindowVisible(dialog); }
-int32_t startwin_puts(const char *) { return 0; }
-
-int32_t startwin_settitle(const char *title)
+static INT_PTR CALLBACK startup_dlgproc(HWND hwndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
-    if (dialog)
-        SetWindowTextA(dialog, title);
-    return 0;
-}
+    static HBITMAP hbmp = NULL;
 
-int32_t startwin_idle(void *message)
-{
-    return dialog && message && IsDialogMessageA(dialog, static_cast<MSG *>(message));
-}
-
-int32_t startwin_run()
-{
-    if (!dialog)
-        dialog = CreateDialogParamA(GetModuleHandleA(nullptr), MAKEINTRESOURCEA(WIN_STARTWIN), nullptr, dialogProc, 0);
-    if (!dialog)
-        return 0;
-    done = -1;
-    populate(dialog);
-    ShowWindow(dialog, SW_SHOW);
-    MSG message;
-    while (done < 0 && GetMessageA(&message, nullptr, 0, 0) > 0)
+    switch (uMsg)
     {
-        if (!IsDialogMessageA(dialog, &message))
+    case WM_INITDIALOG:
+    {
+        // Fetch the positions (in screen coordinates) of all the windows we need to tweak
+        RECT chrome = {};
+        AdjustWindowRect(&chrome, GetWindowLong(hwndDlg, GWL_STYLE), FALSE);
+        RECT rdlg;
+        GetWindowRect(hwndDlg, &rdlg);
+
+        // Knock off the non-client area of the main dialogue to give just the client area
+        rdlg.left -= chrome.left;
+        rdlg.top -= chrome.top;
+        rdlg.right -= chrome.right;
+        rdlg.bottom -= chrome.bottom;
+
+        RECT rtab;
+        GetWindowRect(GetDlgItem(hwndDlg, WIN_STARTWIN_TABCTL), &rtab);
+
+        // Translate them to client-relative coordinates wrt the main dialogue window
+        rtab.right -= rtab.left - 1;
+        rtab.bottom -= rtab.top - 1;
+        rtab.left  -= rdlg.left;
+        rtab.top -= rdlg.top;
+
+        RECT rcancel;
+        GetWindowRect(GetDlgItem(hwndDlg, WIN_STARTWIN_CANCEL), &rcancel);
+
+        rcancel.right -= rcancel.left - 1;
+        rcancel.bottom -= rcancel.top - 1;
+        rcancel.left -= rdlg.left;
+        rcancel.top -= rdlg.top;
+
+        RECT rstart;
+        GetWindowRect(GetDlgItem(hwndDlg, WIN_STARTWIN_START), &rstart);
+
+        rstart.right -= rstart.left - 1;
+        rstart.bottom -= rstart.top - 1;
+        rstart.left -= rdlg.left;
+        rstart.top -= rdlg.top;
+
+        // And then convert the main dialogue coordinates to just width/length
+        rdlg.right -= rdlg.left - 1;
+        rdlg.bottom -= rdlg.top - 1;
+        rdlg.left = 0;
+        rdlg.top = 0;
+
+        // Load the bitmap into the bitmap control and fetch its dimensions
+        hbmp = LoadBitmap((HINSTANCE)win_gethinstance(), MAKEINTRESOURCE(RSRC_BMP));
+
+        HWND hwnd = GetDlgItem(hwndDlg, WIN_STARTWIN_BITMAP);
+        SendMessage(hwnd, STM_SETIMAGE, IMAGE_BITMAP, (LPARAM)hbmp);
+
+        RECT r;
+        GetClientRect(hwnd, &r);
+
+        int const xoffset = r.right;
+        int const yoffset = r.bottom - rdlg.bottom;
+
+        // Shift and resize the controls that require it
+        rtab.left += xoffset;
+        rtab.bottom += yoffset;
+        rcancel.left += xoffset;
+        rcancel.top += yoffset;
+        rstart.left += xoffset;
+        rstart.top += yoffset;
+        rdlg.right += xoffset;
+        rdlg.bottom += yoffset;
+
+        // Move the controls to their new positions
+        MoveWindow(GetDlgItem(hwndDlg, WIN_STARTWIN_TABCTL), rtab.left, rtab.top, rtab.right, rtab.bottom, FALSE);
+        MoveWindow(GetDlgItem(hwndDlg, WIN_STARTWIN_CANCEL), rcancel.left, rcancel.top, rcancel.right, rcancel.bottom, FALSE);
+        MoveWindow(GetDlgItem(hwndDlg, WIN_STARTWIN_START), rstart.left, rstart.top, rstart.right, rstart.bottom, FALSE);
+
+        // Move the main dialogue to the centre of the screen
+        HDC hdc = GetDC(NULL);
+        rdlg.left = (GetDeviceCaps(hdc, HORZRES) - rdlg.right) / 2;
+        rdlg.top = (GetDeviceCaps(hdc, VERTRES) - rdlg.bottom) / 2;
+        ReleaseDC(NULL, hdc);
+        MoveWindow(hwndDlg, rdlg.left + chrome.left, rdlg.top + chrome.left,
+                   rdlg.right + (-chrome.left+chrome.right), rdlg.bottom + (-chrome.top+chrome.bottom), TRUE);
+
+        // Add tabs to the tab control
         {
-            TranslateMessage(&message);
-            DispatchMessageA(&message);
+            static char textSetup[] = TEXT("Setup");
+            static char textMessageLog[] = TEXT("Message Log");
+
+            hwnd = GetDlgItem(hwndDlg, WIN_STARTWIN_TABCTL);
+
+            TCITEM tab = {};
+            tab.mask = TCIF_TEXT;
+            tab.pszText = textSetup;
+            SendMessage(hwnd, TCM_INSERTITEM, (WPARAM)TAB_CONFIG, (LPARAM)&tab);
+            tab.mask = TCIF_TEXT;
+            tab.pszText = textMessageLog;
+            SendMessage(hwnd, TCM_INSERTITEM, (WPARAM)TAB_MESSAGES, (LPARAM)&tab);
+
+            // Work out the position and size of the area inside the tab control for the pages
+            ZeroMemory(&r, sizeof(r));
+            GetClientRect(hwnd, &r);
+            SendMessage(hwnd, TCM_ADJUSTRECT, FALSE, (LPARAM)&r);
+            r.right -= r.left-1;
+            r.bottom -= r.top-1;
+            r.top += rtab.top;
+            r.left += rtab.left;
+
+            // Create the pages and position them in the tab control, but hide them
+            pages[TAB_CONFIG] = CreateDialog((HINSTANCE)win_gethinstance(), MAKEINTRESOURCE(WIN_STARTWINPAGE_CONFIG), hwndDlg, ConfigPageProc);
+            SetWindowPos(pages[TAB_CONFIG], hwnd, r.left, r.top, r.right, r.bottom, SWP_HIDEWINDOW);
+
+            pages[TAB_MESSAGES] = GetDlgItem(hwndDlg, WIN_STARTWIN_MESSAGES);
+            SetWindowPos(pages[TAB_MESSAGES], hwnd, r.left, r.top, r.right, r.bottom, SWP_HIDEWINDOW);
+
+            // Tell the editfield acting as the console to exclude the width of the scrollbar
+            GetClientRect(pages[TAB_MESSAGES], &r);
+            r.right -= GetSystemMetrics(SM_CXVSCROLL)+4;
+            r.left = r.top = 0;
+            SendMessage(pages[TAB_MESSAGES], EM_SETRECTNP,0,(LPARAM)&r);
+
+            SetFocus(GetDlgItem(hwndDlg, WIN_STARTWIN_START));
+            SetWindowText(hwndDlg, apptitle);
+        }
+        return FALSE;
+    }
+
+    case WM_NOTIFY:
+    {
+        auto nmhdr = (LPNMHDR)lParam;
+        if (nmhdr->idFrom != WIN_STARTWIN_TABCTL) break;
+        int const cur = SendMessage(nmhdr->hwndFrom, TCM_GETCURSEL,0,0);
+        switch (nmhdr->code)
+        {
+            case TCN_SELCHANGING:
+            case TCN_SELCHANGE:
+                if (cur < 0 || !pages[cur])
+                    break;
+                ShowWindow(pages[cur], nmhdr->code == TCN_SELCHANGING ? SW_HIDE : SW_SHOW);
+                return TRUE;
+        }
+        break;
+    }
+
+    case WM_CLOSE:
+        if (mode == TAB_CONFIG) done = 0;
+        else quitevent++;
+        return TRUE;
+
+    case WM_DESTROY:
+        if (hbmp)
+        {
+            DeleteObject(hbmp);
+            hbmp = NULL;
+        }
+
+        if (pages[TAB_CONFIG])
+        {
+            DestroyWindow(pages[TAB_CONFIG]);
+            pages[TAB_CONFIG] = NULL;
+        }
+
+        startupdlg = NULL;
+        return TRUE;
+
+    case WM_COMMAND:
+        switch (LOWORD(wParam))
+        {
+        case WIN_STARTWIN_CANCEL:
+            if (mode == TAB_CONFIG) done = 0;
+            else quitevent++;
+            return TRUE;
+        case WIN_STARTWIN_START:
+            if (settings.grp) done = 1;
+            return TRUE;
+        }
+        return FALSE;
+
+    case WM_CTLCOLORSTATIC:
+        if ((HWND)lParam == pages[TAB_MESSAGES])
+            return (BOOL)(intptr_t)GetSysColorBrush(COLOR_WINDOW);
+        break;
+
+    default:
+        break;
+    }
+
+    return FALSE;
+}
+
+bool startwin_isopen(void)
+{
+    return !!startupdlg;
+}
+
+// SDL calls this before app_main, including for console-only replays.
+int32_t startwin_open(void) { return 0; }
+
+static int32_t OpenStartupWindow(void)
+{
+    if (startupdlg) return 1;
+    INITCOMMONCONTROLSEX icc = { sizeof(icc), ICC_TAB_CLASSES };
+    InitCommonControlsEx(&icc);
+    startupdlg = CreateDialog((HINSTANCE)win_gethinstance(), MAKEINTRESOURCE(WIN_STARTWIN), NULL, startup_dlgproc);
+    if (startupdlg)
+    {
+        SetPage(TAB_MESSAGES);
+        EnableConfig(0);
+        return 0;
+    }
+    return -1;
+}
+
+int32_t startwin_close(void)
+{
+    if (!startupdlg) return 1;
+    DestroyWindow(startupdlg);
+    startupdlg = NULL;
+    return 0;
+}
+
+int32_t startwin_puts(const char *buf)
+{
+    if (!startupdlg) return 1;
+
+    const HWND edctl = pages[TAB_MESSAGES];
+
+    if (!edctl) return -1;
+
+    static HWND dactrl = NULL;
+    if (!dactrl) dactrl = GetDlgItem(startupdlg, WIN_STARTWIN_TABCTL);
+
+    int const vis = ((int)SendMessage(dactrl, TCM_GETCURSEL,0,0) == TAB_MESSAGES);
+
+    if (vis)
+        SendMessage(edctl, WM_SETREDRAW, FALSE, 0);
+
+    int const curlen = SendMessage(edctl, WM_GETTEXTLENGTH, 0,0);
+    SendMessage(edctl, EM_SETSEL, (WPARAM)curlen, (LPARAM)curlen);
+
+    int const   numlines = SendMessage(edctl, EM_GETLINECOUNT, 0, 0);
+    static bool newline  = false;
+    const char *p        = buf;
+
+    while (*p)
+    {
+        if (newline)
+        {
+            SendMessage(edctl, EM_REPLACESEL, 0, (LPARAM)"\r\n");
+            newline = false;
+        }
+        const char *q = p;
+        while (*q && *q != '\n') q++;
+        static char workbuf[1024];
+        Bmemcpy(workbuf, p, q-p);
+        if (*q == '\n')
+        {
+            if (!q[1])
+            {
+                newline = true;
+                workbuf[q-p] = 0;
+            }
+            else
+            {
+                workbuf[q-p] = '\r';
+                workbuf[q-p+1] = '\n';
+                workbuf[q-p+2] = 0;
+            }
+            p = q+1;
+        }
+        else
+        {
+            workbuf[q-p] = 0;
+            p = q;
+        }
+        SendMessage(edctl, EM_REPLACESEL, 0, (LPARAM)workbuf);
+    }
+
+    int const newnumlines = SendMessage(edctl, EM_GETLINECOUNT, 0, 0);
+    SendMessage(edctl, EM_LINESCROLL, 0, newnumlines - numlines);
+
+    if (vis)
+        SendMessage(edctl, WM_SETREDRAW, TRUE, 0);
+
+    return 0;
+}
+
+int32_t startwin_settitle(const char *str)
+{
+    if (!startupdlg) return 1;
+    SetWindowText(startupdlg, str);
+    return 0;
+}
+
+int32_t startwin_idle(void *v)
+{
+    if (!startupdlg || !IsWindow(startupdlg)) return 0;
+    if (IsDialogMessage(startupdlg, (MSG *)v)) return 1;
+    return 0;
+}
+
+int32_t startwin_run(void)
+{
+    if (!startupdlg && OpenStartupWindow() < 0) return -1;
+
+    done = -1;
+
+    SetPage(TAB_CONFIG);
+    EnableConfig(1);
+
+    settings.shared = gSetup;
+    settings.grp = g_selectedGrp;
+
+    PopulateForm(-1);
+    if (!foundgrps)
+        startwin_puts("No recognized LameDuke game data. Use Browse on the Setup tab.\n");
+
+    do
+    {
+        MSG msg;
+
+        switch (GetMessage(&msg, NULL, 0,0))
+        {
+        case 0:
+            done = 0;
+            break;
+        case -1:
+            return -1;
+        default:
+            if (IsWindow(startupdlg) && IsDialogMessage(startupdlg, &msg))
+                break;
+            TranslateMessage(&msg);
+            DispatchMessage(&msg);
+            break;
         }
     }
-    ShowWindow(dialog, SW_HIDE);
-    return done == 1;
+    while (done < 0);
+
+    SetPage(TAB_MESSAGES);
+    EnableConfig(0);
+
+    if (done)
+    {
+        gSetup = settings.shared;
+        g_selectedGrp = settings.grp;
+    }
+
+    return done;
 }
-#endif
+
+#endif // STARTUP_SETUP_WINDOW
