@@ -9,6 +9,7 @@
 #include "ld_con_ref.h"
 #include "ld_savegame.h"
 #include "ld_v5_io.h"
+#include "sounds.h"
 #include <errno.h>
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -57,7 +58,6 @@ SESSION_ARRAYS(DECLARE_ARRAY)
 extern struct player_struct ps[PLAYER_ROWS];
 extern struct animwalltype animwall[ANIMWALLS];
 extern struct user_defs ud;
-extern struct sound_voice sound_voices[39];
 extern short numplayers, myconnectindex, connecthead, connectpoint2[16];
 extern long recstat, reccnt, mapversion, current_menu;
 
@@ -78,6 +78,7 @@ struct snapshot {
 #undef STAGE_ARRAY
     int16_t paused, camera;
     uint8_t effect_tiles; /* Pending visibility effects for lava, mirror and water. */
+    struct ld_sound_snapshot sound;
     struct sectortype sectors[MAXSECTORS];
     struct walltype walls[MAXWALLS];
     struct spritetype sprites[MAXSPRITES];
@@ -297,6 +298,29 @@ static void io_player(struct codec *io, struct player_struct *p)
 #undef P
 }
 
+static void io_sound(struct codec *io, struct ld_sound_snapshot *sound)
+{
+    sound->toggle = io_u8(io, sound->toggle);
+    sound->last_handle = io_s32(io, sound->last_handle);
+    for (unsigned i = 0; i < NUM_SOUNDS; ++i) {
+        struct sound_voice *voice = &sound->latest[i];
+        voice->x = io_s32(io, voice->x);
+        voice->y = io_s32(io, voice->y);
+        voice->z = io_s32(io, voice->z);
+        voice->i = io_s16(io, voice->i);
+        voice->voice = io_s32(io, voice->voice);
+        voice->num = io_u8(io, voice->num);
+    }
+    for (unsigned i = 0; i < LD_SOUND_VOICE_LIMIT; ++i) {
+        struct ld_logical_voice *voice = &sound->active[i];
+        voice->handle = io_s32(io, voice->handle);
+        voice->remaining = io_u32(io, voice->remaining);
+        voice->sound = io_u8(io, voice->sound);
+        voice->angle = io_u8(io, voice->angle);
+        voice->distance = io_u8(io, voice->distance);
+    }
+}
+
 static void io_snapshot(struct codec *io, struct snapshot *s)
 {
 #define FIELD(wire, type, name) s->name = io_##wire(io, s->name);
@@ -309,6 +333,7 @@ static void io_snapshot(struct codec *io, struct snapshot *s)
     s->paused = io_s16(io, s->paused);
     s->camera = io_s16(io, s->camera);
     s->effect_tiles = io_u8(io, s->effect_tiles);
+    io_sound(io, &s->sound);
 
 #define RECORDS(codec, member, count, size) \
     for (unsigned j = 0; j < (count); ++j) { \
@@ -455,6 +480,8 @@ static int validate_snapshot(struct snapshot *s)
 {
     if (!validate_world(s) || !validate_player(s))
         return 0;
+    if (!ld_sound_validate(&s->sound))
+        return reject("Invalid save logical sound state");
 
     if (s->numanimwalls < 0 || s->numanimwalls > ANIMWALLS ||
         s->tempwallptr < 0 || s->tempwallptr > MOTION_POINTS)
@@ -519,11 +546,6 @@ static int capture(struct snapshot *s)
 {
     if (!local_session() || !(ps[0].gm & MODE_GAME) || (ps[0].gm & (MODE_DEMO | MODE_EOL | MODE_END)) || recstat)
         return reject("Save requires a running single-player level");
-    /* Lift passenger movement observes this voice. Its device callback state
-     * has no portable clock model yet. Avoid producing an inexact save. */
-    if (sound_voices[32].num)
-        return reject("Wait for the active lift sound before saving");
-
 #define CAPTURE_FIELD(wire, type, name) s->name = name;
 #define CAPTURE_ARRAY(wire, type, name, count) memcpy(s->name, name, sizeof(s->name));
     SESSION_FIELDS(CAPTURE_FIELD)
@@ -532,6 +554,7 @@ static int capture(struct snapshot *s)
 #undef CAPTURE_ARRAY
     s->paused = ud.gamepaused;
     s->camera = ud.camerasprite;
+    ld_sound_capture(&s->sound);
     s->effect_tiles = ((gotpic[49/8] & 2) != 0) |
                       (((gotpic[570/8] & 4) != 0) << 1) |
                       (((gotpic[572/8] & 16) != 0) << 2);
@@ -583,8 +606,6 @@ static void install(const struct snapshot *s)
 {
     /* These effects run only after validation. The original loop applies the
      * next real command to the restored clock/input state. */
-    FX_StopAllSounds();
-    memset(sound_voices, 0, sizeof(sound_voices));
     memcpy(sector, s->sectors, sizeof(s->sectors));
     memcpy(wall, s->walls, sizeof(s->walls));
     memcpy(sprite, s->sprites, sizeof(s->sprites));
@@ -636,6 +657,7 @@ static void install(const struct snapshot *s)
         setgamemode();
         vscrn(0);
     }
+    ld_sound_restore(&s->sound);
     restore_music(ps[0].music);
 }
 
@@ -702,7 +724,7 @@ int ld_savegame_write(unsigned slot)
         struct codec io = {bytes + SAVE_HEADER_BYTES, SAVE_PAYLOAD_LIMIT, 0, 0};
         io_snapshot(&io, state);
         if (io.failed) {
-            reject("Save payload exceeds v1 bounds");
+            reject("Save payload exceeds format bounds");
         } else {
             size_t length = SAVE_PAYLOAD_LIMIT - io.left;
             memcpy(bytes, save_magic, sizeof(save_magic));
@@ -761,9 +783,9 @@ static int read_slot(FILE *file, struct snapshot *state)
         else {
             io_snapshot(&io, state);
             if (io.failed) {
-                if (!error_text[0]) reject("Truncated v1 save state");
+                if (!error_text[0]) reject("Truncated save state");
             } else if (io.left) {
-                reject("Oversized v1 save state");
+                reject("Oversized save state");
             } else if (validate_snapshot(state)) {
                 uint64_t board;
                 if (board_identity(state->players, &board))

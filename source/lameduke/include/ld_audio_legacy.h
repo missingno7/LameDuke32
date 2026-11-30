@@ -12,7 +12,7 @@
 #define FX_SetVolume ld_fx_set_volume
 #define FX_Pan3D ld_fx_pan_3d
 #define FX_StopSound ld_fx_stop_sound
-#define FX_StopAllSounds ld_fx_stop_all_sounds
+#define FX_StopAllSounds ld_sound_stop_all
 #define FX_SoundActive ld_fx_sound_active
 #define FX_VoiceAvailable ld_fx_voice_available
 #define MUSIC_Init ld_music_init
