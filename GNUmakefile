@@ -1250,6 +1250,9 @@ ldspike_game_deps := mact
 ldspike_game_objs := spike.cpp
 ldspike_game_nobundle := 1
 ifeq ($(PLATFORM),WINDOWS)
+    ldspike_game_objs += $(patsubst $(ldspike_src)/%,%,$(wildcard $(ldspike_src)/game/*.cpp))
+    ldspike_cflags := -DLAMEDUKE_REPLAY -DLAMEDUKE_NATIVE=1 -fwrapv -Wno-write-strings -Wno-unused-variable -Wno-unknown-pragmas
+    ldspike_game_ldflags := -Wl,--subsystem,console
     ldspike_game_rsrc_objs := gameres.rc
 endif
 
