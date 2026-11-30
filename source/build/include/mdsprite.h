@@ -239,6 +239,9 @@ void voxvbofree(voxmodel_t *vm);
 void voxfree(voxmodel_t *m);
 voxmodel_t *voxload(const char *filnam);
 voxmodel_t *loadkvxfrombuf(const char *buffer, int32_t length);
+voxmodel_t *voxloadheightmap(const uint8_t *heights, const uint8_t *colors);
+void polymost_bindVoxelSkin(voxmodel_t *m, bool indexed);
+void polymost_drawVoxelMesh(voxmodel_t const *m);
 int32_t polymost_voxdraw(voxmodel_t *m, tspriteptr_t const tspr);
 
 int      md3postload_polymer(md3model_t* m);
