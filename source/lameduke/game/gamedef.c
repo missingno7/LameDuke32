@@ -36,7 +36,7 @@ static ld_con_value con_reference(ld_con_ref target)
     return value;
 }
 
-static long con_emitted_word(ld_con_ref word)
+static int32_t con_emitted_word(ld_con_ref word)
 {
     return script[emission_index(word, 1)];
 }
@@ -46,7 +46,7 @@ static ld_con_value con_word_type(ld_con_ref word)
     return con_metadata.words[emission_index(word, 1)];
 }
 
-static void con_store(ld_con_ref word, long value, ld_con_value type)
+static void con_store(ld_con_ref word, int32_t value, ld_con_value type)
 {
     uint32_t index = emission_index(word, 1);
     con_metadata.words[index] = type;
@@ -58,9 +58,8 @@ static void con_copy(ld_con_ref word, ld_con_ref source)
     con_store(word, con_emitted_word(source), con_word_type(source));
 }
 
-/* The incumbent bytecode still carries x86 reference bits. Materialize them
- * at emission only. The compiler never uses them as write destinations. */
-static long con_reference_bits(ld_con_ref target)
+/* Project historical reference bits only when a reference becomes a word. */
+static int32_t con_reference_bits(ld_con_ref target)
 {
     return (int32_t)ld_con_reference_bits(emission_index(target, 0));
 }
@@ -70,24 +69,24 @@ static void con_store_reference(ld_con_ref word, ld_con_ref target)
     con_store(word, con_reference_bits(target), con_reference(target));
 }
 
-static void con_label(long index, long value, ld_con_value type)
+static void con_label(uint32_t index, int32_t value, ld_con_value type)
 {
-    if ((unsigned long)index >= LD_CON_LABELS) ld_fatal("too many CON labels");
+    if (index >= LD_CON_LABELS) ld_fatal("too many CON labels");
     con_metadata.labels[index] = type;
     label_payloads[index] = type.kind == LD_CON_SCRIPT_REFERENCE ? (int32_t)(type.value + 1) : value;
 }
 
-static long con_label_bits(long index)
+static int32_t con_label_bits(uint32_t index)
 {
-    if ((unsigned long)index >= LD_CON_LABELS) ld_fatal("invalid CON label index");
+    if (index >= LD_CON_LABELS) ld_fatal("invalid CON label index");
     if (con_metadata.labels[index].kind == LD_CON_SCRIPT_REFERENCE)
         return con_reference_bits((ld_con_ref)label_payloads[index]);
     return label_payloads[index];
 }
 
-static void con_label_word(ld_con_ref word, long index)
+static void con_label_word(ld_con_ref word, uint32_t index)
 {
-    long bits = con_label_bits(index);
+    int32_t bits = con_label_bits(index);
     con_store(word, bits, con_metadata.labels[index]);
 }
 const ld_con_metadata *ld_con_compiled_metadata(void) { return &con_metadata; }
@@ -298,8 +297,21 @@ void transnum(void)
 
 #define CURRENT_LABEL (label + (labelcnt << 6))
 
-
-
+/* Each operand is first emitted in the flags slot, as in the original.
+ * Preserve those stores and combine the 32-bit values and their provenance. */
+static void con_emit_flags(void)
+{
+    uint32_t bits = 0;
+    ld_con_value type = con_scalar;
+    while (keyword() == -1) {
+        transnum();
+        ld_con_emission--;
+        uint32_t operand = (uint32_t)con_emitted_word(ld_con_emission);
+        type = ld_con_or(type, bits, con_word_type(ld_con_emission), operand);
+        bits |= operand;
+    }
+    con_store(ld_con_emission++, (int32_t)bits, type);
+}
 
 /* Compile one CON command into script[]. Returns 1 to end the enclosing loop (end, '}', EOF or too many errors). */
 char parsecommand(void)
@@ -307,7 +319,6 @@ char parsecommand(void)
     /* Compiler-steered: preserve the local allocation around the filename loops. */
     long i, k, j;
     ld_con_ref fixup;
-    ld_con_value flags_type;
     char *origtptr, temp_ifelse_check;
     short tw, temp_line_number;
     int fp;
@@ -399,21 +410,13 @@ char parsecommand(void)
 
     case CON_END:
         ld_con_emission--;
-        con_store(ld_con_emission, (-2147483647L - 1), con_scalar);
+        con_store(ld_con_emission, INT32_MIN, con_scalar);
         return 1;
 
     case CON_MOVE:
         if (ld_con_compiling_actor || parsing_state) {
             transnum();
-            i = 0;
-            flags_type = con_scalar;
-            while (keyword() == -1) {
-                transnum();
-                ld_con_emission--;
-                flags_type = ld_con_or(flags_type, (uint32_t)i, con_word_type(ld_con_emission), (uint32_t)con_emitted_word(ld_con_emission));
-                i |= con_emitted_word(ld_con_emission);
-            }
-            con_store(ld_con_emission++, i, flags_type);
+            con_emit_flags();
             break;
         }
         ld_con_emission--;
@@ -564,7 +567,7 @@ char parsecommand(void)
         brace_depth = 0;
         transnum();
         ld_con_emission--;
-        if ((unsigned long)con_emitted_word(ld_con_emission) >= LD_CON_ACTOR_TILES)
+        if ((uint32_t)con_emitted_word(ld_con_emission) >= LD_CON_ACTOR_TILES)
             ld_fatal("CON actor tile is outside the tile table");
         if (!ld_con_ref_fits(ld_con_compiling_actor, 4))
             ld_fatal("CON actor header is outside the script buffer");
@@ -573,17 +576,7 @@ char parsecommand(void)
             con_store(ld_con_compiling_actor + j, 0, con_scalar);
         for (i = 0; i < 4; i++) {
             if (i == 3) {
-                /* Compiler-steered: reuse i for the move flags in the final actor slot. */
-                i = 0;
-                flags_type = con_scalar;
-                while (keyword() == -1) {
-                    transnum();
-                    ld_con_emission--;
-                    flags_type = ld_con_or(flags_type, (uint32_t)i, con_word_type(ld_con_emission), (uint32_t)con_emitted_word(ld_con_emission));
-                    i |= con_emitted_word(ld_con_emission);
-                }
-                con_store(ld_con_emission, i, flags_type);
-                ld_con_emission++;
+                con_emit_flags();
                 break;
             }
             if (keyword() >= 0) {
@@ -628,17 +621,8 @@ char parsecommand(void)
         /* Fall through. */
     case CON_IFCANSEE: case CON_IFHITWEAPON: case CON_IFDEAD: case CON_IFSQUISHED:
     case CON_IFONWATER: case CON_IFINWATER: case CON_IFP:
-        if (tw == CON_IFP) {
-            j = 0;
-            flags_type = con_scalar;
-            while (keyword() == -1) {
-                transnum();
-                ld_con_emission--;
-                flags_type = ld_con_or(flags_type, (uint32_t)j, con_word_type(ld_con_emission), (uint32_t)con_emitted_word(ld_con_emission));
-                j |= con_emitted_word(ld_con_emission);
-            }
-            con_store(ld_con_emission++, j, flags_type);
-        }
+        if (tw == CON_IFP)
+            con_emit_flags();
         fixup = ld_con_emission;
         ld_con_emission++;
         {
@@ -703,7 +687,7 @@ void passone(void)
         ;
 }
 
-/* Load and compile GAME.CON (and its includes) into script[]; script[0] receives the end pointer. */
+/* Load and compile GAME.CON and its includes. Word zero holds the end reference. */
 void loadefs(void)
 {
     int fp;
@@ -749,7 +733,7 @@ void loadefs(void)
         if (error)
             exit(0);
         printf("    Total Lines:%ld.\n", (long)(total_lines += line_number));
-        printf("    Code Size:%ld bytes.\n", ((long)emission_index(ld_con_emission, 0) - 1) * (long)sizeof(long));
+        printf("    Code Size:%ld bytes.\n", ((long)emission_index(ld_con_emission, 0) - 1) * (long)sizeof(*script));
     }
 }
 
@@ -798,6 +782,7 @@ void move_actor(short i, short p, long x)
     if (!flags || !(moveptr = ld_actor_script_span(i, ACTOR_MOVE_PTR, LD_ACTOR_MOVE_WORDS)))
         return;
 
+    /* The cell tag resolves the full record. Its velocities are numbers. */
     LD_ACTOR_MODIFY(hittype[i][ACTOR_MOVE_COUNT])++;
     if (((unsigned char *)&flags)[1] & (ON_OWNER >> 8)) {
         if (sprite[i].owner >= 0 && sprite[sprite[i].owner].statnum == STAT_ACTOR) {
@@ -836,45 +821,64 @@ void move_actor(short i, short p, long x)
     }
 }
 
-static uint32_t instruction_index(unsigned offset)
+static uint32_t instruction_index(uint32_t offset, const char *diagnostic)
 {
     if (!ld_con_ref_fits(ld_con_instruction, offset + 1))
-        ld_fatal("CON instruction is outside the script buffer");
+        ld_fatal(diagnostic);
     return ld_con_instruction - 1 + offset;
 }
 
-static long instruction_word(unsigned offset)
+static int32_t instruction_opcode(void)
 {
-    return script[instruction_index(offset)];
+    return script[instruction_index(0, "CON instruction is outside the script buffer")];
 }
 
-static long next_instruction_word(void)
+/* A numeric operand is the signed 32-bit word, including the historical
+ * value of any reference or expression emitted in that position. */
+static int32_t instruction_number(uint32_t offset)
 {
-    long word = instruction_word(0);
+    return script[instruction_index(offset, "CON numeric operand is outside the script buffer")];
+}
+
+static int32_t next_instruction_number(void)
+{
+    int32_t word = instruction_number(0);
     ++ld_con_instruction;
     return word;
 }
 
-static void branch_to_operand(void)
+/* Compiler consistency checks verify the bits. Control flow uses the tag. */
+static ld_con_ref jump_target(const char *missing_operand, const char *invalid_target)
 {
-    ld_con_value target;
-    if (ld_con_observe_script_word(instruction_index(1), &target) != LD_CON_OBSERVATION_OK ||
-        target.kind != LD_CON_SCRIPT_REFERENCE || target.value >= LD_CON_SCRIPT_WORDS)
-        ld_fatal("CON branch operand does not identify a script instruction");
-    ld_con_instruction = target.value + 1;
+    ld_con_value target = con_metadata.words[instruction_index(1, missing_operand)];
+    if (target.kind != LD_CON_SCRIPT_REFERENCE || target.value >= LD_CON_SCRIPT_WORDS)
+        ld_fatal(invalid_target);
+    return target.value + 1;
 }
 
-/* An if operand is followed by the reference to its false branch. */
-#define PARSE_IF(condition) if (condition) { \
-        ld_con_instruction += 2; \
-        parse(PARSE_ARGS); \
-    } else { \
-        branch_to_operand(); \
-        if (instruction_word(0) == CON_ELSE) { \
-            ld_con_instruction += 2; \
-            parse(PARSE_ARGS); \
-        } \
+static ld_con_ref branch_target(void)
+{
+    return jump_target("CON branch operand is outside the script buffer",
+                       "CON branch operand does not identify a script instruction");
+}
+
+/* The cursor is on the opcode or its numeric operand. The next word tags
+ * the false branch. An else opcode carries its own branch past the body. */
+static void parse_if(short i, short p, long x, int condition)
+{
+    ld_con_ref otherwise = branch_target();
+    if (condition) {
+        ld_con_instruction += 2;
+        parse(i, p, x);
+    } else {
+        ld_con_instruction = otherwise;
+        if (instruction_opcode() == CON_ELSE) {
+            (void)branch_target();
+            ld_con_instruction += 2;
+            parse(i, p, x);
+        }
     }
+}
 
 #define APLAYER 283
 #define SCRAP1 235
@@ -889,14 +893,14 @@ char parse(short i, short p, long x)
     if (killit_flag)
         return 1;
 
-#define PARSE_ARGS i, p, x
+#define PARSE_IF(condition) parse_if(i, p, x, (condition))
 #define CON_NEXT() break
 #define CON_STOP() return 1
 /* Shared opcode bodies. The caller supplies its continuation and exit. */
-switch (instruction_word(0)) {
+switch (instruction_opcode()) {
 case CON_IFRND:
     ld_con_instruction++;
-    PARSE_IF((krand() >> 8) >= 255 - instruction_word(0));
+    PARSE_IF((krand() >> 8) >= 255 - instruction_number(0));
     CON_NEXT();
 
 case CON_IFCANSEE:
@@ -915,18 +919,8 @@ case CON_IFCANSEE:
 
 case CON_IFHITWEAPON:
     j = ifhitbyweapon(i);
-    if (j >= 0) {
-        hit_sprite = j;
-        ld_con_instruction += 2;
-        parse(i, p, x);
-    } else {
-        hit_sprite = -1;
-        branch_to_operand();
-        if (instruction_word(0) == CON_ELSE) {
-            ld_con_instruction += 2;
-            parse(i, p, x);
-        }
-    }
+    hit_sprite = j >= 0 ? j : -1;
+    PARSE_IF(j >= 0);
     CON_NEXT();
 
 case CON_IFSQUISHED:
@@ -949,53 +943,55 @@ case CON_ACTION:
     LD_ACTOR_SCALAR(hittype[i][ACTOR_ACTION_COUNT]) = 0;
     LD_ACTOR_SCALAR(hittype[i][ACTOR_ACTION_FRAME]) = 0;
     ld_con_instruction++;
-    LD_ACTOR_SCRIPT(hittype[i][ACTOR_ACTION_PTR], instruction_index(0));
+    /* Preserve the operand's bits and tag. Actor reads resolve its span. */
+    LD_ACTOR_SCRIPT(hittype[i][ACTOR_ACTION_PTR],
+                   instruction_index(0, "CON action operand is outside the script buffer"));
     ld_con_instruction++;
     CON_NEXT();
 
 case CON_IFPDISTL:
     ld_con_instruction++;
-    PARSE_IF(x < instruction_word(0));
+    PARSE_IF(x < instruction_number(0));
     CON_NEXT();
 
 case CON_IFPDISTG:
     ld_con_instruction++;
-    PARSE_IF(x > instruction_word(0));
+    PARSE_IF(x > instruction_number(0));
     CON_NEXT();
 
 case CON_ELSE:
-    branch_to_operand();
+    ld_con_instruction = branch_target();
     CON_NEXT();
 
 case CON_STRENGTH:
     ld_con_instruction++;
     if (sprite[i].picnum == APLAYER)
-        ps[sprite[i].yvel].health = instruction_word(0);
+        ps[sprite[i].yvel].health = instruction_number(0);
     else
-        sprite[i].extra = instruction_word(0);
+        sprite[i].extra = instruction_number(0);
     ld_con_instruction++;
     CON_NEXT();
 
 case CON_CACTOR:
     ld_con_instruction++;
-    sprite[i].picnum = next_instruction_word();
+    sprite[i].picnum = next_instruction_number();
     CON_NEXT();
 
 case CON_SHOOT:
     ld_con_instruction++;
-    shoot(i, instruction_word(0), 0);
+    shoot(i, instruction_number(0), 0);
     ld_con_instruction++;
     CON_NEXT();
 
 case CON_ADDSCORE:
     ld_con_instruction++;
-    ps[p].score += instruction_word(0);
+    ps[p].score += instruction_number(0);
     ld_con_instruction++;
     CON_NEXT();
 
 case CON_SOUND:
     ld_con_instruction++;
-    spritesound((short)instruction_word(0), i);
+    spritesound((short)instruction_number(0), i);
     ld_con_instruction++;
     CON_NEXT();
 
@@ -1017,7 +1013,7 @@ case CON_RBRACE:
 
 case CON_ADDBATTERYAMMO:
     ld_con_instruction++;
-    ps[p].ammo_bat_amount += instruction_word(0);
+    ps[p].ammo_bat_amount += instruction_number(0);
     ld_con_instruction++;
     CON_NEXT();
 
@@ -1036,20 +1032,23 @@ case CON_KILLIT:
 
 case CON_ADDWEAPON:
     ld_con_instruction++;
-    addweapon(p, instruction_word(0), 0);
+    addweapon(p, instruction_number(0), 0);
     ld_con_instruction++;
     CON_NEXT();
 
 case CON_WEAPON:
+    /* The original ignores the operand while consuming its word. */
+    (void)instruction_index(1, "CON weapon operand is outside the script buffer");
     ld_con_instruction += 2;
     CON_NEXT();
 
 case CON_ADDHEALTH:
     ld_con_instruction++;
+    value = instruction_number(0);
     if (!ud.debug && ps[p].shield_amount > 0)
         ps[p].shield_amount -= 4;
     else if (ps[p].health > 0)
-        ps[p].health += instruction_word(0);
+        ps[p].health += value;
     else
         ps[p].health = 0;
     ld_con_instruction++;
@@ -1058,7 +1057,8 @@ case CON_ADDHEALTH:
 case CON_STATE: {
     ld_con_ref resume = ld_con_instruction + 2;
 
-    branch_to_operand();
+    ld_con_instruction = jump_target("CON state operand is outside the script buffer",
+                                    "CON state operand does not identify a script instruction");
     while (!parse(i, p, x))
         ;
     ld_con_instruction = resume;
@@ -1074,32 +1074,36 @@ case CON_LBRACE:
 case CON_MOVE:
     LD_ACTOR_SCALAR(hittype[i][ACTOR_MOVE_COUNT]) = 0;
     ld_con_instruction++;
-    LD_ACTOR_SCRIPT(hittype[i][ACTOR_MOVE_PTR], instruction_index(0));
+    /* Copy provenance, including scalar zero. Move flags are numeric. */
+    LD_ACTOR_SCRIPT(hittype[i][ACTOR_MOVE_PTR],
+                   instruction_index(0, "CON move operand is outside the script buffer"));
     ld_con_instruction++;
-    sprite[i].hitag = next_instruction_word();
+    sprite[i].hitag = next_instruction_number();
     if (sprite[i].hitag & FACE_EXIT)
         sprite[i].ang = furthestangle(i, 8);
     CON_NEXT();
 
 case CON_SPAWN:
     ld_con_instruction++;
-    spawn(i, instruction_word(0));
+    spawn(i, instruction_number(0));
     ld_con_instruction++;
     CON_NEXT();
 
 case CON_IFWASWEAPON:
     ld_con_instruction++;
-    PARSE_IF(hit_sprite >= 0 && instruction_word(0) == sprite[hit_sprite].picnum);
+    value = instruction_number(0);
+    PARSE_IF(hit_sprite >= 0 && value == sprite[hit_sprite].picnum);
     CON_NEXT();
 
 case CON_IFACTION:
     ld_con_instruction++;
-    PARSE_IF(hittype[i][ACTOR_ACTION_PTR] == instruction_word(0));
+    /* Equality uses historical bits, including scalar/reference collisions. */
+    PARSE_IF(hittype[i][ACTOR_ACTION_PTR] == instruction_number(0));
     CON_NEXT();
 
 case CON_IFACTIONCOUNT:
     ld_con_instruction++;
-    PARSE_IF(instruction_word(0) <= hittype[i][ACTOR_ACTION_COUNT]);
+    PARSE_IF(instruction_number(0) <= hittype[i][ACTOR_ACTION_COUNT]);
     CON_NEXT();
 
 case CON_RESETACTIONCOUNT:
@@ -1109,7 +1113,7 @@ case CON_RESETACTIONCOUNT:
 
 case CON_DEBRIS:
     ld_con_instruction++;
-    for (j = 0; j < instruction_word(0); j++)
+    for (j = 0; j < instruction_number(0); j++)
         EGS(sprite[i].sectnum, sprite[i].x, sprite[i].y, sprite[i].z, 0,
             SCRAP1 + krand() % 11, -8, 32, 32, krand() & 2047,
             64 + (krand() & 128), -(krand() & 511) - 512, i, 5);
@@ -1118,18 +1122,19 @@ case CON_DEBRIS:
 
 case CON_IFSKILL:
     ld_con_instruction++;
-    PARSE_IF(ps[p].skill < instruction_word(0));
+    PARSE_IF(ps[p].skill < instruction_number(0));
     CON_NEXT();
 
 case CON_CSTAT:
     ld_con_instruction++;
-    sprite[i].cstat = instruction_word(0);
+    sprite[i].cstat = instruction_number(0);
     ld_con_instruction++;
     CON_NEXT();
 
 case CON_IFMOVE:
     ld_con_instruction++;
-    PARSE_IF(hittype[i][ACTOR_MOVE_PTR] == instruction_word(0));
+    /* Like ifaction, equality consumes both operands as numbers. */
+    PARSE_IF(hittype[i][ACTOR_MOVE_PTR] == instruction_number(0));
     CON_NEXT();
 
 case CON_RESETPLAYER:
@@ -1151,21 +1156,12 @@ case CON_IFINWATER:
 
 case CON_IFPLAYERSWEAPON:
     ld_con_instruction++;
-    PARSE_IF(ps[p].current_weapon == instruction_word(0));
+    PARSE_IF(ps[p].current_weapon == instruction_number(0));
     CON_NEXT();
 
 case CON_IFMOVECOUNT:
     ld_con_instruction++;
-    if (!(hittype[i][ACTOR_MOVE_COUNT] >= instruction_word(0))) {
-        branch_to_operand();
-        if (instruction_word(0) == CON_ELSE) {
-            ld_con_instruction += 2;
-            parse(i, p, x);
-        }
-    } else {
-        ld_con_instruction += 2;
-        parse(i, p, x);
-    }
+    PARSE_IF(hittype[i][ACTOR_MOVE_COUNT] >= instruction_number(0));
     CON_NEXT();
 
 case CON_RESETMOVECOUNT:
@@ -1175,7 +1171,7 @@ case CON_RESETMOVECOUNT:
 
 case CON_ADDINVENTORY:
     ld_con_instruction++;
-    switch (instruction_word(0)) {
+    switch (instruction_number(0)) {
     case 0: ps[p].inventory[2] = 1; break;
     case 1: ps[p].inventory[3] = 1; break;
     case 2: ps[p].inventory[0] = 1; break;
@@ -1187,18 +1183,18 @@ case CON_ADDINVENTORY:
 
 case CON_ADDAMMO:
     ld_con_instruction++;
-    ps[p].ammo_amount += next_instruction_word();
+    ps[p].ammo_amount += next_instruction_number();
     CON_NEXT();
 
 case CON_HITRADIUS:
-    hitradius(i, instruction_word(1), instruction_word(2));
+    hitradius(i, instruction_number(1), instruction_number(2));
     ld_con_instruction += 3;
     CON_NEXT();
 
 case CON_IFP: {
         /* Compiler-steered widths keep the IFSTRENGTH opcode and pointer in separate registers. */
         ld_con_instruction++;
-        value = instruction_word(0);
+        value = instruction_number(0);
         j = 0;
         speed = syncvel[p] + syncsvel[p];
         if ((value & 8) && ps[p].on_ground && (syncbits[p] & SB_CROUCH))
@@ -1240,7 +1236,7 @@ case CON_IFP: {
 
 case CON_ADDRAMMO:
     ld_con_instruction++;
-    ps[p].ammo_r_amount += next_instruction_word();
+    ps[p].ammo_r_amount += next_instruction_number();
     CON_NEXT();
 
 case CON_SINK:
@@ -1255,12 +1251,12 @@ case CON_IFSTRENGTH:
         j = ps[sprite[i].yvel].health;
     else
         j = sprite[i].extra;
-    PARSE_IF(j <= instruction_word(0));
+    PARSE_IF(j <= instruction_number(0));
     CON_NEXT();
 
 case CON_BLOOD:
     ld_con_instruction++;
-    for (j = 0; j < instruction_word(0); j++)
+    for (j = 0; j < instruction_number(0); j++)
         EGS(sprite[i].sectnum, sprite[i].x, sprite[i].y, sprite[i].z - 8192,
             krand() & 2, BLOOD, -16, 8 + (krand() & 7), 8 + (krand() & 7),
             sprite[i].ang + (krand() & 127), 0, -1024 - (krand() & 255), i, 5);
@@ -1274,16 +1270,8 @@ case CON_GUTS:
 
 case CON_IFSPAWNEDBY:
     ld_con_instruction++;
-    if (!(sprite[i].owner >= 0 && sprite[i].owner == instruction_word(0))) {
-        branch_to_operand();
-        if (instruction_word(0) == CON_ELSE) {
-            ld_con_instruction += 2;
-            parse(i, p, x);
-        }
-    } else {
-        ld_con_instruction += 2;
-        parse(i, p, x);
-    }
+    value = instruction_number(0);
+    PARSE_IF(sprite[i].owner >= 0 && sprite[i].owner == value);
     CON_NEXT();
 
 case CON_ENDA:
@@ -1298,7 +1286,7 @@ default:
 return 0;
 #undef CON_STOP
 #undef CON_NEXT
-#undef PARSE_ARGS
+#undef PARSE_IF
 }
 
 
@@ -1315,6 +1303,7 @@ void execute(short i, short p, long x)
     hit_sprite = -1;
     cached_cansee = -1;
     ld_con_instruction += 4;
+    /* Resolve the action by its cell tag. Frame fields are numeric words. */
     const int32_t *action = ld_actor_script_span(i, ACTOR_ACTION_PTR, LD_ACTOR_ACTION_WORDS);
     if (action) {
         sprite[i].lotag += synctics;

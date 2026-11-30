@@ -17,14 +17,12 @@ int ld_con_observe(ld_con_value metadata, uint64_t raw, uint64_t base,
                    uint32_t word_bytes, ld_con_value *out)
 {
     if (!out) return LD_CON_OBSERVATION_INVALID;
-    if (metadata.kind == LD_CON_SCALAR) {
+    if (metadata.kind == LD_CON_SCALAR || metadata.kind == LD_CON_ADDRESS_EXPRESSION) {
         if (metadata.value || raw > UINT32_MAX) return LD_CON_OBSERVATION_INVALID;
-        out->kind = LD_CON_SCALAR;
+        out->kind = metadata.kind;
         out->value = (uint32_t)raw;
-        return LD_CON_OBSERVATION_OK;
+        return metadata.kind == LD_CON_SCALAR ? LD_CON_OBSERVATION_OK : LD_CON_OBSERVATION_ADDRESS_EXPRESSION;
     }
-    if (metadata.kind == LD_CON_ADDRESS_EXPRESSION)
-        return metadata.value ? LD_CON_OBSERVATION_INVALID : LD_CON_OBSERVATION_ADDRESS_EXPRESSION;
     if (metadata.kind != LD_CON_SCRIPT_REFERENCE || metadata.value > LD_CON_SCRIPT_WORDS || !word_bytes)
         return LD_CON_OBSERVATION_INVALID;
     uint64_t offset = (uint64_t)metadata.value * word_bytes;
