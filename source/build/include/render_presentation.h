@@ -8,7 +8,7 @@
 enum render_presentation_record
 {
     RP_FRAME = 1, RP_END, RP_PASS, RP_SPRITE, RP_WALL, RP_MASK,
-    RP_CEILING, RP_FLOOR, RP_OVERLAY, RP_PALETTE, RP_MAP
+    RP_CEILING, RP_FLOOR, RP_OVERLAY, RP_PALETTE, RP_MAP, RP_WORLD_POSITION
 };
 enum render_presentation_orientation
 {

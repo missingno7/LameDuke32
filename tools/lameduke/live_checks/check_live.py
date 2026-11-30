@@ -259,9 +259,9 @@ def probe(request):
                 return False
 
         step = Step("lameduke::domovethings", internal=True)
-        draw = gdb.Breakpoint("lameduke::ld_view_present_requested", internal=True)
+        draw = gdb.Breakpoint("lameduke::ld_view_present_interpolated", internal=True)
         try:
-            # The inferior is paused at getinput after drawing a live frame.
+            # The inferior is paused at the start of a live command.
             time.sleep(1.2)
             gdb.execute("continue")
         finally:

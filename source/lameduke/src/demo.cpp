@@ -149,7 +149,7 @@ int runHeadlessReplay(int argc, const char *const *argv)
     const char *presentationPath = nullptr, *framebufferPath = nullptr;
     uint32_t limit = UINT32_MAX;
     uint32_t captureCursor = 0;
-    int width = 0, height = 0;
+    int width = 0, height = 0, smoothratio = -1;
     bool debug = false, polymost = false;
     for (int i = 1; i < argc; ++i)
     {
@@ -205,6 +205,14 @@ int runHeadlessReplay(int argc, const char *const *argv)
         }
         else if (!strcmp(arg, "--presentation-out"))
             presentationPath = value;
+        else if (!strcmp(arg, "--smoothratio"))
+        {
+            char *end;
+            auto const ratio = strtol(value, &end, 10);
+            if (end == value || *end || ratio < 0 || ratio > 65536)
+                return 2;
+            smoothratio = int(ratio);
+        }
         else if (!strcmp(arg, "--framebuffer-out"))
             framebufferPath = value;
         else if (!strcmp(arg, "--steps"))
@@ -226,7 +234,8 @@ int runHeadlessReplay(int argc, const char *const *argv)
     {
         fprintf(stderr, "Use --headless --demo FILE [--assets DIR] [--userdir DIR] "
                         "[--canonical-out FILE] [--schedule-out FILE] [--presentation-out FILE] "
-                        "[--steps COUNT] [--debug] [--polymost | --classic --framebuffer-out FILE]\n");
+                        "[--steps COUNT] [--debug] [--smoothratio 0..65536] "
+                        "[--polymost | --classic --framebuffer-out FILE]\n");
         return 2;
     }
     if (framebufferPath && (polymost || (width && (width != LD_CLASSIC_WIDTH || height != LD_CLASSIC_HEIGHT))))
@@ -265,6 +274,7 @@ int runHeadlessReplay(int argc, const char *const *argv)
     if (debug)
         ud.debug = 1;
     ld_game_start_demo(header[0], header[1], header[2], count);
+    ld_game_set_demo_smoothratio(smoothratio);
     if (capturePath || framebufferPath || polymost)
         videoSetPalette(0, 0, 0);
 

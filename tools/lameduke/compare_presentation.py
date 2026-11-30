@@ -22,6 +22,7 @@ SCHEMA = {
     9: ("overlay", "tile x y zoom angle shade palette orientation left top right bottom anchor"),
     10: ("palette", "index brightness flash_r flash_g flash_b flash_amount"),
     11: ("map", "x y angle zoom"),
+    12: ("world_position", "index value"),
 }
 SCHEMA = {kind: (name, keys.split(), Struct("<" + "i" * len(keys.split())))
           for kind, (name, keys) in SCHEMA.items()}
@@ -261,15 +262,101 @@ def compare(port, oracle, diagnostics=False, mode="classic"):
     return report
 
 
+SPAN_FIELDS = {
+    3: ("x", "y", "z", "angle", "horizon"),
+    4: ("x", "y", "z", "angle"),
+    9: ("x", "y", "angle"),
+    12: ("value",),
+}
+
+
+def interpolation_records(rows):
+    """Keep pass identity and actual submission multiplicity."""
+    records = defaultdict(list)
+    scope = -1
+    for kind, values in rows:
+        if kind == 3:
+            scope += 1
+        index = values[0] if kind in (3, 4, 5, 6, 7, 8, 9, 12) else None
+        part = values[-1] if kind in (5, 6, 7, 8) else None
+        records[(scope, kind, index, part)].append(values)
+    for (_, kind, _, _), values in records.items():
+        keys = SCHEMA[kind][1]
+        fixed = tuple(i for i, key in enumerate(keys) if key not in SPAN_FIELDS.get(kind, ()))
+        # Match fragments by material and keep their order when tied.
+        values.sort(key=lambda row: tuple(row[i] for i in fixed))
+    return records
+
+
+def in_span(value, start, end, angle):
+    if angle:
+        value = ((value - start + 1024) & 2047) - 1024
+        end = ((end - start + 1024) & 2047) - 1024
+        start = 0
+    return min(start, end) <= value <= max(start, end)
+
+
+def interpolation_difference(sample, start, end, report):
+    a, b, c = map(interpolation_records, (sample, start, end))
+    for identity in dict.fromkeys((*a, *c)):
+        scope, kind, index, part = identity
+        name, fields, _ = SCHEMA[kind]
+        rows, end_rows = a.get(identity, ()), c.get(identity, ())
+        witness = {"pass": scope, "kind": name, "index": index, "part": part}
+        if len(rows) != len(end_rows):
+            return dict(witness, field="count", sample=len(rows), end=len(end_rows))
+        old_rows = b.get(identity, ())
+        for i, (row, end_row) in enumerate(zip(rows, end_rows)):
+            previous = old_rows[i] if len(old_rows) == len(end_rows) else end_row
+            for key, value, old, new in zip(fields, row, previous, end_row):
+                position = key in SPAN_FIELDS.get(kind, ())
+                valid = in_span(value, old, new, key == "angle") if position else value == new
+                if not valid:
+                    return dict(witness, field=key, sample=value, start=old, end=new)
+                if position and value != new:
+                    report["interpolated_fields"][f"{name}.{key}"] += 1
+    return None
+
+
+def compare_interpolated(sample, start, end, selected_frames=()):
+    report = {"mode": "interpolated", "status": "equal", "frames": 0, "different_frames": 0,
+              "interpolated_fields": Counter(), "first_difference": None}
+    for a, b, c in zip_longest(frames(sample), frames(start), frames(end)):
+        if a is None or b is None or c is None or a[0] != b[0] or a[0] != c[0]:
+            raise ValueError(f"interpolation trace schedules differ at {(a or b or c)[0]}")
+        frame, cursor, _ = a[0]
+        if selected_frames and frame not in selected_frames:
+            continue
+        report["frames"] += 1
+        mismatch = interpolation_difference(a[1], b[1], c[1], report)
+        if mismatch:
+            report["status"] = "divergent"
+            report["different_frames"] += 1
+            if report["first_difference"] is None:
+                report["first_difference"] = dict(mismatch, frame=frame, cursor=cursor)
+    if not report["frames"] or (report["status"] == "equal" and not report["interpolated_fields"]):
+        report.update(status="incomplete", error="no interpolated motion in checked frames")
+    return report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("port", type=Path)
     parser.add_argument("oracle", type=Path)
-    parser.add_argument("--mode", choices=MODES, default="classic")
+    parser.add_argument("--mode", choices=(*MODES, "interpolated"), default="classic")
+    parser.add_argument("--span-start", type=Path, help="ratio-zero trace for interpolated mode")
+    parser.add_argument("--frame", type=int, action="append", default=[], help="check selected frame numbers")
     parser.add_argument("--diagnostics", action="store_true", help="also report differences by draw identity")
     args = parser.parse_args()
     try:
-        report = compare(args.port, args.oracle, args.diagnostics, args.mode)
+        if args.mode == "interpolated":
+            if args.span_start is None:
+                parser.error("--mode interpolated requires --span-start")
+            report = compare_interpolated(args.port, args.span_start, args.oracle, args.frame)
+        else:
+            if args.span_start or args.frame:
+                parser.error("--span-start and --frame require --mode interpolated")
+            report = compare(args.port, args.oracle, args.diagnostics, args.mode)
     except (OSError, ValueError) as error:
         parser.exit(2, f"{error}\n")
     print(json.dumps(report, indent=2))

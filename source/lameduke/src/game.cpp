@@ -2,6 +2,7 @@
 
 #include "config.h"
 #include "input.h"
+#include "view.h"
 
 namespace lameduke
 {
@@ -803,6 +804,7 @@ short EGS(short sect, int32_t x, int32_t y, int32_t z, unsigned char cstat, shor
     i = insertsprite(sect, stat);
     if (i < 0)
         ld_fatal("No free LameDuke sprite slot");
+    ld_view_reset_sprite(i);
     sprite[i].y = y;
     sprite[i].cstat = cstat;
     sprite[i].picnum = picnum;
@@ -1125,9 +1127,10 @@ static struct {
     ld_view_window reference;
     ld_view_pass subviews[MAX_SUBVIEWS], main;
     ld_lava_view lava;
-    ld_overlay_draw overlay[MAX_OVERLAY_DRAWS];
-    unsigned subview_count, overlay_count;
-    int map, border, water, cameras_presented;
+    ld_overlay_draw overlay[MAX_OVERLAY_DRAWS], previous_overlay[MAX_OVERLAY_DRAWS];
+    unsigned subview_count, overlay_count, previous_overlay_count;
+    int map, border, water, cameras_presented, camera;
+    short player = -1;
     int32_t zoom, border_palette;
 } view_frame;
 static const ld_view_window camera_window = {0, 0, LD_CAMERA_SIZE - 1, LD_CAMERA_SIZE - 1};
@@ -1185,6 +1188,12 @@ void ld_view_logical_frame(short snum)
     view_frame.subview_count = 0;
     view_frame.cameras_presented = 0;
     view_frame.border = 0;
+    view_frame.camera = 0;
+    view_frame.previous_overlay_count = view_frame.player == snum && !view_frame.map
+        ? view_frame.overlay_count : 0;
+    memcpy(view_frame.previous_overlay, view_frame.overlay,
+           view_frame.previous_overlay_count * sizeof(ld_overlay_draw));
+    view_frame.player = snum;
     view_frame.map = ps[snum].dimensionmode == 2;
     ld_view_reference_window(screenpeek, &view_frame.reference);
     ld_view_window old_window = ld_render_get_window();
@@ -1216,6 +1225,7 @@ void ld_view_logical_frame(short snum)
         animatecamsprite(snum);
         if (ud.camerasprite >= 0) {
             short camera = ud.camerasprite;
+            view_frame.camera = 1;
             main->x = sprite[camera].x;
             main->y = sprite[camera].y;
             main->z = sprite[camera].z;
@@ -1246,7 +1256,15 @@ static void draw_camera_views()
         ld_render_pass(&view_frame.subviews[i], 0);
 }
 
-static void draw_view_frame(ld_view_window window)
+void ld_view_prepare_cameras()
+{
+    ClockTicks const renderClock = ::totalclock;
+    draw_camera_views();
+    ::totalclock = renderClock;
+}
+
+static void draw_view_frame(ld_view_window window, int ratio, short player, fix16_t mouseYaw, fix16_t mousePitch,
+                            bool immediateYaw)
 {
     ld_view_pass *main = &view_frame.main;
     if (view_frame.map) {
@@ -1260,22 +1278,28 @@ static void draw_view_frame(ld_view_window window)
         permanentwritesprite(0, 0, 0x492, 0, 0, 0, LD_UI_WIDTH - 1, LD_UI_HEIGHT - 1);
     }
     draw_camera_views();
-    ld_render_pass(main, 0);
+    ld_render_pass(main, 0, ratio, view_frame.camera ? -1 : player, mouseYaw, mousePitch, immediateYaw);
     if (videoGetRenderMode() == REND_POLYMOST || view_frame.water || ld_render_present_tile_used(572))
         renderApplyWaterReflection();
-    ld_render_draw_overlay(view_frame.overlay, view_frame.overlay_count);
+    ld_render_draw_view_overlay(view_frame.overlay, view_frame.overlay_count,
+                                view_frame.previous_overlay, view_frame.previous_overlay_count, ratio);
 }
 
-void ld_view_present(short snum)
+void ld_view_present_interpolated(short player, int ratio, fix16_t mouseYaw, fix16_t mousePitch, bool immediateYaw)
 {
-    (void)snum;
     ld_view_window previous_window = ld_render_get_window();
     int32_t previous_palette = ld_render_get_pal();
     ld_render_set_presenting(1);
-    draw_view_frame(ld_render_scale_window(custom_window ? present_window : view_frame.reference));
+    draw_view_frame(ld_render_scale_window(custom_window ? present_window : view_frame.reference),
+                    ratio, player, mouseYaw, mousePitch, immediateYaw);
     ld_render_set_window(previous_window);
     ld_render_set_pal(previous_palette);
     ld_render_set_presenting(0);
+}
+
+void ld_view_present(short)
+{
+    ld_view_present_interpolated(-1, 65536);
 }
 
 int ld_view_present_requested(short snum)
@@ -2016,6 +2040,7 @@ void movetransports(void)
                                 sprite[j].x = sprite[k].x;
                                 sprite[j].y = sprite[k].y;
                                 sprite[j].z = sprite[k].z;
+                                ld_view_reset_actor_position(j);
                                 setsprite(j, sprite[j].x, sprite[j].y, sprite[j].z);
                                 LD_ACTOR_SCALAR(hittype[k][1]) = 10;
                                 LD_ACTOR_SCALAR(hittype[i][1]) = 10;
@@ -2079,6 +2104,7 @@ void movetransports(void)
                                     LD_ACTOR_SCALAR(hittype[i][0]) = 1;
                                 }
                                 ps[p].cursectnum = sprite[m].sectnum;
+                                ld_view_reset_player(p);
                                 if (sector[ps[p].cursectnum].lotag & 0x7fff) {
                                     for (k = 0; k < 20; k++)
                                         spawn(ps[p].i, 215);
@@ -2677,6 +2703,7 @@ void moveeffectors(void)
                     zv = -(krand() & 511) - 512;
                     pic += 235;
                     k = insertsprite(sect, 5);
+                    ld_view_reset_sprite(k);
                     sprite[k].x = sx;
                     sprite[k].y = sy;
                     sprite[k].z = sz;
@@ -2779,6 +2806,7 @@ void moveeffectors(void)
                                 ps[p].cursectnum = sprite[j].sectnum;
                                 ps[p].posy += sprite[j].y - sprite[i].y;
                                 setsprite(ps[p].i, ps[p].posx, ps[p].posy, ps[p].posz + 9216);
+                                ld_view_reset_player(p);
                             }
             }
             break;

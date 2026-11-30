@@ -11,6 +11,9 @@
 namespace lameduke
 {
 #include "game.h"
+extern player_struct ps[LD_MAXPLAYERS];
+
+int32_t r_interpolate = 1;
 
 namespace
 {
@@ -31,7 +34,115 @@ int16_t indices[LD_MAXSPRITES], picnums[LD_MAXSPRITES];
 char palettes[LD_MAXSPRITES];
 uint8_t flags[LD_MAXSPRITES];
 int candidateCount;
-void drawOverlay(ld_overlay_draw const &draw, bool cameraTarget = false);
+void drawOverlay(ld_overlay_draw const &draw, bool cameraTarget = false, int32_t xoff = 0, int32_t yoff = 0);
+
+struct SpritePosition
+{
+    vec3_t pos;
+    int16_t angle, sector;
+};
+
+struct PlayerView
+{
+    vec3_t pos;
+    int32_t horizon;
+    int16_t angle, sector, owner, health;
+};
+
+struct Interpolation
+{
+    int32_t *value;
+    int32_t previous, backup;
+};
+
+Interpolation geometry[2 * (MAXWALLS + MAXSECTORS)];
+int movingGeometry[ARRAY_SIZE(geometry)];
+int geometryCount, movingCount;
+SpritePosition bpos[LD_MAXSPRITES], spriteBackup[LD_MAXSPRITES];
+int16_t movingSprites[LD_MAXSPRITES];
+int movingSpriteCount;
+uint32_t spriteGeneration[LD_MAXSPRITES];
+PlayerView previousView;
+short previousPlayer = -1;
+
+int32_t interpolate(int32_t from, int32_t to, int ratio)
+{
+    return from + ((int64_t(to) - from) * ratio >> 16);
+}
+
+fix16_t interpolateAngle(int from, int to, int ratio)
+{
+    int const delta = ((to - from + 1024) & 2047) - 1024;
+    return (F16(from & 2047) + delta * ratio) & 0x7ffffff;
+}
+
+PlayerView playerView(short player)
+{
+    auto const &p = ps[player];
+    return {{p.posx, p.posy, p.posz}, p.horiz, int16_t(p.ang + p.look_ang), p.cursectnum, p.newowner, p.health};
+}
+
+SpritePosition spritePosition(int i)
+{
+    auto const &s = sprite[i];
+    return {{s.x, s.y, s.z}, s.ang, s.sectnum};
+}
+
+void setSpritePosition(int i, SpritePosition const &p)
+{
+    auto &s = sprite[i];
+    s.x = p.pos.x;
+    s.y = p.pos.y;
+    s.z = p.pos.z;
+    s.ang = p.angle;
+}
+
+vec3_t interpolatePosition(vec3_t const &from, vec3_t const &to, int ratio)
+{
+    return {interpolate(from.x, to.x, ratio), interpolate(from.y, to.y, ratio),
+            interpolate(from.z, to.z, ratio)};
+}
+
+// Rednukem's update/apply/restore pattern. Sample the live map fields as
+// candidates so indirect dragpoint writes and coupled sector effectors are
+// covered as well as coordinates driven by the door animation list.
+struct ScopedInterpolations
+{
+    const bool active;
+    ScopedInterpolations(int ratio) : active(ratio != 65536)
+    {
+        if (!active)
+            return;
+        for (int j = 0; j < movingCount; ++j)
+        {
+            auto &entry = geometry[movingGeometry[j]];
+            entry.backup = *entry.value;
+            *entry.value = interpolate(entry.previous, entry.backup, ratio);
+        }
+        for (int j = 0; j < movingSpriteCount; ++j)
+        {
+            int const i = movingSprites[j];
+            auto const &from = bpos[i];
+            auto &to = spriteBackup[i];
+            to = spritePosition(i);
+            setSpritePosition(i, {interpolatePosition(from.pos, to.pos, ratio),
+                                  int16_t(fix16_to_int(interpolateAngle(from.angle, to.angle, ratio))), to.sector});
+        }
+    }
+
+    ~ScopedInterpolations()
+    {
+        if (!active)
+            return;
+        for (int j = 0; j < movingSpriteCount; ++j)
+            setSpritePosition(movingSprites[j], spriteBackup[movingSprites[j]]);
+        for (int j = 0; j < movingCount; ++j)
+        {
+            auto const &entry = geometry[movingGeometry[j]];
+            *entry.value = entry.backup;
+        }
+    }
+};
 
 void snapshotSpriteAppearance(ld_view_pass &pass)
 {
@@ -40,7 +151,10 @@ void snapshotSpriteAppearance(ld_view_pass &pass)
     {
         auto const &spr = sprite[i];
         if ((unsigned)spr.statnum >= MAXSTATUS || (unsigned)spr.sectnum >= (unsigned)numsectors)
+        {
+            pass.appearance[i].picnum = -1;
             continue;
+        }
         auto const &sec = sector[spr.sectnum];
         int const j = candidateCount++;
         indices[j] = i;
@@ -51,13 +165,45 @@ void snapshotSpriteAppearance(ld_view_pass &pass)
 
     ld_render_snapshot_sprites(pass.angle, {indices, candidateCount, picnums, palettes, flags});
     for (int i = 0; i < candidateCount; ++i)
-        pass.appearance[indices[i]] = {picnums[i], palettes[i], flags[i]};
+        pass.appearance[indices[i]] = {picnums[i], palettes[i], flags[i], spriteGeneration[indices[i]]};
 }
 
-void drawPass(const ld_view_pass &pass)
+void drawPass(const ld_view_pass &pass, int ratio = 65536, short player = -1,
+              fix16_t mouseYaw = 0, fix16_t mousePitch = -1, bool immediateYaw = false)
 {
-    RP_WRITE(renderPresentationTap, RP_PASS, pass.target, pass.x, pass.y, pass.z,
-             pass.angle, pass.horizon, pass.sector, pass.clock);
+    vec3_t pos = {pass.x, pass.y, pass.z};
+    fix16_t angle = F16(pass.angle), horizon = F16(pass.horizon);
+    int16_t sect = pass.sector;
+    if (player >= 0)
+    {
+        auto const current = playerView(player);
+        if (current.owner < 0 && (unsigned)current.sector < (unsigned)numsectors)
+        {
+            auto const &old = previousPlayer == player ? previousView : current;
+            pos = interpolatePosition(old.pos, current.pos, ratio);
+            sect = current.sector;
+            if (ratio != 65536)
+            {
+                updatesector(pos.x, pos.y, &sect);
+                if (sect < 0)
+                {
+                    pos = {current.pos.x, current.pos.y, pos.z};
+                    sect = current.sector;
+                }
+            }
+            angle = immediateYaw ? F16(current.angle) : interpolateAngle(old.angle, current.angle, ratio);
+            angle = (angle + mouseYaw) & 0x7ffffff;
+            horizon = mousePitch >= 0 ? mousePitch : F16(old.horizon) + (current.horizon - old.horizon) * ratio;
+        }
+    }
+    RP_WRITE(renderPresentationTap, RP_PASS, pass.target, pos.x, pos.y, pos.z,
+             fix16_to_int(angle), fix16_to_int(horizon), sect, pass.clock);
+    if (renderPresentationTap && player >= 0)
+        for (int j = 0; j < movingCount; ++j)
+        {
+            int const i = movingGeometry[j];
+            RP_WRITE(renderPresentationTap, RP_WORLD_POSITION, i, *geometry[i].value);
+        }
     ::totalclock = pass.clock;
     auto *spriteX = renderGet19941230SpriteX();
     int32_t logicalX[ARRAY_SSIZE(pass.sprite_x)];
@@ -68,13 +214,18 @@ void drawPass(const ld_view_pass &pass)
         memcpy(spriteX, pass.sprite_x, sizeof(pass.sprite_x));
     }
     spritesortcnt = 0;
-    ::drawrooms(pass.x, pass.y, pass.z, pass.angle, pass.horizon, pass.sector);
+    renderDrawRoomsQ16(pos.x, pos.y, pos.z, angle, horizon, sect);
     for (int i = 0; i < spritesortcnt; ++i)
     {
         auto &candidate = tsprite[i];
         if ((unsigned)candidate.owner >= LD_MAXSPRITES)
             continue;
         auto const &appearance = pass.appearance[candidate.owner];
+        if (appearance.picnum < 0 || appearance.generation != spriteGeneration[candidate.owner])
+        {
+            candidate.cstat &= ~CSTAT_SPRITE_YCENTER;
+            continue;
+        }
         candidate.picnum = appearance.picnum;
         candidate.pal = appearance.palette;
         // The v5 renderer ignores bit 7, which the shared renderers use to center sprites vertically.
@@ -151,7 +302,7 @@ ld_view_window screenWindow()
     };
 }
 
-void drawOverlay(ld_overlay_draw const &draw, bool cameraTarget)
+void drawOverlay(ld_overlay_draw const &draw, bool cameraTarget, int32_t xoff, int32_t yoff)
 {
     int32_t x = draw.x, y = draw.y, zoom = draw.zoom;
     bool const viewport = draw.kind == LD_ROTATE || (draw.flags & 2);
@@ -169,6 +320,8 @@ void drawOverlay(ld_overlay_draw const &draw, bool cameraTarget)
         zoom = 65536;
     }
 
+    x += xoff;
+    y += yoff;
     int const shade = clamp<int>(draw.shade, 0, max(0, ::numshades - 1));
     auto const full = ld_view_window{0, 0, xdim - 1, ydim - 1};
     auto clip = viewport && !cameraTarget ? screenWindow() : full;
@@ -271,7 +424,83 @@ ld_render_sprites ld_render_current_sprites()
     return {indices, candidateCount, picnums, palettes, flags};
 }
 
-void ld_render_pass(ld_view_pass *pass, int logical)
+void ld_view_update_interpolations(short player)
+{
+    geometryCount = 0;
+    for (int i = 0; i < numsectors; ++i)
+    {
+        geometry[geometryCount++] = {&sector[i].ceilingz, sector[i].ceilingz, 0};
+        geometry[geometryCount++] = {&sector[i].floorz, sector[i].floorz, 0};
+    }
+    for (int i = 0; i < numwalls; ++i)
+    {
+        geometry[geometryCount++] = {&wall[i].x, wall[i].x, 0};
+        geometry[geometryCount++] = {&wall[i].y, wall[i].y, 0};
+    }
+    for (int i = 0; i < LD_MAXSPRITES; ++i)
+    {
+        bpos[i].sector = -1;
+        if ((unsigned)sprite[i].statnum < MAXSTATUS)
+            bpos[i] = spritePosition(i);
+    }
+    previousView = playerView(player);
+    previousPlayer = previousView.owner < 0 ? player : -1;
+}
+
+void ld_view_finish_interpolations()
+{
+    if (previousPlayer >= 0 && previousView.health <= 0 && ps[previousPlayer].health > 0)
+        ld_view_reset_player(previousPlayer);
+    movingCount = 0;
+    for (int i = 0; i < geometryCount; ++i)
+        if (*geometry[i].value != geometry[i].previous)
+            movingGeometry[movingCount++] = i;
+
+    movingSpriteCount = 0;
+    for (int i = 0; i < LD_MAXSPRITES; ++i)
+    {
+        auto const &old = bpos[i];
+        if ((unsigned)sprite[i].statnum >= MAXSTATUS || (unsigned)old.sector >= (unsigned)numsectors)
+            continue;
+        auto const current = spritePosition(i);
+        if ((unsigned)current.sector >= (unsigned)numsectors)
+            continue;
+        if (old.pos.x != current.pos.x || old.pos.y != current.pos.y ||
+            old.pos.z != current.pos.z || old.angle != current.angle)
+            movingSprites[movingSpriteCount++] = i;
+    }
+}
+
+void ld_view_reset_interpolations()
+{
+    geometryCount = movingCount = movingSpriteCount = 0;
+    previousPlayer = -1;
+}
+
+void ld_view_reset_sprite(short index)
+{
+    if ((unsigned)index < LD_MAXSPRITES)
+    {
+        ++spriteGeneration[index];
+        bpos[index].sector = -1;
+    }
+}
+
+void ld_view_reset_actor_position(short index)
+{
+    if ((unsigned)index < LD_MAXSPRITES)
+        bpos[index].sector = -1;
+}
+
+void ld_view_reset_player(short player)
+{
+    if (previousPlayer == player)
+        previousPlayer = -1;
+    ld_view_reset_actor_position(ps[player].i);
+}
+
+void ld_render_pass(ld_view_pass *pass, int logical, int smoothratio, short player,
+                    int32_t mouseYaw, int32_t mousePitch, bool immediateYaw)
 {
     if (!logical)
     {
@@ -285,7 +514,8 @@ void ld_render_pass(ld_view_pass *pass, int logical)
             videoSetViewableArea(window.left, window.top, window.right, window.bottom);
             setWorldViewAspect();
             memset(::gotpic, 0, sizeof(::gotpic));
-            drawPass(*pass);
+            ScopedInterpolations const interpolation(smoothratio);
+            drawPass(*pass, smoothratio, player, mouseYaw, mousePitch, immediateYaw);
         }
         return;
     }
@@ -399,6 +629,33 @@ void ld_render_present_page()
         screenshotRequested = false;
     }
     videoNextPage();
+}
+
+void ld_render_draw_view_overlay(const ld_overlay_draw *commands, unsigned count,
+                                const ld_overlay_draw *previous, unsigned previous_count, int ratio)
+{
+    unsigned weaponIndex = 0;
+    for (unsigned i = 0; i < count; ++i)
+    {
+        auto const &draw = commands[i];
+        if (ratio != 65536 && previousPlayer >= 0 && draw.anchor == LD_UI_BOTTOM)
+        {
+            while (weaponIndex < previous_count && previous[weaponIndex].anchor != LD_UI_BOTTOM)
+                ++weaponIndex;
+            if (weaponIndex < previous_count)
+            {
+                auto const &old = previous[weaponIndex++];
+                if (old.tile == draw.tile && old.kind == draw.kind && old.flags == draw.flags)
+                {
+                    int32_t const units = draw.kind == LD_OVERWRITE ? 65536 : 1;
+                    drawOverlay(draw, false, interpolate(0, (old.x - draw.x) * units, 65536 - ratio),
+                                             interpolate(0, (old.y - draw.y) * units, 65536 - ratio));
+                    continue;
+                }
+            }
+        }
+        drawOverlay(draw);
+    }
 }
 
 void ld_view_request_screenshot() { screenshotRequested = true; }
