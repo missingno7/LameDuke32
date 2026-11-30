@@ -630,42 +630,10 @@ void spawn(int32_t j, short pn)
     }
 }
 
-static void copy_camera_rows(const ld_render_target *target, unsigned char *tile)
-{
-    for (int32_t y = 0; y < LD_CAMERA_SIZE; ++y)
-        memcpy(tile + y * LD_CAMERA_SIZE, target->pixels + target->rows[y], LD_CAMERA_SIZE);
-}
-
-/* The original 1:1 rotate and second copy preserve the tile's orientation. */
-void ld_view_copy_camera(short tile)
-{
-    const ld_render_target *target = ld_render_target_current();
-    if (target->width < LD_CAMERA_SIZE || target->height < LD_CAMERA_SIZE ||
-        tilesiz[tile].x != LD_CAMERA_SIZE || tilesiz[tile].y != LD_CAMERA_SIZE)
-        ld_fatal("invalid camera tile extent");
-    if (waloff[tile] == 0)
-        loadtile(tile);
-    ld_render_probe_camera_tile(tile);
-    unsigned char *pixels = (unsigned char *)waloff[tile];
-    copy_camera_rows(target, pixels);
-    rotatesprite(47L << 16, 47L << 16, 1L << 16, 0, tile);
-    copy_camera_rows(target, pixels);
-}
-
 void render_camera_tile(int32_t x, int32_t y, int32_t z, short ang, short sect, short tilenume)
 {
-    if (ld_view_collecting()) {
+    if (ld_view_collecting())
         ld_view_capture_camera(x, y, z, ang, sect, tilenume);
-        return;
-    }
-    ld_render_use_camera_target(1);
-    setview(0, 0, LD_CAMERA_SIZE - 1, LD_CAMERA_SIZE - 1);
-    drawrooms(x, y, z, ang, 100, sect);
-    animatesprites(ang);
-    drawmasks();
-    ld_view_copy_camera(tilenume);
-    ld_render_use_camera_target(0);
-    vscrn(screenpeek);
 }
 
 /* Render sprite i's viewpoint into its own tile. */

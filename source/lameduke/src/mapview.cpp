@@ -1,6 +1,6 @@
 #include "lameduke.h"
 
-#include "build.h"
+#include "game_engine.h"
 #include "control.h"
 #include "keyboard.h"
 #include "osd.h"
@@ -35,6 +35,8 @@ struct Camera
 
 VideoMode preferredMode;
 bool captureRequested;
+
+namespace game = lameduke;
 
 VideoMode currentMode()
 {
@@ -148,10 +150,10 @@ void saveConfig(const char *path = kConfig)
 
 bool loadMap(const char *name, Camera &camera)
 {
-    int const removed = engineLoadBoardV5V6(name, 0, &camera.position, &camera.angle, &camera.sector);
+    int const removed = game::loadMapForView(name, &camera.position, &camera.angle, &camera.sector);
     if (removed < 0 || (unsigned)camera.sector >= (unsigned)numsectors)
     {
-        LOG_F(ERROR, "Could not load a valid start from %s (loader result %d)", name, removed);
+        LOG_F(ERROR, "Could not load a valid start from %s", name);
         return false;
     }
     LOG_F(INFO, "%s: v%d, %d sectors, %d walls, %d sprites (%d removed), start %d %d %d %d %d",
@@ -163,9 +165,13 @@ bool loadMap(const char *name, Camera &camera)
 void drawView(const Camera &camera)
 {
     videoClearScreen(0);
+    memset(gotpic, 0, sizeof(gotpic));
+    game::setWorldViewAspect();
     drawrooms(camera.position.x, camera.position.y, camera.position.z,
               camera.angle, camera.horizon, camera.sector);
     renderDrawMasks();
+    if (videoGetRenderMode() == REND_POLYMOST || bitmap_test(gotpic, 572))
+        renderApplyWaterReflection();
 }
 
 bool pressed(int key)
@@ -284,6 +290,7 @@ int lameduke::runMapViewer(int argc, char const *const *argv)
 
     const char *captureDir = nullptr;
     int depth = 0;
+    int horizon = 100, skyType = 0;
     bool startFullscreen = false;
     std::vector<const char *> maps;
     for (int i = 1; i < argc; ++i)
@@ -295,6 +302,29 @@ int lameduke::runMapViewer(int argc, char const *const *argv)
             assets = argv[++i];
         else if (arg == "--capture" && i + 1 < argc)
             captureDir = argv[++i];
+        else if (arg == "--resolution" && i + 1 < argc)
+        {
+            char extra;
+            if (sscanf(argv[++i], "%dx%d%c", &preferredMode.width, &preferredMode.height, &extra) != 2 ||
+                preferredMode.width < 320 || preferredMode.width > MAXXDIM ||
+                preferredMode.height < 200 || preferredMode.height > MAXYDIM)
+                return 1;
+        }
+        else if ((arg == "--horizon" || arg == "--parallax") && i + 1 < argc)
+        {
+            char extra;
+            int value;
+            if (sscanf(argv[++i], "%d%c", &value, &extra) != 1)
+                return 1;
+            if (arg == "--horizon" && value >= -100 && value <= 300)
+                horizon = value;
+            else if (arg == "--parallax" && (unsigned)value <= 2)
+                skyType = value;
+            else
+                return 1;
+        }
+        else if (arg == "--original-water")
+            waterreflectionoriginal_19941230 = true;
         else if (arg == "--classic")
             depth = 8;
         else if (arg == "--polymost")
@@ -306,7 +336,8 @@ int lameduke::runMapViewer(int argc, char const *const *argv)
         else
         {
             LOG_F(INFO, "%s [--assets directory] [--classic|--polymost] [--fullscreen] "
-                        "[--capture directory] MAP [MAP ...]", AppTechnicalName);
+                        "[--capture directory] [--resolution WxH] [--horizon N] [--parallax 0|1|2] "
+                        "[--original-water] MAP [MAP ...]", AppTechnicalName);
             LOG_F(INFO, "%s --headless --demo FILE [--data directory] "
                         "[--canonical-out FILE] [--schedule-out FILE]", AppTechnicalName);
             return arg == "--help" ? 0 : 1;
@@ -353,6 +384,8 @@ int lameduke::runMapViewer(int argc, char const *const *argv)
         for (auto name : maps)
         {
             Camera camera;
+            camera.horizon = horizon;
+            parallaxtype = skyType;
             if (!loadMap(name, camera) || (captureDir && !captureMap(name, camera)))
                 success = false;
             else if (!captureDir)

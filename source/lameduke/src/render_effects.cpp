@@ -1,4 +1,5 @@
 #include "game_engine.h"
+#include "cache1d.h"
 
 namespace lameduke
 {
@@ -86,7 +87,7 @@ static int effect_rand(void)
 }
 
 static void animate_visible(short angle, const short *indices, int32_t count,
-                            const ld_render_sprites *draw, const ld_view_pass *pass);
+                            const ld_render_sprites *draw, bool apply);
 static void advance_wall(short index);
 static void advance_lava_field(unsigned char *field);
 static void sample_lava_field(const unsigned char *field, int32_t phase, unsigned char *samples);
@@ -144,7 +145,7 @@ static void apply_event(effect_kind kind, int32_t a, int32_t b, const void *data
         gotpic[570 >> 3] &= 0xeb;
         break;
     case EFFECT_VISIBLE_SPRITES:
-        animate_visible(a, static_cast<const short *>(data), b, nullptr, nullptr);
+        animate_visible(a, static_cast<const short *>(data), b, nullptr, true);
         break;
     case EFFECT_SPRITE_PALETTES:
         memcpy(spritepal, data, a);
@@ -254,18 +255,12 @@ void ld_render_effect_visible_sprites(short angle, const ld_render_sprites *view
         memcpy(payload, view->indices, bytes);
         counts.sprite_visits += view->count;
     }
-    animate_visible(angle, view->indices, view->count, view, NULL);
+    animate_visible(angle, view->indices, view->count, view, true);
 }
 
-unsigned char ld_render_shell_counter(short index)
+void ld_render_snapshot_sprites(short angle, const ld_render_sprites &view)
 {
-    return hittype[index][0] & 3;
-}
-
-void ld_render_sprite_appearance(short angle, const ld_render_sprites *view,
-                                 const ld_view_pass *pass)
-{
-    animate_visible(angle, view->indices, view->count, view, pass);
+    animate_visible(angle, view.indices, view.count, &view, false);
 }
 
 void ld_render_effect_sprite_palettes(const char *palettes, int32_t count)
@@ -342,12 +337,21 @@ void ld_render_snapshot_lava(ld_lava_view *view)
 
 void ld_render_present_lava(const ld_lava_view *view)
 {
-    if (!view->evolved)
+    if (!view->evolved || tilesiz[49].x != LAVASIZ || tilesiz[49].y != LAVASIZ)
         return;
     if (waloff[49] == 0)
         loadtile(49);
-    ld_render_probe_camera_tile(49);
-    sample_lava_field(view->field, view->phase, (unsigned char *)waloff[49]);
+    if (!waloff[49])
+        return;
+    walock[49] = CACHE1D_LOCKED;
+    unsigned char pixels[LAVA_PIXELS];
+    sample_lava_field(view->field, view->phase, pixels);
+    auto *tile = reinterpret_cast<unsigned char *>(waloff[49]);
+    if (memcmp(tile, pixels, sizeof pixels))
+    {
+        memcpy(tile, pixels, sizeof pixels);
+        tileInvalidate(49, -1, -1);
+    }
 }
 
 void ld_render_effect_user_quote(void)
@@ -445,9 +449,9 @@ void ld_render_effect_no_apply(int enabled)
 
 /* Choose rotation/animation frames for visible sprites. Duke Nukem 3D 1.5 keeps the name (Ken's analyzesprites). */
 static void animate_visible(short daang, const short *indices, int32_t count,
-                            const ld_render_sprites *draw, const ld_view_pass *pass)
+                            const ld_render_sprites *draw, bool apply)
 {
-    int apply = !no_apply && !pass;
+    apply = apply && !no_apply;
     short j, k, sect;
     int32_t l;
 
@@ -455,7 +459,7 @@ static void animate_visible(short daang, const short *indices, int32_t count,
         short i; /* COMPILER_STEERED: the sprite index belongs to this iteration. */
 
         i = indices[j];
-        unsigned char flags = pass ? pass->sprite_flags[i] : sprite[i].cstat;
+        unsigned char flags = sprite[i].cstat;
         if ((sprite[i].xrepeat | sprite[i].yrepeat) == 0)
             continue;
         sect = sprite[i].sectnum;
@@ -520,7 +524,7 @@ static void animate_visible(short daang, const short *indices, int32_t count,
         }
 
         if (sprite[i].picnum == 1165) {
-            int32_t counter = pass ? pass->shell_counters[i] : ld_render_shell_counter(i);
+            int32_t counter = hittype[i][0] & 3;
             if (draw)
                 draw->picnums[j] = 1165 + (counter & 1);
             counter = (counter + 1) & 3;
@@ -551,7 +555,7 @@ static void animate_visible(short daang, const short *indices, int32_t count,
                 draw->picnums[j] = 1280 + k + l * 5;
         } else if (sprite[i].picnum == 283) {
             if (draw && sector[sect].floorpal != 2) {
-                if (sprite[i].owner >= 0)
+                if (sprite[i].owner >= 0 && (unsigned)sprite[i].yvel < ARRAY_SIZE(ps))
                     draw->palettes[j] = ps[sprite[i].yvel].palookup;
                 else
                     draw->palettes[j] = 0;

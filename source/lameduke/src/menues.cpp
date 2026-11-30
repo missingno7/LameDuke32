@@ -511,8 +511,10 @@ void initlava(void)
 /* Reset the parallaxing sky (pskyoff[0]=0, pskybits=3). */
 void resetparallax(void)
 {
-    pskyoff[0] = 0;
-    pskybits = 3;
+    auto *sky = tileSetupSky(0);
+    memset(sky->tileofs, 0, sizeof sky->tileofs);
+    sky->lognumtiles = 3;
+    sky->horizfrac = 65536;
 }
 
 } // namespace lameduke

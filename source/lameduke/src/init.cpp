@@ -118,9 +118,7 @@ bool loadContent()
     }
     palettePostLoadLookups();
 
-    auto *sky = tileSetupSky(0);
-    sky->lognumtiles = 3;
-    sky->horizfrac = 65536;
+    resetparallax();
     parallaxtype = 0;
     return true;
 }
@@ -180,7 +178,9 @@ int runFrontend(int argc, const char *const *argv)
         if (!strcmp(arg, "--help"))
         {
             printf("%s [--data DIR] [--userdir DIR] [--setup|--no-setup] "
-                   "[--classic|--polymost] [--fullscreen|--windowed] [--exec FILE] [--debug]\n", AppTechnicalName);
+                   "[--classic|--polymost] [--original-water] [--fullscreen|--windowed] [--exec FILE] [--debug]\n",
+                   AppTechnicalName);
+            printf("  --demo FILE --screenshot-at CURSOR FILE.ppm [--resolution WxH]\n");
             return 0;
         }
         if (!strcmp(arg, "--smoke"))
@@ -206,6 +206,8 @@ int runFrontend(int argc, const char *const *argv)
         }
         else if (!strcmp(arg, "--classic") || !strcmp(arg, "--polymost"))
             depthOverride = !strcmp(arg, "--classic") ? 8 : 32;
+        else if (!strcmp(arg, "--original-water"))
+            waterreflectionoriginal_19941230 = true;
         else if (!strcmp(arg, "--fullscreen") || !strcmp(arg, "--windowed"))
             fullscreenOverride = !strcmp(arg, "--fullscreen");
         else if (!strcmp(arg, "--debug"))
