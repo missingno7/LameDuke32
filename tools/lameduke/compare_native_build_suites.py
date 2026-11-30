@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -29,6 +30,12 @@ def command_value(command, flag):
         return Path(command[command.index(flag) + 1])
     except (ValueError, IndexError) as error:
         raise ValueError(f"case command does not include {flag}") from error
+
+
+def normalized_path(value):
+    """Compare Windows receipt paths independent of slash direction/case."""
+    path = str(value).replace("\\", "/").rstrip("/")
+    return path.casefold() if os.name == "nt" else path
 
 
 def main() -> int:
@@ -74,14 +81,17 @@ def main() -> int:
             exe_hash = receipt.get("executable_sha256")
             if exe_path and Path(exe_path).is_file() and sha256(Path(exe_path)) != exe_hash:
                 parser.error(f"{side} executable hash no longer matches its receipt")
-    if left_additional.get("assets") != right_additional.get("assets"):
+    if normalized_path(left_additional.get("assets", "")) != normalized_path(right_additional.get("assets", "")):
         parser.error("left and right receipts use different base asset directories")
-    if left_additional.get("reference_work") != right_additional.get("reference_work"):
+    if normalized_path(left_additional.get("reference_work", "")) != normalized_path(right_additional.get("reference_work", "")):
         parser.error("left and right receipts use different DOS reference roots")
-    if left_additional.get("selected_capture_ids") != right_additional.get("selected_capture_ids"):
-        parser.error("additional receipts selected different capture ID sequences")
     if left_additional.get("selected_capture_ids") is None:
         parser.error("additional receipts omit selected_capture_ids")
+    if right_additional.get("selected_capture_ids") is None:
+        parser.error("right additional receipt omits selected_capture_ids")
+    if (len(left_additional["selected_capture_ids"]) != len(right_additional["selected_capture_ids"])
+            or set(left_additional["selected_capture_ids"]) != set(right_additional["selected_capture_ids"])):
+        parser.error("additional receipts selected different capture ID sets")
     left_ids = {case["capture_id"] for case in left_additional.get("cases", [])}
     right_ids = {case["capture_id"] for case in right_additional.get("cases", [])}
     if left_ids != right_ids or len(left_ids) != len(left_additional["selected_capture_ids"]):

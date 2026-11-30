@@ -17,7 +17,13 @@
 #define LDV_MAX_EXTENTS 128
 #define LDV_PAGE 256u
 
-typedef struct { char name[64]; const uint8_t *address; uint32_t size; uint32_t offset; } extent_t;
+typedef struct {
+    char name[64];
+    const uint8_t *address;
+    uintptr_t observation_address;
+    uint32_t size;
+    uint32_t offset;
+} extent_t;
 static extent_t extents[LDV_MAX_EXTENTS];
 static uint32_t extent_count, state_size, demo_count, cursor_next;
 static uint8_t *previous, *current;
@@ -71,10 +77,7 @@ static int project_con_ref(ld_con_ref ref, unsigned span, uint32_t *word)
     }
     if (!ld_con_ref_fits(ref, span))
         return 0;
-    uintptr_t address = (uintptr_t)(script + (ref - 1));
-    if (address > UINT32_MAX)
-        return 0;
-    *word = (uint32_t)address;
+    *word = ld_con_reference_bits(ref - 1);
     return 1;
 }
 
@@ -140,7 +143,8 @@ int ldv_register_game_state(void)
     R(hittype,20u*4096u);
     if (!refresh_con_view() ||
         !ldv_register_extent("actorscrptr", con_actor_words, sizeof(con_actor_words))) return 0;
-    R(script,4u*6144u);
+    if (!ldv_register_extent_at("script", script, 4u*6144u,
+                                 (uintptr_t)ld_con_reference_base())) return 0;
     if (!ldv_register_extent("scriptptr", &con_emission_word, sizeof(con_emission_word)) ||
         !ldv_register_extent("insptr", &con_instruction_word, sizeof(con_instruction_word)) ||
         !ldv_register_extent("parsing_actor", &con_compiling_actor_word, sizeof(con_compiling_actor_word))) return 0;
@@ -175,6 +179,12 @@ static uint32_t get_u32(const uint8_t *p) { return (uint32_t)p[0]|((uint32_t)p[1
 
 int ldv_register_extent(const char *name, const void *address, uint32_t size)
 {
+    return ldv_register_extent_at(name, address, size, (uintptr_t)address);
+}
+
+int ldv_register_extent_at(const char *name, const void *address, uint32_t size,
+                           uintptr_t observation_address)
+{
     size_t n;
     if (out || !name || !address || !size || extent_count==LDV_MAX_EXTENTS) return 0;
     n=strlen(name);
@@ -182,6 +192,7 @@ int ldv_register_extent(const char *name, const void *address, uint32_t size)
     for (uint32_t i=0;i<extent_count;i++) if (!strcmp(name,extents[i].name)) return 0;
     memcpy(extents[extent_count].name,name,n+1);
     extents[extent_count].address=(const uint8_t *)address;
+    extents[extent_count].observation_address=observation_address;
     extents[extent_count].size=size;
     extents[extent_count].offset=state_size;
     state_size+=size;
@@ -207,8 +218,8 @@ int ldv_open(const char *output_path, const char *demo_path)
     if (fwrite("LDV0001\0",1,8,out)!=8 || !put_u32(out,state_size) || !put_u32(out,extent_count) || !put_u32(out,demo_count)) goto fail;
     for (uint32_t i=0;i<extent_count;i++) {
         uint16_t n=(uint16_t)strlen(extents[i].name);
-        if ((uintptr_t)extents[i].address>UINT32_MAX || !put_u16(out,n) ||
-            !put_u32(out,extents[i].size) || !put_u32(out,(uint32_t)(uintptr_t)extents[i].address) ||
+        if (extents[i].observation_address>UINT32_MAX || !put_u16(out,n) ||
+            !put_u32(out,extents[i].size) || !put_u32(out,(uint32_t)extents[i].observation_address) ||
             fwrite(extents[i].name,1,n,out)!=n) goto fail;
     }
     return 1;
