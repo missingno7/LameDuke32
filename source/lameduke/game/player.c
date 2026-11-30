@@ -4,6 +4,7 @@
    BINARY_DERIVED; semantics from DEFS.CON/GAME.CON, raynorpat rebuild, Ken K94s GAME.C and Duke 1.5 PLAYER.C. */
 
 #include "player.h"
+#include "ld_render_effects.h"
 #include "ld_con_ref.h"
 #include "ld_compat.h"
 
@@ -268,7 +269,7 @@ unsigned char animateknuckles(short gs, short snum)
     myos((syncangvel[snum] >> 4) + 160 - (ps[snum].look_ang >> 1),
         looking_arc + 180 - (ps[snum].horiz >> 4), knuckle_frames[ps[snum].knuckle_incs - 1] + 681, gs, 3);
     if (ps[snum].knuckle_incs == 5)
-        spritesound(7, ps[snum].i);
+        ld_render_effect_sound_request(7, ps[snum].i);
     return 1;
 }
 signed char clubframes[6][20] = {
@@ -300,7 +301,7 @@ void displayweapon(short snum)
     if (ps[snum].health <= 0)
         return;
     look = ps[snum].look_ang;
-    visibility = ud.visibility;
+    ld_render_effect_weapon_visibility(0);
     looking_arc = klabs(look) / 9;
     xvel = 0;
     if (syncbits[snum] & SB_RUN)
@@ -394,7 +395,7 @@ void displayweapon(short snum)
             gs = 0;
             break;
         case 5:
-            visibility++;
+            ld_render_effect_weapon_visibility(1);
             break;
         }
         if (ps[snum].kickback_pic != 6 && ps[snum].kickback_pic != 0)
@@ -422,9 +423,9 @@ pistol_frame:
                 looking_arc + 230 - gun_pos - (ps[snum].horiz >> 4), 1160, gs, 3);
         else if (ps[snum].kickback_pic < 15) {
             if (ps[snum].kickback_pic == 10)
-                spritesound(34, ps[snum].i);
+                ld_render_effect_sound_request(34, ps[snum].i);
             if (ps[snum].kickback_pic == 13)
-                spritesound(33, ps[snum].i);
+                ld_render_effect_sound_request(33, ps[snum].i);
             myos((syncangvel[snum] >> 3) + 240 - 8 * ps[snum].kickback_pic - (ps[snum].look_ang >> 1),
                 looking_arc + 130 - gun_pos - (ps[snum].horiz >> 4) + 16 * ps[snum].kickback_pic, 1162, gs, 3);
             myos((syncangvel[snum] >> 3) + 220 - (ps[snum].look_ang >> 1),

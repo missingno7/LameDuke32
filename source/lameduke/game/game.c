@@ -23,6 +23,7 @@
 #include "game.h"
 #include "ld_actor_state.h"
 #include "ld_con_ref.h"
+#include "ld_render_effects.h"
 
 #if !defined(LAMEDUKE_NATIVE)
 extern unsigned outp(unsigned port, unsigned value);
@@ -163,10 +164,6 @@ extern long klabs(long value);
 
 extern short user_quote_time;
 extern ld_quote_source user_quote_source;
-extern short thesprite[], spritepicnum[];
-extern char spritepal[];
-extern long spritesortcnt;
-extern unsigned char gotpic[];
 extern short facing_sprite;
 extern char playerreadyflag[16];
 extern void draw2dscreen(long x, long y, long ang, long zoom, long grid);
@@ -659,7 +656,7 @@ long next_text_shade(void)
 {
     short phase;
 
-    phase = hudpulse += 128;
+    phase = ld_render_effect_hud_pulse();
     return (sintable[phase & 2047] >> 10) + 16;
 }
 
@@ -672,12 +669,12 @@ void operatefta(short snum)
     long offset = 0;
 
     if (user_quote_time > 0) {
-        user_quote_time--;
+        ld_render_effect_user_quote();
         if (user_quote_source == LD_QUOTE_TYPED_MESSAGE)
             minitext(8, 162, typemessage, 0);
     }
     if (ps[snum].fta[ps[snum].ftq] > 0) {
-        ps[snum].fta[ps[snum].ftq]--;
+        ld_render_effect_player_quote(snum);
         if (ps[snum].screen_size >= 0)
             offset -= 23;
         minitext(24, offset + 189, (unsigned char *)fta_quotes[ps[snum].ftq], 0);
@@ -1193,133 +1190,12 @@ void scratchmarks(long x, long y, long n, unsigned char s)
         overwritesprite(x, y, FIRST_METER_TILE + n % 5, s, 0, 0);
 }
 
-/* Choose rotation/animation frames for visible sprites. Duke Nukem 3D 1.5 keeps the name (Ken's analyzesprites). */
+/* Apply sprite animation to the candidates, before mask sorting. */
 void animatesprites(short daang)
 {
-    short j, k, sect;
-    int32_t l;
-
-    for (j = 0; j < spritesortcnt; j++) {
-        short i; /* COMPILER_STEERED: the sprite index belongs to this iteration. */
-
-        i = thesprite[j];
-        if ((sprite[i].xrepeat | sprite[i].yrepeat) == 0)
-            continue;
-        sect = sprite[i].sectnum;
-        if (sprite[i].picnum == 389)
-            spritepal[j] = 0;
-
-        const int32_t *action;
-        if (ld_con_actor_header(sprite[i].picnum) != NULL &&
-            (action = ld_actor_script_span(i, 4, LD_ACTOR_ACTION_WORDS)) != NULL) {
-            l = action[2];
-            if (l < 0) {
-                sprite[i].cstat |= 16;
-                l = -l;
-            } else {
-                sprite[i].cstat &= ~16;
-            }
-            switch (l) {
-                case 2:
-                    k = (((sprite[i].ang + 3200 - daang) & 2047) >> 8) & 1;
-                    break;
-                case 3:
-                    k = (((sprite[i].ang + 3200 - daang) & 2047) / 192) % 5;
-                    if (k > 2) {
-                        sprite[i].cstat |= 4;
-                        k = 4 - k;
-                    } else {
-                        sprite[i].cstat &= ~4;
-                    }
-                    break;
-                case 5:
-                    k = (((sprite[i].ang + 3200 - daang) & 2047) >> 8) & 7;
-                    if (k > 4) {
-                        k = 8 - k;
-                        sprite[i].cstat |= 4;
-                    } else {
-                        sprite[i].cstat &= ~4;
-                    }
-                    break;
-                case 7:
-                    k = ((sprite[i].ang + 3200 - daang) & 2047) / 170;
-                    if (k > 6) {
-                        k = 12 - k;
-                        sprite[i].cstat |= 4;
-                    } else {
-                        sprite[i].cstat &= ~4;
-                    }
-                    break;
-                case 8:
-                    k = (((sprite[i].ang + 3200 - daang) & 2047) >> 8) & 7;
-                    break;
-                default:
-                    k = 0;
-                    break;
-            }
-            spritepicnum[j] += k + action[0] + l * hittype[i][3];
-            continue;
-        }
-
-        if (sprite[i].picnum == 1165) {
-            spritepicnum[j] = 1165 + (hittype[i][0] & 1);
-            LD_ACTOR_MODIFY(hittype[i][0])++;
-            LD_ACTOR_MODIFY(hittype[i][0]) &= 3;
-            sprite[i].cstat |= 12;
-            if (hittype[i][0] > 1)
-                sprite[i].cstat &= ~4;
-            if (hittype[i][0] > 2)
-                sprite[i].cstat &= ~12;
-        } else if (sprite[i].picnum == 1280) {
-            spritepicnum[j] = 1280;
-            k = (((sprite[i].ang + 3200 - daang) & 2047) >> 8) & 7;
-            l = hittype[i][0];
-            if (k > 4) {
-                if (l == 2)
-                    l--;
-                else if (l == 1)
-                    l++;
-                k = 8 - k;
-                sprite[i].cstat |= 4;
-            } else {
-                sprite[i].cstat &= ~4;
-            }
-            spritepicnum[j] += k + l * 5;
-        } else if (sprite[i].picnum == 283) {
-            if (sector[sect].floorpal != 2) {
-                if (sprite[i].owner >= 0)
-                    spritepal[j] = ps[sprite[i].yvel].palookup;
-                else
-                    spritepal[j] = 0;
-            }
-        } else if (sprite[i].picnum == 263 || sprite[i].picnum == 264) {
-            if (hittype[i][0] != 0) {
-                k = (((sprite[i].ang + 3200 - daang) & 2047) >> 8) & 7;
-                if (k > 4) {
-                    k = 8 - k;
-                    sprite[i].cstat |= 4;
-                } else {
-                    sprite[i].cstat &= ~4;
-                }
-                if (sprite[i].zvel < 0)
-                    k += (hittype[i][1] & 1) * 5;
-                spritepicnum[j] = k + 247;
-            }
-        } else if (sprite[i].picnum >= 930 && sprite[i].picnum <= 931) {
-            k = (((sprite[i].ang + 3200 - daang) & 2047) >> 8) & 7;
-            if (k > 4) {
-                k = 8 - k;
-                sprite[i].cstat |= 4;
-            } else {
-                sprite[i].cstat &= ~4;
-            }
-            if (sprite[i].picnum == 931)
-                k--;
-            if (hittype[i][4] == 1)
-                k += 5;
-            spritepicnum[j] = k + sprite[i].picnum;
-        }
-    }
+    const ld_render_sprites view = ld_render_current_sprites();
+    ld_render_effect_visible_sprites(daang, &view);
+    ld_render_effect_sprite_palettes(view.palettes, view.count);
 }
 
 /* Reflective floor effect for tile 572: mirror the view into the floor's marker pixels. */
@@ -1362,15 +1238,13 @@ void displayrooms(short snum)
     if ((syncbits[snum] & SB_ENLARGE_VIEW) || (syncbits[snum] & SB_SHRINK_VIEW) || (syncbits[snum] & SB_MAP))
         permanentwritesprite(0, 0, 0x492, 0, 0, 0, 319, 199);
     animatewalls();
+    ld_render_reset_tile_use();
     animatecamsprite(snum);
     if (ud.camerasprite >= 0) {
         s = ud.camerasprite;
-        if (sprite[s].yvel < 0)
-            sprite[s].yvel = 0;
-        else if (sprite[s].yvel > 199)
-            sprite[s].yvel = 199;
+        short horizon = ld_render_effect_camera_horizon(s);
         drawrooms(sprite[s].x, sprite[s].y, sprite[s].z, sprite[s].ang,
-                  sprite[s].yvel, sprite[s].sectnum);
+                  horizon, sprite[s].sectnum);
         animatesprites(sprite[s].ang);
     } else {
         drawrooms(ps[snum].posx, ps[snum].posy, ps[snum].posz, ps[snum].ang + ps[snum].look_ang,
@@ -1378,7 +1252,7 @@ void displayrooms(short snum)
         animatesprites(ps[snum].ang + ps[snum].look_ang);
     }
     drawmasks();
-    if ((gotpic[572 >> 3] & (1 << (572 & 7))) > 0 && waloff[572] != -1) {
+    if (ld_render_tile_used(572) && waloff[572] != -1) {
         draw_water_distortion();
     }
 }

@@ -2,7 +2,9 @@
 #include "ld_actor_state.h"
 #include "ld_animation.h"
 #include "ld_con_ref.h"
+#include "ld_render_effects.h"
 
+#include <inttypes.h>
 #include <stdio.h>
 #include <stddef.h>
 #include <stdlib.h>
@@ -273,6 +275,182 @@ static int register_game_state(writer_t *writer, int canonical)
 #undef R
 #undef REGISTER
     return !canonical || register_tags(writer);
+}
+
+extern char gotpic[LD_VIEW_TILE_BYTES], visibility;
+extern long lavanumdrops, lavanumframes, lavadropx[16], lavadropy[16], lavadropsiz[16];
+extern unsigned char lavabakpic[130 * 130];
+extern struct sound_voice sound_voices[39];
+
+static writer_t render_state;
+static unsigned render_modes;
+static uint32_t proof_frames, replay_frames, purity_passes;
+static ld_render_effect_counts proof_counts;
+
+int ldv_render_proof_open(unsigned modes)
+{
+    if (!register_game_state(&render_state, 1))
+        return 0;
+
+    /* Observe the live semantic referents, including stored provenance.
+     * Raw rules and semantic IDs are bijective within this process. */
+    for (unsigned i = 0; i < render_state.extent_count; ++i) {
+        extent_t *extent = &render_state.extents[i];
+        const void *address = extent->address;
+        if (address == con_actor_words)
+            address = ld_con_actor_roots;
+        else if (address == &con_emission_word)
+            address = &ld_con_emission;
+        else if (address == &con_instruction_word)
+            address = &ld_con_instruction;
+        else if (address == &con_compiling_actor_word)
+            address = &ld_con_compiling_actor;
+        else if (address == script_tags)
+            address = ld_con_compiled_metadata()->words;
+        else if (address == hittype_tags)
+            address = ld_actor_cell_type(0, 0);
+        extent->address = address;
+    }
+
+#define PROOF_EXTENT(name) \
+    if (!register_extent(&render_state, #name, &name, sizeof(name))) return 0
+    PROOF_EXTENT(gotpic);
+    PROOF_EXTENT(visibility);
+    PROOF_EXTENT(lavanumdrops);
+    PROOF_EXTENT(lavanumframes);
+    PROOF_EXTENT(lavadropx);
+    PROOF_EXTENT(lavadropy);
+    PROOF_EXTENT(lavadropsiz);
+    PROOF_EXTENT(lavabakpic);
+    PROOF_EXTENT(sound_voices);
+#undef PROOF_EXTENT
+    render_state.previous = malloc(render_state.state_size);
+    render_state.current = malloc(render_state.state_size);
+    render_modes = modes;
+    return render_state.previous && render_state.current;
+}
+
+static void observe_render_animation_targets(void)
+{
+    for (unsigned i = 0; i < LD_ANIMATION_CAPACITY; ++i)
+        animation_targets[i] = ld_animation_target(i);
+}
+
+static void snapshot_render_state(uint8_t *snapshot)
+{
+    observe_render_animation_targets();
+    for (unsigned i = 0; i < render_state.extent_count; ++i) {
+        const extent_t *extent = &render_state.extents[i];
+        memcpy(snapshot + extent->offset, extent->address, extent->size);
+    }
+}
+
+static int restore_render_state(const uint8_t *snapshot)
+{
+    for (unsigned i = 0; i < render_state.extent_count; ++i) {
+        const extent_t *extent = &render_state.extents[i];
+        const uint8_t *bytes = snapshot + extent->offset;
+        if (!memcmp(bytes, extent->address, extent->size))
+            continue;
+        if (extent->address == animation_targets ||
+            extent->address == ld_con_compiled_metadata()->words) {
+            fprintf(stderr, "render frame changed %s\n", extent->name);
+            return 0;
+        }
+        if (extent->address == (const uint8_t *)ld_actor_cell_type(0, 0)) {
+            for (unsigned row = 0; row < LD_ACTOR_ROWS; ++row)
+                for (unsigned col = 0; col < LD_ACTOR_CELLS; ++col) {
+                    ld_con_value type;
+                    memcpy(&type, bytes, sizeof(type));
+                    if (memcmp(&type, ld_actor_cell_type(row, col), sizeof(type)) &&
+                        !ld_actor_import_cell(row, col, type, hittype[row][col]))
+                        return 0;
+                    bytes += sizeof(type);
+                }
+        } else {
+            memcpy((void *)extent->address, bytes, extent->size);
+        }
+    }
+    return 1;
+}
+
+static int check_render_state(const uint8_t *expected, uint32_t cursor, const char *proof)
+{
+    observe_render_animation_targets();
+    for (unsigned i = 0; i < render_state.extent_count; ++i) {
+        const extent_t *extent = &render_state.extents[i];
+        const uint8_t *bytes = expected + extent->offset;
+        if (memcmp(bytes, extent->address, extent->size)) {
+            size_t offset = 0;
+            while (bytes[offset] == extent->address[offset])
+                ++offset;
+            fprintf(stderr, "Render %s frame %u cursor %u: %s[%zu] expected %02x, got %02x\n",
+                    proof, proof_frames, cursor, extent->name, offset,
+                    bytes[offset], extent->address[offset]);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+int ldv_render_proof_frame(void (*render)(void), uint32_t cursor)
+{
+    ++proof_frames;
+    snapshot_render_state(render_state.previous);
+    ld_render_effect_record();
+    render();
+    ld_render_effect_counts frame = ld_render_effect_record_end();
+    proof_counts.events += frame.events;
+    proof_counts.rng_calls += frame.rng_calls;
+    proof_counts.sprite_visits += frame.sprite_visits;
+    proof_counts.sound_requests += frame.sound_requests;
+    snapshot_render_state(render_state.current);
+
+    if (render_modes & LDV_RENDER_REPLAY) {
+        if (!restore_render_state(render_state.previous))
+            return 0;
+        if (!ld_render_effect_replay()) {
+            fprintf(stderr, "Render replay frame %u cursor %u: lava pixels or RNG call count differ\n",
+                    proof_frames, cursor);
+            return 0;
+        }
+        if (!check_render_state(render_state.current, cursor, "replay"))
+            return 0;
+        ++replay_frames;
+    }
+    if (render_modes & LDV_RENDER_PURITY) {
+        if (!restore_render_state(render_state.previous))
+            return 0;
+        ld_render_probe_begin();
+        ld_render_effect_no_apply(1);
+        for (unsigned pass = 0; pass < 2; ++pass) {
+            render();
+            if (!check_render_state(render_state.previous, cursor, "purity"))
+                return 0;
+            if (!ld_render_probe_lava_unchanged()) {
+                fprintf(stderr, "Render purity frame %u cursor %u: resident lava pixels changed\n",
+                        proof_frames, cursor);
+                return 0;
+            }
+            ++purity_passes;
+            ld_render_probe_reset();
+        }
+        ld_render_effect_no_apply(0);
+        ld_render_probe_end();
+        if (!restore_render_state(render_state.current))
+            return 0;
+    }
+    return 1;
+}
+
+void ldv_render_proof_close(void)
+{
+    printf("Render effects proof: frames=%u replay=%u purity_passes=%u events=%" PRIu64
+           " rng_calls=%" PRIu64 " sprite_visits=%" PRIu64 " sound_requests=%" PRIu64 "\n",
+           proof_frames, replay_frames, purity_passes, proof_counts.events,
+           proof_counts.rng_calls, proof_counts.sprite_visits, proof_counts.sound_requests);
+    free(render_state.previous);
+    free(render_state.current);
 }
 
 static int put_u16(FILE *f, uint16_t v) { uint8_t b[2]={(uint8_t)v,(uint8_t)(v>>8)}; return fwrite(b,1,2,f)==2; }

@@ -17,6 +17,7 @@
 #include "build_v5.h"
 #include "game.h"
 #include "ld_actor_state.h"
+#include "ld_render_effects.h"
 #include "ld_con_ref.h"
 
 
@@ -748,6 +749,7 @@ void render_camera_tile(long x, long y, long z, short ang, short sect, short til
     drawrooms(x, y, z, ang, 100, sect);
     animatesprites(ang);
     drawmasks();
+    ld_render_probe_camera_tile(tilenume);
     row = dest = 0;
     COPY_CAMERA_WINDOW(tilenume, row, dest)
     rotatesprite(47L << 16, 47L << 16, 1L << 16, 0, tilenume);
