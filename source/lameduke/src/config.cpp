@@ -335,11 +335,33 @@ static void CONFIG_SetGameControllerDefaultsStandard()
 
 static void CONFIG_SetDefaults()
 {
-    gSetup.xdim = 1280;
-    gSetup.ydim = 720;
+# if defined RENDERTYPESDL && SDL_MAJOR_VERSION > 1
+    uint32_t inited = SDL_WasInit(SDL_INIT_VIDEO);
+    if (inited == 0)
+        SDL_Init(SDL_INIT_VIDEO);
+    else if (!(inited & SDL_INIT_VIDEO))
+        SDL_InitSubSystem(SDL_INIT_VIDEO);
+
+    SDL_DisplayMode dm;
+    if (SDL_GetDesktopDisplayMode(0, &dm) == 0)
+    {
+        gSetup.xdim = dm.w;
+        gSetup.ydim = dm.h;
+    }
+    else
+# endif
+    {
+        gSetup.xdim = 1024;
+        gSetup.ydim = 768;
+    }
+
+#ifdef USE_OPENGL
+    gSetup.bpp = 32;
+#else
     gSetup.bpp = 8;
-    gSetup.fullscreen = 0;
-    gSetup.forcesetup = 0;
+#endif
+    gSetup.fullscreen = 1;
+    gSetup.forcesetup = 1;
     gSetup.usejoystick = 1;
     gSetup.usemouse = 1;
     Bstrcpy(gSetup.content, ".");
