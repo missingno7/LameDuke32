@@ -26,6 +26,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 namespace lameduke
 {
 void registerosdcommands(void);
+void GAME_clearbackground(int numcols, int numrows);
 }
 
 #endif // osdcmds_h_
