@@ -16,10 +16,11 @@ void ld_clock_poll(void);
 void ld_audio_poll(void);
 }
 
-// Stable historical screen backing: VGA/map modes share this address.
-static unsigned char framebuffer[640*480];
+static ld_render_target target = {LD_CLASSIC_WIDTH, LD_CLASSIC_HEIGHT, LD_CLASSIC_PITCH, nullptr, nullptr};
+static unsigned char *allocation;
+static long *rows;
 static unsigned char palette[256][4];
-static unsigned width = 320, height = 200;
+static unsigned width = LD_CLASSIC_WIDTH, height = LD_CLASSIC_HEIGHT;
 static short mouse_x, mouse_y, mouse_buttons;
 static bool quitting;
 
@@ -33,13 +34,34 @@ static void reset_input()
 int ld_video_init(void)
 {
     if (!ld_runtime_ready()) return -1;
-    ld_video_set_size(width, height);
+    if (!target.pixels)
+    {
+        const size_t extent = size_t(target.pitch) * target.height;
+        const size_t guard = target.pitch;
+        allocation = static_cast<unsigned char *>(std::calloc(extent + 2 * guard, 1));
+        rows = static_cast<long *>(std::malloc(sizeof(*rows) * target.height));
+        if (!allocation || !rows) ld_fatal("cannot allocate indexed render target");
+        target.pixels = allocation + guard;
+        target.rows = rows;
+        std::memset(allocation, 0xa5, guard);
+        std::memset(target.pixels + extent, 0xa5, guard);
+        for (long y = 0; y < target.height; ++y)
+        {
+            rows[y] = y * target.pitch;
+            std::memset(target.pixels + rows[y] + target.width, 0xa5, target.pitch - target.width);
+        }
+    }
+    ld_video_set_size(target.width, target.height);
     if (ld_headless) return 0;
     if (sdl2InitVideo() != 0) return -1;
     sdl2SetInputResetCallback(reset_input);
-    if (!sdl2GetWindow() && !sdl2CreateWindow("LameDuke32 - historical software renderer",
-        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 960, 600, SDL_WINDOW_RESIZABLE)) return -1;
-    sdl2_window_mode request = {960, 600, 0, 0, 0, 0, 0, 0, 0};
+    const bool classic = target.width == LD_CLASSIC_WIDTH && target.height == LD_CLASSIC_HEIGHT;
+    int windowWidth = classic ? 800 : int(600 * target.width / target.height);
+    if (windowWidth < 1) windowWidth = 1;
+    if (windowWidth > 1920) windowWidth = 1920;
+    if (!sdl2GetWindow() && !sdl2CreateWindow("LameDuke32 - software renderer",
+        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, windowWidth, 600, SDL_WINDOW_RESIZABLE)) return -1;
+    sdl2_window_mode request = {windowWidth, 600, 0, 0, 0, 0, 0, 0, 0};
     sdl2_window_result result;
     if (sdl2SetWindowMode(request, &result) != 0) return -1;
     quitting = false;
@@ -47,12 +69,35 @@ int ld_video_init(void)
 }
 
 void *ld_window_handle(void) { return sdl2NativeWindow(); }
-unsigned char *ld_framebuffer(void) { return framebuffer; }
+unsigned char *ld_framebuffer(void) { return target.pixels; }
+const ld_render_target *ld_video_target(void) { return &target; }
+
+void ld_video_configure(unsigned x, unsigned y)
+{
+    if (target.pixels || x < 2 || y < 2 || x > LD_MAX_RENDER_DIMENSION || y > LD_MAX_RENDER_DIMENSION)
+        ld_fatal("invalid render target dimensions");
+    target.width = x;
+    target.height = y;
+    target.pitch = (x + 3u) & ~3u;
+}
+
+void ld_video_check_target(void)
+{
+#ifndef NDEBUG
+    const size_t extent = size_t(target.pitch) * target.height;
+    for (long x = 0; x < target.pitch; ++x)
+        if (allocation[x] != 0xa5 || target.pixels[extent + x] != 0xa5)
+            ld_fatal("render target row guard overwritten");
+    if (target.pitch != target.width)
+        for (long y = 0; y < target.height; ++y)
+            for (long x = target.width; x < target.pitch; ++x)
+                if (target.pixels[rows[y] + x] != 0xa5)
+                    ld_fatal("render target pitch guard overwritten");
+#endif
+}
 
 void ld_video_set_size(unsigned x, unsigned y)
 {
-    if (!((x == 320 && y == 200) || (x == 640 && (y == 350 || y == 480))))
-        ld_fatal("unsupported historical display dimensions");
     vec2_t source = softsurface_getBufferResolution();
     if (source.x != (int)x || source.y != (int)y)
     {
@@ -73,19 +118,35 @@ static void set_palette(unsigned char const *dac, unsigned count)
 }
 void ld_video_palette16(unsigned char const *dac) { set_palette(dac, 16); }
 void ld_video_palette(unsigned char const *dac) { set_palette(dac, 256); }
-void ld_video_present(unsigned char const *pixels) { ld_video_present_size(pixels, 320, 200); }
-
-void ld_video_present_size(unsigned char const *pixels, unsigned x, unsigned y)
+static void present_pixels(unsigned char const *pixels, unsigned x, unsigned y, size_t pitch)
 {
     ld_video_set_size(x, y);
-    if (pixels != framebuffer) std::memcpy(framebuffer, pixels, size_t(x)*y);
-    std::memcpy(softsurface_getBuffer(), framebuffer, size_t(x)*y);
+    auto *surfacePixels = softsurface_getBuffer();
+    for (unsigned row = 0; row < y; ++row)
+        std::memcpy(surfacePixels + size_t(row) * x, pixels + row * pitch, x);
     if (sdl2GetWindow() && !sdl2WindowMinimized())
     {
         SDL_Surface *surface;
-        if (sdl2PresentSoftware(&surface) != 0) ld_fatal(SDL_GetError());
+        const bool classic = x == LD_CLASSIC_WIDTH && y == LD_CLASSIC_HEIGHT;
+        if (sdl2PresentSoftwareAspect(&surface, classic ? 4 : x, classic ? 3 : y) != 0)
+            ld_fatal(SDL_GetError());
     }
     ld_pump_events();
+}
+
+void ld_video_present(unsigned char const *pixels)
+{
+    ld_video_check_target();
+    present_pixels(pixels, target.width, target.height, target.pitch);
+}
+
+void ld_video_present_size(unsigned char const *pixels, unsigned x, unsigned y)
+{
+    // The VGA map used the same backing as the classic game screen.
+    if (target.width == LD_CLASSIC_WIDTH && target.height == LD_CLASSIC_HEIGHT &&
+        pixels != target.pixels && size_t(x) * y >= size_t(target.pitch) * target.height)
+        std::memcpy(target.pixels, pixels, size_t(target.pitch) * target.height);
+    present_pixels(pixels, x, y, x);
 }
 
 static short add_delta(short previous, int delta)
@@ -166,6 +227,12 @@ void ld_platform_shutdown(void)
     ld_timer_stop();
     sdl2QuitVideo();
     softsurface_destroy();
+    std::free(allocation);
+    std::free(rows);
+    allocation = nullptr;
+    rows = nullptr;
+    target.pixels = nullptr;
+    target.rows = nullptr;
     reset_input();
 }
 int ld_save_screenshot(char const *path)
@@ -173,7 +240,14 @@ int ld_save_screenshot(char const *path)
     FILE *file = ld_fopen(path, "wb");
     if (!file) return -1;
     std::fprintf(file, "P6\n%u %u\n255\n", width, height);
-    for (unsigned i = 0; i < width*height; ++i)
-        if (std::fwrite(palette[framebuffer[i]], 1, 3, file) != 3) { std::fclose(file); return -1; }
+    const bool game = width == target.width && height == target.height;
+    const unsigned char *pixels = game ? target.pixels : softsurface_getBuffer();
+    const size_t pitch = game ? target.pitch : width;
+    for (unsigned y = 0; y < height; ++y)
+        for (unsigned x = 0; x < width; ++x)
+            if (std::fwrite(palette[pixels[y * pitch + x]], 1, 3, file) != 3) {
+                std::fclose(file);
+                return -1;
+            }
     return std::fclose(file);
 }

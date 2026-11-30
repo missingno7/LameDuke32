@@ -15,21 +15,10 @@
 #include "pragmas.h"
 #include "ld_compat.h"
 #include "ld_render_effects.h"
-
-/* The historical renderer keeps its 320x200 indexed path and VGA planar
-   drawing routines. Presentation converts the legacy planar pages only at
-   the native display boundary. */
-extern int ld_video_init(void);
-extern void ld_video_present(const unsigned char *pixels);
-extern void ld_video_present_size(const unsigned char *pixels, unsigned width, unsigned height);
-extern void ld_video_set_size(unsigned width, unsigned height);
-extern void ld_video_palette16(const unsigned char *dac16);
-extern void ld_video_palette(const unsigned char *rgb6);
-extern unsigned char *ld_framebuffer(void);
+#include <math.h>
 
 #define MAXCLIPNUM 512
 #define MAXTILEFILES 256
-#define MAXYSAVES (MAXXDIM*MAXSPRITES)>>6
 #define MAXWALLSB 4096
 #define MAXCLIPDIST 1024
 
@@ -42,10 +31,11 @@ char picsiz[MAXTILES], tilefilenum[MAXTILES];
 long walsiz[MAXTILES], tilefileoffs[MAXTILES];
 
 long cachesize = 0, artsize = 0;
+static size_t art_capacity;
 static long cachelistplc, cachelistend, cacheplc;
 static long cachelist[MAXTILES], cachelistoffs[MAXTILES];
 
-static short radarang[MAXXDIM], radarang2[MAXXDIM];
+static short radarang[LD_CLASSIC_WIDTH], *radarang2;
 static long tantable[1024], sqrtable[2048];
 static char britable[16][64];
 char textfont[1024], smalltextfont[1024];
@@ -56,25 +46,41 @@ static short p2[MAXWALLSB], thesector[MAXWALLSB], thewall[MAXWALLSB];
 
 static short bunchfirst[MAXWALLSB], bunchlast[MAXWALLSB];
 
-static short smost[MAXYSAVES], smostcnt;
-static short smoststart[MAXWALLSB], smostwall[MAXWALLSB], smostwallcnt;
+static short *smost;
+static long smostcnt, smost_capacity, smost_limit;
+static long smoststart[MAXWALLSB];
+static short smostwall[MAXWALLSB], smostwallcnt;
 
 static short maskwall[MAXWALLSB], maskwallcnt;
 static long spritex[MAXSPRITES], spritey[MAXSPRITES];
 
-static long umost[MAXXDIM], dmost[MAXXDIM];
-static long uplc[MAXXDIM], dplc[MAXXDIM];
-static long uwall[MAXXDIM], dwall[MAXXDIM];
-static long swplc[MAXXDIM], lplc[MAXXDIM];
-static long swall[MAXXDIM], lwall[MAXXDIM+1];
-static long xdimen, xdimenscale, xdimscale, xdimenoffs;
+static long *umost, *dmost;
+static long *uplc, *dplc;
+static long *uwall, *dwall;
+static long *swplc, *lplc;
+static long *swall, *lwall;
+static long *startumost, *startdmost;
+static long xdimen, xdimenscale, xdimscale;
+static long projection_height, focal_width, viewingrange, sprite_xscale;
+static long horizon_scale, plane_pixel_scale;
+static long capacity_width, capacity_height;
+static double fov_tangent = 1.0;
+static const ld_render_target *target;
+static const ld_render_target logical_target = {
+    LD_CLASSIC_WIDTH, LD_CLASSIC_HEIGHT, LD_CLASSIC_PITCH, NULL, NULL
+};
+static unsigned char camera_pixels[LD_CAMERA_SIZE * LD_CAMERA_SIZE];
+static long camera_rows[LD_CAMERA_SIZE];
+static const ld_render_target camera_target = {
+    LD_CAMERA_SIZE, LD_CAMERA_SIZE, LD_CAMERA_SIZE, camera_rows, camera_pixels
+};
 #define halfxdimen (xdimen>>1)
 long windowx1, windowy1, windowx2, windowy2;
 static long ydimen, viewoffset;
 static long ytop, ybot;
 
 static long rxi[8], ryi[8], rzi[8], rxi2[8], ryi2[8], rzi2[8];
-static long xsi[8], ysi[8], horizlookup[1024];
+static long xsi[8], ysi[8];
 
 static long globalposx, globalposy, globalposz, globalhoriz, dahorizbak;
 static short globalang, globalcursectnum;
@@ -92,18 +98,16 @@ long page;
 #define chainoffset ((intptr_t)(0xa0000L+(page<<14)))
 
 static char vesapageshift, curpag = 0, tsengdriver = 0;
-static long ooption0, stereopage, stereofps = 0;
-static long stereowidth, stereopixelwidth;
 static long curbrightness = 0;
 
 static short sectorborder[256], sectorbordercnt;
-static char *screen = NULL, tablesloaded = 0;
+static char tablesloaded = 0;
 intptr_t frameplace;
 long pageoffset, ydim16, qsetmode = 0;
 long startposx, startposy, startposz;
 short startang, startsectnum;
 short pointhighlight, linehighlight, highlightcnt;
-static long lastx[MAXYDIM+2];
+static long *lastx;
 char palette[768], paletteloaded;
 char *transluc = NULL, translucloaded = 0;
 
@@ -113,7 +117,8 @@ static long clipx2[MAXCLIPNUM], clipy2[MAXCLIPNUM];
 static short clipsectorlist[MAXCLIPNUM], clipsectnum;
 static short clipobjectval[MAXCLIPNUM];
 
-short numscans, numhits, numbunches;
+short numscans, numbunches;
+static long numhits;
 static short posfil, capturecount, hitcnt;
 
 static char pcxheader[128] =
@@ -153,11 +158,116 @@ static char artfilename[20];
 static long localtilestart[MAXTILEFILES], localtileend[MAXTILEFILES];
 static long numtilefiles, artfil, artfilnum;
 
+static void *render_alloc(size_t count, size_t element)
+{
+    if (count > SIZE_MAX / element)
+        ld_fatal("render buffer extent overflow");
+    void *data = calloc(count, element);
+    if (!data)
+        ld_fatal("cannot allocate render buffers");
+    return data;
+}
+
+const ld_render_target *ld_render_target_current(void)
+{
+    return target;
+}
+
+static size_t target_bytes(void)
+{
+    return (size_t)target->pitch * target->height;
+}
+
+static long raster_row(long y)
+{
+    if (!target->rows || (unsigned long)y >= (unsigned long)target->height)
+        ld_fatal("raster row outside target");
+    return target->rows[y];
+}
+
+static intptr_t raster_address(long x, long y)
+{
+    return FP_OFF(target->pixels) + raster_row(y) + x;
+}
+
+static intptr_t raster_tile(short tile)
+{
+	const ld_render_target *output = ld_video_target();
+	int classic = output->width == LD_CLASSIC_WIDTH && output->height == LD_CLASSIC_HEIGHT &&
+	              fov_tangent == 1.0;
+	size_t arena_extent = classic && (uintptr_t)waloff[tile] - (uintptr_t)pic < art_capacity ?
+	                      art_capacity : 0;
+	ld_raster_bind_tile(waloff[tile], walsiz[tile], tilesizy[tile], FP_OFF(pic), arena_extent);
+	return waloff[tile];
+}
+
+static intptr_t raster_view(long x, long y)
+{
+    return raster_address(x + windowx1, y + windowy1 - startumost[0]);
+}
+
+void ld_render_configure_fov(double degrees)
+{
+    fov_tangent = degrees == 90.0 ? 1.0 : tan(degrees * (3.14159265358979323846 / 360.0));
+}
+
+int ld_render_classic_projection(void)
+{
+    return target != ld_video_target() ||
+        (target->width == LD_CLASSIC_WIDTH && target->height == LD_CLASSIC_HEIGHT &&
+         fov_tangent == 1.0);
+}
+
+static long plane_vertical_focal(void)
+{
+    return ld_render_classic_projection() ? LD_CLASSIC_WIDTH / 2 :
+           mulscale(LD_CLASSIC_WIDTH / 2, xdimenscale, 16);
+}
+
+static long plane_top_delta(void)
+{
+    return (ld_render_classic_projection() ? dahorizbak : globalhoriz) - ytop;
+}
+
+static long plane_bottom_delta(void)
+{
+    return ybot - (ld_render_classic_projection() ? dahorizbak : globalhoriz);
+}
+
+void setview(long x1, long y1, long x2, long y2);
+
+static void use_target(const ld_render_target *next)
+{
+    if (target == next)
+        return;
+    target = next;
+    setvlinebpl(target->pitch);
+    ld_raster_bind_target(target);
+    setview(0, 0, target->width - 1, target->height - 1);
+}
+
+void ld_render_use_logical_target(int enabled)
+{
+    use_target(enabled ? &logical_target : ld_video_target());
+}
+
+void ld_render_use_camera_target(int enabled)
+{
+    if (enabled && (fov_tangent != 1.0 || ld_video_target()->width != LD_CLASSIC_WIDTH ||
+                    ld_video_target()->height != LD_CLASSIC_HEIGHT)) {
+        memset(camera_pixels, 0, sizeof(camera_pixels));
+        use_target(&camera_target);
+    }
+    else
+        use_target(ld_video_target());
+}
+
 long totalclocklock;
 static long draw_clock;
 static char draw_visibility;
 static ld_render_visibility view_seen;
 static unsigned char draw_tile_use[LD_VIEW_TILE_BYTES];
+static unsigned char present_tile_use[LD_VIEW_TILE_BYTES];
 static int collecting_visibility;
 static ld_view_wall legacy_walls[MAXWALLS];
 static const ld_view_wall *draw_wall;
@@ -165,6 +275,12 @@ static ld_view_pass *active_pass;
 static long logical_sprite_x[MAXSPRITES];
 static int traversal_only, presenting, verify_visibility;
 static ld_overlay_draw *overlay_commands;
+static ld_ui_anchor ui_anchor;
+
+void ld_render_ui_anchor(ld_ui_anchor anchor)
+{
+    ui_anchor = anchor;
+}
 static unsigned overlay_capacity, overlay_count;
 
 void ld_render_set_presenting(int enabled)
@@ -199,6 +315,7 @@ static void capture_overlay(ld_overlay_draw command)
 {
     if (overlay_count >= overlay_capacity)
         ld_fatal("view overlay command capacity exceeded");
+    command.anchor = ui_anchor;
     overlay_commands[overlay_count++] = command;
 }
 
@@ -222,13 +339,18 @@ int ld_render_tile_used(short tile)
     return (draw_tile_use[tile >> 3] & (1u << (tile & 7))) != 0;
 }
 
+int ld_render_present_tile_used(short tile)
+{
+    return (present_tile_use[tile >> 3] & (1u << (tile & 7))) != 0;
+}
+
 /* Additional proof passes share resident read-only ART and use private
  * buffers for newly loaded and camera tiles. They cannot evict live ART. */
 static int probe_active;
 static intptr_t probe_original_tiles[MAXTILES];
 static short probe_owned_tiles[MAXTILES];
 static unsigned probe_tile_count;
-static unsigned char probe_frame[XDIM * YDIM];
+static unsigned char *probe_frame;
 static unsigned char probe_lava[128 * 128];
 static long probe_window[4], probe_frames;
 
@@ -255,7 +377,7 @@ void ld_render_probe_begin(void)
 {
     probe_active = 1;
     memcpy(probe_original_tiles, waloff, sizeof(waloff));
-    memcpy(probe_frame, screen, sizeof(probe_frame));
+    memcpy(probe_frame, target->pixels, target_bytes());
     if (probe_original_tiles[49] != -1)
         memcpy(probe_lava, (const void *)probe_original_tiles[49], sizeof(probe_lava));
     probe_window[0] = windowx1;
@@ -278,7 +400,7 @@ void ld_render_probe_reset(void)
         free((void *)waloff[tile]);
         waloff[tile] = probe_original_tiles[tile];
     }
-    memcpy(screen, probe_frame, sizeof(probe_frame));
+    memcpy(target->pixels, probe_frame, target_bytes());
     if (windowx1 != probe_window[0] || windowy1 != probe_window[1] ||
         windowx2 != probe_window[2] || windowy2 != probe_window[3])
         setview(probe_window[0], probe_window[1], probe_window[2], probe_window[3]);
@@ -314,8 +436,11 @@ static void publish_visibility(ld_render_visibility *reference, const char *stag
             ld_fatal("logical and classic visibility differ");
         }
     }
-    if (presenting)
+    if (presenting) {
+        for (unsigned i = 0; i < sizeof(present_tile_use); ++i)
+            present_tile_use[i] |= view_seen.tiles[i];
         return;
+    }
     for (unsigned i = 0; i < sizeof(draw_tile_use); ++i)
         draw_tile_use[i] |= view_seen.tiles[i];
     ld_render_effect_visibility(&view_seen);
@@ -356,7 +481,7 @@ void setvmode(long mode)
 {
     if (mode == 0x10) { ld_video_set_size(640, 350); return; }
     if (mode == 0x12) { ld_video_set_size(640, 480); return; }
-    if (mode == 0x13) { ld_video_set_size(320, 200); return; }
+    if (mode == 0x13) { ld_video_set_size(ld_video_target()->width, ld_video_target()->height); return; }
     ld_fatal("Unsupported legacy VGA mode request.");
 }
 
@@ -432,37 +557,7 @@ drawrooms(long daposx, long daposy, long daposz,
 	singlobalang = sintable[globalang&2047];
 
 	dahorizbak = dahoriz;
-	if (xdimen != XDIM)
-		globalhoriz = mulscale(globalhoriz-(YDIM>>1),xdimenscale,16)+(YDIM>>1);
-
-	if (stereofps != 0)
-	{
-		if ((keystatus[0x2a]|keystatus[0x36]) > 0)
-		{
-			if (keystatus[0x1a] > 0) stereopixelwidth--;   //Shift [
-			if (keystatus[0x1b] > 0) stereopixelwidth++;   //Shift ]
-		}
-		else
-		{
-			if (keystatus[0x1a] > 0) stereowidth -= 512;   //[
-			if (keystatus[0x1b] > 0) stereowidth += 512;   //]
-		}
-
-		if (stereopage == 0)
-		{
-			globalposx += mulscale(singlobalang,stereowidth,24);
-			globalposy -= mulscale(cosglobalang,stereowidth,24);
-			if (ooption0 == 6)
-				frameplace = FP_OFF(screen);
-		}
-		else
-		{
-			globalposx -= mulscale(singlobalang,stereowidth,24);
-			globalposy += mulscale(cosglobalang,stereowidth,24);
-			if (ooption0 == 6)
-				frameplace = FP_OFF(screen)+65536;
-		}
-	}
+	globalhoriz = mulscale(dahoriz-(LD_CLASSIC_HEIGHT>>1),horizon_scale,16)+(projection_height>>1);
 
 	clearbuf(FP_OFF(&gotsector[0]),(long)((numsectors+31)>>5),0L);
 	copybuf(FP_OFF(&startumost[0]),FP_OFF(&umost[0]),xdimen);
@@ -547,6 +642,7 @@ void scansector (short sectnum)
 			if ((yp > (4<<8)) || ((flags&48) > 0))
 			{
 				xp = ((ys*cosglobalang-xs*singlobalang)>>6);
+				if (viewingrange != 65536) xp = mulscale(xp, viewingrange, 16);
 				if (yp > (4<<8))
 					spritex[spritesortcnt] = (xdimen<<7)+scale(xp,xdimen<<7,yp);
 				spritepicnum[spritesortcnt] = sprite[z].picnum;
@@ -736,7 +832,7 @@ void calcwalls(short bunch)
 		hplc2 = (65536*2048)/yb2[z];
 		hinc = (hplc2-hplc)/(xb2[z]-xb1[z]+1);
 
-		if (xdimen != XDIM)
+		if (xdimenscale != 65536)
 		{
 			hplc = mulscale(hplc,xdimenscale,16);
 			hinc = mulscale(hinc,xdimenscale,16);
@@ -892,7 +988,7 @@ void calcwalls(short bunch)
 								uwall[j] = umost[j];
 								dwall[j] = uplc[j];
 								swplc[j] = xdimenscale;
-								lplc[j] = (((((((scalej-halfxdimen)<<9)/xdimen)+globalang)&2047)>>k)<<6);
+								lplc[j] = (((((((scalej-halfxdimen)<<9)/focal_width)+globalang)&2047)>>k)<<6);
 							}
 							break;
 						case 1:
@@ -910,7 +1006,7 @@ void calcwalls(short bunch)
 								uwall[j] = umost[j];
 								dwall[j] = uplc[j];
 								swplc[j] = divscale(16384L,(long)sintable[(radarang2[j]+2560)&2047],16);
-								if (xdimen != XDIM)
+								if (xdimenscale != 65536)
 									swplc[j] = mulscale(swplc[j],xdimenscale,16);
 								lplc[j] = ((((radarang2[j]+globalang)&2047)>>k)<<6);
 							}
@@ -1027,7 +1123,7 @@ void calcwalls(short bunch)
 								uwall[j] = dplc[j];
 								dwall[j] = dmost[j];
 								swplc[j] = xdimenscale;
-								lplc[j] = (((((((scalej-halfxdimen)<<9)/xdimen)+globalang)&2047)>>k)<<6);
+								lplc[j] = (((((((scalej-halfxdimen)<<9)/focal_width)+globalang)&2047)>>k)<<6);
 							}
 							break;
 						case 1:
@@ -1045,7 +1141,7 @@ void calcwalls(short bunch)
 								uwall[j] = dplc[j];
 								dwall[j] = dmost[j];
 								swplc[j] = divscale(16384L,(long)sintable[(radarang2[j]+2560)&2047],16);
-								if (xdimen != XDIM)
+								if (xdimenscale != 65536)
 									swplc[j] = mulscale(swplc[j],xdimenscale,16);
 								lplc[j] = ((((radarang2[j]+globalang)&2047)>>k)<<6);
 							}
@@ -1186,7 +1282,7 @@ void drawalls(short bunch)
 
 					if ((sector[nextsectnum].ceilingz < sector[sectnum].ceilingz))
 					{
-						if (smostcnt+xb2[z]-xb1[z]+1 < MAXYSAVES)
+						if (smostcnt+xb2[z]-xb1[z]+1 < smost_limit)
 						{
 							smoststart[smostwallcnt] = smostcnt;
 							smostwall[smostwallcnt++] = z+16384;   //16384 for umost
@@ -1237,7 +1333,7 @@ void drawalls(short bunch)
 
 					if ((globalposz < sector[nextsectnum].ceilingz))
 					{
-						if (smostcnt+xb2[z]-xb1[z]+1 < MAXYSAVES)
+						if (smostcnt+xb2[z]-xb1[z]+1 < smost_limit)
 						{
 							smoststart[smostwallcnt] = smostcnt;
 							smostwall[smostwallcnt++] = z+16384;   //16384 for umost
@@ -1260,7 +1356,7 @@ void drawalls(short bunch)
 
 					if ((sector[nextsectnum].floorz > sector[sectnum].floorz))
 					{
-						if (smostcnt+xb2[z]-xb1[z]+1 < MAXYSAVES)
+						if (smostcnt+xb2[z]-xb1[z]+1 < smost_limit)
 						{
 							smoststart[smostwallcnt] = smostcnt;
 							smostwall[smostwallcnt++] = z+32768;   //32768 for dmost
@@ -1323,7 +1419,7 @@ void drawalls(short bunch)
 
 					if ((globalposz > sector[nextsectnum].floorz))
 					{
-						if (smostcnt+xb2[z]-xb1[z]+1 < MAXYSAVES)
+						if (smostcnt+xb2[z]-xb1[z]+1 < smost_limit)
 						{
 							smoststart[smostwallcnt] = smostcnt;
 							smostwall[smostwallcnt++] = z+32768;   //32768 for dmost
@@ -1403,7 +1499,11 @@ addboxlinum(short sectore, short walle)
 	yp1 = doublemulscale(x1,cosglobalang,y1,singlobalang,14);
 	xp2 = doublemulscale(y2,cosglobalang,-x2,singlobalang,14);
 	yp2 = doublemulscale(x2,cosglobalang,y2,singlobalang,14);
-	if (xp1*yp2 > xp2*yp1) return(0);
+	if (!ld_render_classic_projection()) {
+		xp1 = mulscale(xp1, viewingrange, 16);
+		xp2 = mulscale(xp2, viewingrange, 16);
+		if ((int64_t)xp1*yp2 > (int64_t)xp2*yp1) return 0;
+	} else if (xp1*yp2 > xp2*yp1) return 0;
 	if ((yp1 <= 0) && (yp2 <= 0)) return(0);
 
 	if (-yp1 <= xp1)
@@ -1477,7 +1577,7 @@ void ceilscan (long x1, long x2, short sectnum)
 	note_tile_use(globalpicnum);
 	if (traversal_only) return;
 	if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
-	globalbufplc = waloff[globalpicnum];
+	globalbufplc = raster_tile(globalpicnum);
 	globalshade = (long)sector[sectnum].ceilingshade;
 	globalorientation = (long)sector[sectnum].ceilingstat;
 	globalxpanning = (((long)sector[sectnum].ceilingxpanning)<<24);
@@ -1612,7 +1712,7 @@ void florscan (long x1, long x2, short sectnum)
 	note_tile_use(globalpicnum);
 	if (traversal_only) return;
 	if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
-	globalbufplc = waloff[globalpicnum];
+	globalbufplc = raster_tile(globalpicnum);
 	globalshade = (long)sector[sectnum].floorshade;
 	globalorientation = (long)sector[sectnum].floorstat;
 	globalxpanning = (((long)sector[sectnum].floorxpanning)<<24);
@@ -1748,6 +1848,7 @@ void wallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lwal)
 	note_tile_use(globalpicnum);
 	if (traversal_only) return;
 	if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
+	intptr_t texture = raster_tile(globalpicnum);
 
 	if ((globalorientation&256) > 0)
 		globalyscale = -globalyscale, globalzd = -globalzd;
@@ -1781,7 +1882,7 @@ void wallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lwal)
 	do
 	{
 		x = startx;
-		while ((umost[x] > dmost[x]) && (x <= x2))
+		while ((x <= x2) && (umost[x] > dmost[x]))
 			x += xinc;
 		while (x <= x2-xinc3)
 		{
@@ -1797,16 +1898,20 @@ void wallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lwal)
 
 				vince[z] = divscale(65536L,swal[dax],16);
 
-				shade = (vince[z]>>(draw_visibility+2))+globalshade;
+				shade = ld_render_classic_projection() ? vince[z] : mulscale(vince[z], xdimenscale, 16);
+				shade = (shade>>(draw_visibility+2))+globalshade;
 				if (shade < 0) shade = 0;
 				if (shade >= numpalookups) shade = numpalookups-1;
 				palookupoffse[z] = FP_OFF(palookup[globalpal])+(shade<<8);
 
 				vince[z] *= globalyscale;
 				linum = (lwal[dax]>>6) + globalxpanning;
-				if (xnice == 0) linum %= tilesizx[globalpicnum]; else linum &= (tilesizx[globalpicnum]-1);
+				if (xnice == 0) {
+					linum %= tilesizx[globalpicnum];
+					if (linum < 0 && !ld_render_classic_projection()) linum += tilesizx[globalpicnum];
+				} else linum &= (tilesizx[globalpicnum]-1);
 				if (ynice == 0) linum *= tilesizy[globalpicnum]; else linum <<= (picsiz[globalpicnum]>>4);
-				bufplce[z] = waloff[globalpicnum]+linum;
+				bufplce[z] = texture+linum;
 
 				vplce[z] = globalzd + optimul(vince[z],y1ve[z]-globalhoriz+1);
 
@@ -1830,10 +1935,7 @@ void wallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lwal)
 						{
 							if (option[0] == 0)
 								p = mul80(y1ve[z])+((x+viewoffset)>>2)+z+0xa0000+(page<<14);
-							else if (option[0] != 7)
-								p = mul320(y1ve[z])+x+z+frameplace+viewoffset;
-							else
-								p = mul640(y1ve[z])+x+z+frameplace+viewoffset;
+							else p = raster_view(x+z, y1ve[z]);
 							vlineasm1(vince[z],palookupoffse[z],((y2ve[z]-y1ve[z])<<8)+globalshiftval,vplce[z],bufplce[z],p);
 						}
 				}
@@ -1844,10 +1946,7 @@ void wallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lwal)
 					{
 						if (option[0] == 0)
 							p = mul80(y1ve[z])+((x+viewoffset)>>2)+z+0xa0000+(page<<14);
-						else if (option[0] != 7)
-							p = mul320(y1ve[z])+x+z+frameplace+viewoffset;
-						else
-							p = mul640(y1ve[z])+x+z+frameplace+viewoffset;
+						else p = raster_view(x+z, y1ve[z]);
 						vplce[z] = vlineasm1(vince[z],palookupoffse[z],((u4-y1ve[z])<<8)+globalshiftval,vplce[z],bufplce[z],p);
 					}
 
@@ -1856,10 +1955,7 @@ void wallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lwal)
 					{
 						if (option[0] == 0)
 							p = mul80(u4+1)+((x+viewoffset)>>2)+0xa0000+(page<<14);
-						else if (option[0] != 7)
-							p = mul320(u4+1)+x+frameplace+viewoffset;
-						else
-							p = mul640(u4+1)+x+frameplace+viewoffset;
+						else p = raster_view(x, u4+1);
 						p = vlineasm4(vplce,vince,((d4-u4)<<8)-256+globalshiftval,bufplce,palookupoffse,p);
 					}
 
@@ -1885,25 +1981,26 @@ void wallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lwal)
 				{
 					vinc = divscale(65536L,swal[x],16);
 
-					shade = (vinc>>(draw_visibility+2))+globalshade;
+					shade = ld_render_classic_projection() ? vinc : mulscale(vinc, xdimenscale, 16);
+					shade = (shade>>(draw_visibility+2))+globalshade;
 					if (shade < 0) shade = 0;
 					if (shade >= numpalookups) shade = numpalookups-1;
 					vinc *= globalyscale;
 					palookupoffs = FP_OFF(palookup[globalpal])+(shade<<8);
 
 					linum = (lwal[x]>>6) + globalxpanning;
-					if (xnice == 0) linum %= tilesizx[globalpicnum]; else linum &= (tilesizx[globalpicnum]-1);
+					if (xnice == 0) {
+					linum %= tilesizx[globalpicnum];
+					if (linum < 0 && !ld_render_classic_projection()) linum += tilesizx[globalpicnum];
+				} else linum &= (tilesizx[globalpicnum]-1);
 					if (ynice == 0) linum *= tilesizy[globalpicnum]; else linum <<= (picsiz[globalpicnum]>>4);
-					bufplc = waloff[globalpicnum]+linum;
+					bufplc = texture+linum;
 
 					vplc = globalzd + optimul(vinc,y1v-globalhoriz+1);
 
 					if (option[0] == 0)
 						p = mul80(y1v)+((x+viewoffset)>>2)+0xa0000+(page<<14);
-					else if (option[0] != 7)
-						p = mul320(y1v)+x+frameplace+viewoffset;
-					else
-						p = mul640(y1v)+x+frameplace+viewoffset;
+					else p = raster_view(x, y1v);
 					vlineasm1(vinc,palookupoffs,((y2v-y1v)<<8)+globalshiftval,vplc,bufplc,p);
 				}
 			}
@@ -1945,6 +2042,7 @@ void maskwallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lw
 	note_tile_use(globalpicnum);
 	if (traversal_only) return;
 	if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
+	intptr_t texture = raster_tile(globalpicnum);
 
 	if ((globalorientation&256) > 0)
 		globalyscale = -globalyscale, globalzd = -globalzd;
@@ -1972,7 +2070,7 @@ void maskwallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lw
 	do
 	{
 		x = startx;
-		while ((umost[x] > dmost[x]) && (x <= x2))
+		while ((x <= x2) && (umost[x] > dmost[x]))
 			x += xinc;
 		while (x <= x2-xinc3)
 		{
@@ -1996,7 +2094,8 @@ void maskwallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lw
 
 				vince[z] = divscale(65536L,swal[dax],16);
 
-				shade = (vince[z]>>(draw_visibility+2))+globalshade;
+				shade = ld_render_classic_projection() ? vince[z] : mulscale(vince[z], xdimenscale, 16);
+				shade = (shade>>(draw_visibility+2))+globalshade;
 				if (shade < 0) shade = 0;
 				if (shade >= numpalookups) shade = numpalookups-1;
 				palookupoffse[z] = FP_OFF(palookup[globalpal]) + (shade<<8);
@@ -2012,7 +2111,7 @@ void maskwallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lw
 					linum *= tilesizy[globalpicnum];
 				else
 					linum <<= (picsiz[globalpicnum]>>4);
-				bufplce[z] = waloff[globalpicnum]+linum;
+				bufplce[z] = texture+linum;
 
 				vplce[z] = globalzd + vince[z]*(y1ve[z]-globalhoriz+1);
 
@@ -2036,10 +2135,7 @@ void maskwallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lw
 					{
 						if (option[0] == 0)
 							p = mul80(y1ve[z])+((x+viewoffset)>>2)+z+0xa0000+(page<<14);
-						else if (option[0] != 7)
-							p = mul320(y1ve[z])+x+z+frameplace+viewoffset;
-						else
-							p = mul640(y1ve[z])+x+z+frameplace+viewoffset;
+						else p = raster_view(x+z, y1ve[z]);
 						mvlineasm1(vince[z],palookupoffse[z],(((long)(y2ve[z]-y1ve[z]))<<8)+globalshiftval,vplce[z],bufplce[z],p);
 					}
 				}
@@ -2050,10 +2146,7 @@ void maskwallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lw
 					{
 						if (option[0] == 0)
 							p = mul80(y1ve[z])+((x+viewoffset)>>2)+z+0xa0000+(page<<14);
-						else if (option[0] != 7)
-							p = mul320(y1ve[z])+x+z+frameplace+viewoffset;
-						else
-							p = mul640(y1ve[z])+x+z+frameplace+viewoffset;
+						else p = raster_view(x+z, y1ve[z]);
 						vplce[z] = mvlineasm1(vince[z],palookupoffse[z],(((long)(u4-y1ve[z]))<<8)+globalshiftval,vplce[z],bufplce[z],p);
 					}
 
@@ -2062,10 +2155,7 @@ void maskwallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lw
 					{
 						if (option[0] == 0)
 							p = mul80(u4+1)+((x+viewoffset)>>2)+0xa0000+(page<<14);
-						else if (option[0] != 7)
-							p = mul320(u4+1)+x+frameplace+viewoffset;
-						else
-							p = mul640(u4+1)+x+frameplace+viewoffset;
+						else p = raster_view(x, u4+1);
 						p = mvlineasm4(vplce,vince,((d4-u4-1)<<8)+globalshiftval,bufplce,palookupoffse,p);
 					}
 
@@ -2092,7 +2182,8 @@ void maskwallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lw
 				{
 					vinc = divscale(65536L,swal[x],16);
 
-					shade = (vinc>>(draw_visibility+2))+globalshade;
+					shade = ld_render_classic_projection() ? vinc : mulscale(vinc, xdimenscale, 16);
+					shade = (shade>>(draw_visibility+2))+globalshade;
 					if (shade < 0) shade = 0;
 					if (shade >= numpalookups) shade = numpalookups-1;
 					palookupoffs = FP_OFF(palookup[globalpal]) + (shade<<8);
@@ -2108,16 +2199,13 @@ void maskwallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lw
 					  linum *= tilesizy[globalpicnum];
 					else
 						linum <<= (picsiz[globalpicnum]>>4);
-					bufplc = waloff[globalpicnum]+linum;
+					bufplc = texture+linum;
 
 					vplc = globalzd + vinc*(y1v-globalhoriz+1);
 
 					if (option[0] == 0)
 						p = mul80(y1v)+((x+viewoffset)>>2)+0xa0000+(page<<14);
-					else if (option[0] != 7)
-						p = mul320(y1v)+x+frameplace+viewoffset;
-					else
-						p = mul640(y1v)+x+frameplace+viewoffset;
+					else p = raster_view(x, y1v);
 					mvlineasm1(vinc,palookupoffs,(((long)(y2v-y1v))<<8)+globalshiftval,vplc,bufplc,p);
 				}
 			}
@@ -2159,7 +2247,7 @@ void transmaskwallscan(long x1, long x2)
 			koutpw(0x3ce,4+((((short)plane)&3)<<8));
 
 			x = startx;
-			while ((umost[x] > dmost[x]) && (x <= x2)) x += 4;
+			while ((x <= x2) && (umost[x] > dmost[x])) x += 4;
 
 			while (x <= x2) transmaskvline(x), x += 4;
 
@@ -2171,7 +2259,7 @@ void transmaskwallscan(long x1, long x2)
 	else
 	{
 		x = x1;
-		while ((umost[x] > dmost[x]) && (x <= x2)) x++;
+		while ((x <= x2) && (umost[x] > dmost[x])) x++;
 
 		while (x <= x2) transmaskvline(x), x++;
 	}
@@ -2192,7 +2280,7 @@ loadtables()
 		{
 			read(fil,&sintable[0],4096);
 			read(fil,&tantable[0],4096);
-			read(fil,&radarang[0],640);
+			read(fil, radarang, sizeof(radarang));
 			read(fil,&textfont[0],1024);
 			read(fil,&smalltextfont[0],1024);
 			read(fil,&britable[0],1024);
@@ -2285,13 +2373,13 @@ loadpalette()
 
 void setgamemode()
 {
-    if (qsetmode != 200)
+    if (qsetmode != LD_LINEAR_MODE)
     {
-        ld_video_set_size(320, 200);
+        ld_video_set_size(ld_video_target()->width, ld_video_target()->height);
         option[0] = 1;
         setbrightness((char)curbrightness);
     }
-    qsetmode = 200;
+    qsetmode = LD_LINEAR_MODE;
 }
 
 void hline (long xl, long xr, long yp, short sectnum)
@@ -2302,20 +2390,20 @@ void hline (long xl, long xr, long yp, short sectnum)
 
 	if (xl > xr) return;
 	if (yp == globalhoriz-1)
-		r = divscale(globalzd,160L,14);
+		r = divscale(globalzd, LD_CLASSIC_WIDTH/2, 14);
 	else
-		r = divscale(globalzd,320L*klabs(globalhoriz-1-yp),14);
+		r = divscale(globalzd, LD_CLASSIC_WIDTH*klabs(globalhoriz-1-yp), 14);
 	xinc = mulscale(r,singlobalang,4);
 	yinc = mulscale(r,cosglobalang,4);
-	x = xinc*xl - (xinc+yinc)*(xdimen>>1) + (globalposx<<20);
-	y = yinc*xl + (xinc-yinc)*(xdimen>>1) - (globalposy<<20);
+	x = xinc*(xl-halfxdimen) - yinc*(focal_width>>1) + (globalposx<<20);
+	y = yinc*(xl-halfxdimen) + xinc*(focal_width>>1) - (globalposy<<20);
 
 	if ((globalorientation&0x74) > 0)
 	{
 		if ((globalorientation&0x40) > 0)
 		{
-			tempx = mulscale(xinc,xl-(xdimen>>1),8) - mulscale(yinc,xdimen>>1,8) - globalx1;
-			tempy = -mulscale(yinc,xl-(xdimen>>1),8) - mulscale(xinc,xdimen>>1,8) - globaly1;
+			tempx = mulscale(xinc,xl-(xdimen>>1),8) - mulscale(yinc,focal_width>>1,8) - globalx1;
+			tempy = -mulscale(yinc,xl-(xdimen>>1),8) - mulscale(xinc,focal_width>>1,8) - globaly1;
 			x = mulscale(globalx2,tempx,12) + mulscale(tempy,globaly2,12);
 			y = mulscale(globalx2,tempy,12) - mulscale(tempx,globaly2,12);
 			tempx = xinc;
@@ -2342,6 +2430,7 @@ void hline (long xl, long xr, long yp, short sectnum)
 	x += globalxpanning;
 	y += globalypanning;
 
+	if (!ld_render_classic_projection()) r = mulscale(r, xdimenscale, 16);
 	shade = (klabs(r)>>draw_visibility)+globalshade;
 	if (shade < 0) shade = 0;
 	if (shade >= numpalookups) shade = numpalookups-1;
@@ -2355,10 +2444,7 @@ void hline (long xl, long xr, long yp, short sectnum)
 		hchainasm64((long)(((xr+1)&3)<<8)+((xl+viewoffset)&3),y,shade<<8,0L,x,p);
 		return;
 	}
-	if (option[0] != 7)
-		p = mul320(yp)+xl+frameplace+viewoffset;
-	else
-		p = mul640(yp)+xl+frameplace+viewoffset;
+	p = raster_view(xl, yp);
 	asm3 = xr-xl+1;
 	hlineasm64(0L,0L,shade,y,x,p);
 }
@@ -2383,7 +2469,8 @@ void transmaskvline (long x)
 
 	vinc = divscale(65536L,swall[x],16);
 
-	shade = (vinc>>(draw_visibility+2))+globalshade;
+	shade = ld_render_classic_projection() ? vinc : mulscale(vinc, xdimenscale, 16);
+	shade = (shade>>(draw_visibility+2))+globalshade;
 	if (shade < 0) shade = 0;
 	if (shade >= numpalookups) shade = numpalookups-1;
 	palookupoffs = FP_OFF(palookup[globalpal]) + (shade<<8);
@@ -2394,14 +2481,11 @@ void transmaskvline (long x)
 	linum = (lwall[x]>>6) + globalxpanning;
 	linum = (linum%tilesizx[globalpicnum])*tilesizy[globalpicnum];
 	if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
-	bufplc = waloff[globalpicnum]+linum;
+	bufplc = raster_tile(globalpicnum)+linum;
 
 	if (option[0] == 0)
 		p = mul80(y1v)+((x+viewoffset)>>2)+0xa0000+(page<<14);
-	else if (option[0] != 7)
-		p = mul320(y1v)+x+frameplace+viewoffset;
-	else
-		p = mul640(y1v)+x+frameplace+viewoffset;
+	else p = raster_view(x, y1v);
 
 	if (translucloaded == 0)
 		mvlineasm1(vinc,palookupoffs,(((long)(y2v-y1v))<<8)+globalshiftval,vplc,bufplc,p);
@@ -2421,26 +2505,38 @@ void initengine()
         ld_fatal("Unable to initialize the native software display.");
         return;
     }
-    screen = (char *)ld_framebuffer();
-    if (screen == NULL)
-    {
-        ld_fatal("Native software display returned no framebuffer.");
-        return;
-    }
-    frameplace = FP_OFF(screen);
-    setvlinebpl(320);
+    const ld_render_target *main_target = ld_video_target();
+    capacity_width = main_target->width > 640 ? main_target->width : 640;
+    capacity_height = main_target->height > 480 ? main_target->height : 480;
+    smost_capacity = (capacity_width * MAXSPRITES) >> 6;
+    smost = render_alloc(smost_capacity, sizeof(*smost));
+    lastx = render_alloc(capacity_height + 2, sizeof(*lastx));
+    probe_frame = render_alloc((size_t)main_target->pitch * main_target->height, 1);
+    startumost = render_alloc(capacity_width + 1, sizeof(*startumost));
+    startdmost = render_alloc(capacity_width + 1, sizeof(*startdmost));
+    umost = render_alloc(capacity_width + 1, sizeof(*umost));
+    dmost = render_alloc(capacity_width + 1, sizeof(*dmost));
+    uplc = render_alloc(capacity_width + 1, sizeof(*uplc));
+    dplc = render_alloc(capacity_width + 1, sizeof(*dplc));
+    uwall = render_alloc(capacity_width + 1, sizeof(*uwall));
+    dwall = render_alloc(capacity_width + 1, sizeof(*dwall));
+    swplc = render_alloc(capacity_width + 1, sizeof(*swplc));
+    lplc = render_alloc(capacity_width + 1, sizeof(*lplc));
+    swall = render_alloc(capacity_width + 1, sizeof(*swall));
+    lwall = render_alloc(capacity_width + 1, sizeof(*lwall));
+    radarang2 = render_alloc(capacity_width + 1, sizeof(*radarang2));
+    for (i = 0; i < LD_CAMERA_SIZE; ++i)
+        camera_rows[i] = i * camera_target.pitch;
+    frameplace = FP_OFF(main_target->pixels); /* Historical fixture ABI. */
 
     loadtables();
     option[0] = 1;
-    setview(0L,0L,319L,199L);
+    use_target(main_target);
     pskyoff[0] = 0; pskybits = 0;
     parallaxtype = 2; parallaxyoffs = 0L;
     paletteloaded = 0;
-    searchx = halfxdimen; searchy = (YDIM>>1); searchit = 0; searchstat = -1;
+    searchx = halfxdimen; searchy = (projection_height>>1); searchit = 0; searchstat = -1;
     scaredfallz = (64<<8);
-    for(i=0;i<1024;i++)
-        if (i != 511)
-            horizlookup[i] = 65536 / (i-511);
     for(i=0;i<MAXPALOOKUPS;i++)
         palookup[i] = NULL;
     for (i = 0; i < MAXTILES; i++)
@@ -2452,7 +2548,7 @@ void initengine()
     linehighlight = -1;
     highlightcnt = 0;
     moustat = (short)ld_mouse_available();
-    for(i=0;i<=MAXYDIM+1;i++)
+    for(i=0;i<=capacity_height+1;i++)
         lastx[i] = -1L;
     resettiming();
     capturecount = 0;
@@ -2469,24 +2565,52 @@ void uninitengine()
     if (artfil != -1) close(artfil);
     if (transluc != NULL) free(transluc);
     if (pic != NULL) free(pic);
-    /* The framebuffer is owned by the platform layer. */
-    screen = NULL;
+    free(smost);
+    free(lastx);
+    free(probe_frame);
+    free(startumost);
+    free(startdmost);
+    free(umost);
+    free(dmost);
+    free(uplc);
+    free(dplc);
+    free(uwall);
+    free(dwall);
+    free(swplc);
+    free(lplc);
+    free(swall);
+    free(lwall);
+    free(radarang2);
+    target = NULL;
+    ld_raster_bind_target(NULL);
     for(i=0;i<MAXPALOOKUPS;i++)
         if (palookup[i] != NULL)
             free(palookup[i]);
 }
 
+enum {
+	VGA_MAP_WIDTH = 640, VGA_MAP_CENTER_X = VGA_MAP_WIDTH / 2,
+	VGA_MAP_CENTER_Y = LD_CLASSIC_HEIGHT, VGA_MAP_HEIGHT = 350
+};
+
+static int scaled_ui(void);
+static int native_map(void);
+
 void nextpage()
 {
-    if (qsetmode == 200)
+    if (qsetmode == LD_LINEAR_MODE)
         ld_render_effect_present_events();
     ld_render_present_page();
 }
 
 void ld_render_present_page(void)
 {
-    if (qsetmode == 200)
-        ld_video_present((const unsigned char *)screen);
+    if (qsetmode == LD_LINEAR_MODE)
+        ld_video_present(target->pixels);
+    else if (native_map()) {
+        ld_video_palette16((const unsigned char *)vgapal16);
+        ld_video_present(target->pixels);
+    }
     else if (qsetmode == 350 || qsetmode == 480)
     {
         unsigned width = 640, height = (unsigned)qsetmode;
@@ -2689,6 +2813,7 @@ loadpics(char *filename)
 	cachesize = artsize;
 	while ((pic = (char *)malloc(cachesize)) == NULL)
 		cachesize -= 65536L;
+	art_capacity = cachesize;
 
 	for(i=0;i<MAXTILES;i++)
 	{
@@ -2804,6 +2929,23 @@ long getpixel16(long p)
 	return(dat);
 }
 
+static unsigned char capture_pixel(long y, long x, long width, long inverse)
+{
+	if (x >= width) return 0;
+	long index = y * width + x;
+	if (native_map()) return target->pixels[raster_row(y) + x];
+	if (qsetmode == LD_LINEAR_MODE) {
+		if (option[0] != 0) return target->pixels[raster_row(y) + x];
+		koutp(0x3ce,4);
+		koutp(0x3cf,index&3);
+		return readpixel(chainoffset + (index>>2));
+	}
+	unsigned char color = getpixel16(index);
+	if (inverse && ((color & 7) == 0 || (color & 7) == 7)) color ^= 15;
+	return color;
+}
+
+
 #pragma intrinsic(strcpy)
 screencapture()
 {
@@ -2825,118 +2967,32 @@ screencapture()
 		return(-1);
 	}
 
-	if (qsetmode == 200)
-	{
-		if (option[0] != 7)
-		{
-			pcxheader[8] = ((320-1)&255); pcxheader[9] = (((320-1)>>8)&255);
-			pcxheader[10] = ((200-1)&255); pcxheader[11] = (((200-1)>>8)&255);
-			pcxheader[12] = (320&255); pcxheader[13] = ((320>>8)&255);
-			pcxheader[14] = (200&255); pcxheader[15] = ((200>>8)&255);
-			pcxheader[66] = (320&255); pcxheader[67] = ((320>>8)&255);
-		}
-		else
-		{
-			pcxheader[8] = ((640-1)&255); pcxheader[9] = (((640-1)>>8)&255);
-			pcxheader[10] = ((480-1)&255); pcxheader[11] = (((480-1)>>8)&255);
-			pcxheader[12] = (640&255); pcxheader[13] = ((640>>8)&255);
-			pcxheader[14] = (480&255); pcxheader[15] = ((480>>8)&255);
-			pcxheader[66] = (640&255); pcxheader[67] = ((640>>8)&255);
-		}
+	int linear = qsetmode == LD_LINEAR_MODE || native_map();
+	long height = linear ? target->height : qsetmode;
+	xres = linear ? target->width : VGA_MAP_WIDTH;
+	long bytes_per_line = (xres + 1) & ~1L;
+	long fields[] = {xres - 1, height - 1, xres, height};
+	for (i = 0; i < 4; ++i) {
+		pcxheader[8 + 2*i] = fields[i] & 255;
+		pcxheader[9 + 2*i] = (fields[i] >> 8) & 255;
 	}
-	else
-	{
-		pcxheader[8] = ((640-1)&255); pcxheader[9] = (((640-1)>>8)&255);
-		pcxheader[10] = ((qsetmode-1)&255); pcxheader[11] = (((qsetmode-1)>>8)&255);
-		pcxheader[12] = (640&255); pcxheader[13] = ((640>>8)&255);
-		pcxheader[14] = (qsetmode&255); pcxheader[15] = ((qsetmode>>8)&255);
-		pcxheader[66] = (640&255); pcxheader[67] = ((640>>8)&255);
-	}
+	pcxheader[66] = bytes_per_line & 255;
+	pcxheader[67] = (bytes_per_line >> 8) & 255;
+	write(fil, pcxheader, sizeof(pcxheader));
 
-	write(fil,&pcxheader[0],128);
-
-	if (qsetmode == 200)
-	{
-		if (option[0] == 0)
-			ptr = (char *)chainoffset;
-		else
-			ptr = (char *)frameplace;
-
-		if (option[0] != 7)
-			{ numbytes = 64000; xres = 320; }
-		else
-			{ numbytes = 640*480; xres = 640; }
-	}
-	else
-	{
-		numbytes = 640 * qsetmode;
-		xres = 640;
-	}
-
+	numbytes = bytes_per_line * height;
 	bufplc = 0;
 	p = 0;
 	while (p < numbytes)
 	{
-		koutp(97,kinp(97)|3);
-
-		if (qsetmode == 200)
-		{
-			/* COMPILER_STEERED: Both display modes may advance to the next byte. */
-			char *nextptr = ptr+1;
-			if (option[0] == 0)
-			{
-				koutp(0x3ce,4); koutp(0x3cf,p&3); col = *ptr;
-				p++; if ((p&3) == 0) ptr = nextptr;
-			}
-			else
-				{ col = *ptr; p++; ptr = nextptr; }
-		}
-		else
-		{
-			col = getpixel16(p);
-			p++;
-			if ((inverseit == 1) && (((col&7) == 0) || ((col&7) == 7))) col ^= 15;
-		}
-
+		long row = p / bytes_per_line;
+		long x = p % bytes_per_line;
+		col = capture_pixel(row, x, xres, inverseit);
 		leng = 1;
-
-		if (qsetmode == 200)
-		{
-			if (option[0] == 0)
-				{ koutp(0x3ce,4); koutp(0x3cf,p&3); ncol = *ptr; }
-			else
-				ncol = *ptr;
-		}
-		else
-		{
-			ncol = getpixel16(p);
-			if ((inverseit == 1) && (((ncol&7) == 0) || ((ncol&7) == 7))) ncol ^= 15;
-		}
-
-		while ((ncol == col) && (p < numbytes) && (leng < 63) && ((p%xres) != 0))
-		{
-			leng++;
-
-			if (qsetmode == 200)
-			{
-				if (option[0] == 0)
-				{
-					p++; if ((p&3) == 0) ptr++;
-					koutp(0x3ce,4); koutp(0x3cf,p&3); ncol = *ptr;
-				}
-				else
-				{
-					p++; ptr++;
-					ncol = *ptr;
-				}
-			}
-			else
-			{
-				p++;
-				ncol = getpixel16(p);
-				if ((inverseit == 1) && (((ncol&7) == 0) || ((ncol&7) == 7))) ncol ^= 15;
-			}
-		}
+		while (x + leng < bytes_per_line && leng < 63 &&
+		       capture_pixel(row, x + leng, xres, inverseit) == col)
+			++leng;
+		p += leng;
 
 		koutp(97,kinp(97)&252);
 
@@ -2967,7 +3023,7 @@ screencapture()
 		bufplc = 0;
 	}
 
-	if (qsetmode == 200)
+	if (qsetmode == LD_LINEAR_MODE)
 	{
 		koutp(0x3c7,0);
 		for(i=0;i<768;i++)
@@ -3044,8 +3100,8 @@ getangle(long xvect, long yvect)
 	if (xvect == yvect) return(256+((xvect<0)<<10));
 	if (xvect == -yvect) return(768+((xvect>0)<<10));
 	if (klabs(xvect) > klabs(yvect))
-		return(((radarang[((yvect*(XDIM>>1))/xvect)+(XDIM>>1)]+((xvect<0)<<10))+2048)&2047);
-	return(((radarang[(XDIM>>1)-((xvect*(XDIM>>1))/yvect)]+512+((yvect<0)<<10))+2048)&2047);
+		return(((radarang[((yvect*(LD_CLASSIC_WIDTH>>1))/xvect)+(LD_CLASSIC_WIDTH>>1)]+((xvect<0)<<10))+2048)&2047);
+	return(((radarang[(LD_CLASSIC_WIDTH>>1)-((xvect*(LD_CLASSIC_WIDTH>>1))/yvect)]+512+((yvect<0)<<10))+2048)&2047);
 }
 
 long ksqrt(long num)
@@ -3132,16 +3188,8 @@ printext(long x, long y, char buffer[42], short tilenum, char invisiblecol)
 		}
 		else
 		{
-			if (option[0] != 7)
-			{
-				startp = mul320(y) + x+frameplace;
-				theyinc = 320;
-			}
-			else
-			{
-				startp = mul640(y) + x+frameplace;
-				theyinc = 640;
-			}
+			startp = raster_address(x, y);
+			theyinc = target->pitch;
 			if (option[0] == 2) koutp(0x3cd,dapage+(dapage<<4));
 			if (option[0] == 3) koutp(0x3ce,0x9), koutp(0x3cf,dapage<<4);
 			if (option[0] == 4) koutp(0x3d4,0x35), koutp(0x3d5,dapage);
@@ -3303,6 +3351,7 @@ void ld_render_pass(ld_view_pass *pass, int logical, int verify)
                 pass->shell_counters[i] = ld_render_shell_counter(i);
         }
     } else {
+        memset(present_tile_use, 0, sizeof(present_tile_use));
         /* Near wall/floor sprites can retain their prior projected X.
          * Preserve that history across windows and repeated rasters. */
         memcpy(logical_sprite_x, spritex, sizeof(logical_sprite_x));
@@ -3381,7 +3430,7 @@ void drawmaskwall(short damaskwallcnt)
 	y2 = (65536*2048)/yb2[z];
 	hplc = y1;
 	hinc = (y2-y1)/(xb2[z]-xb1[z]+1);
-	if (xdimen != XDIM)
+	if (xdimenscale != 65536)
 	{
 		hplc = mulscale(hplc,xdimenscale,16);
 		hinc = mulscale(hinc,xdimenscale,16);
@@ -3481,7 +3530,8 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 	long templong1;
 
 	long cosang, sinang, dax, day;
-	long npoints, npoints2, zz, t, zsgn, zzsgn;
+	long npoints, npoints2, zz, t;
+	int64_t zsgn, zzsgn;
 	long lpoint, lmax, rpoint, rmax, dax1, dax2, y;
 
 	if ((picanm[tilenum]&192) != 0)
@@ -3503,18 +3553,19 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 		if (yp <= (4<<8)) return;
 
 		siz = divscale(131072L,yp,18);
-		if (xdimen != XDIM) siz = mulscale(siz,xdimenscale,16);
+		long sizx = mulscale(siz,sprite_xscale,16);
+		if (xdimenscale != 65536) siz = mulscale(siz,xdimenscale,16);
 
 		xspan = tilesizx[tilenum];
 		yspan = tilesizy[tilenum];
-		xsiz = mulscale(siz,sprite[spritenum].xrepeat*xspan,14);
+		xsiz = mulscale(sizx,sprite[spritenum].xrepeat*xspan,14);
 		ysiz = mulscale(siz,sprite[spritenum].yrepeat*yspan,14);
 
 		if (((tilesizx[tilenum]>>11) >= xsiz) || (yspan >= (ysiz>>1)))
 			return;  //Watch out for divscale overflow
 
 		x1 = xb-(xsiz>>1);
-		templong = mulscale(siz,sprite[spritenum].xrepeat*xoff,14);
+		templong = mulscale(sizx,sprite[spritenum].xrepeat*xoff,14);
 		if ((cstat&4) == 0)
 			x1 -= templong;
 		else
@@ -3541,8 +3592,10 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 		palookupoffs = FP_OFF(palookup[dapalnum]) + (((long)shade)<<8);
 
 		note_tile_use(tilenum);
-		if (!traversal_only && waloff[tilenum] == -1) loadtile(tilenum);
-		tileoffs = waloff[tilenum];
+		if (!traversal_only) {
+			if (waloff[tilenum] == -1) loadtile(tilenum);
+			tileoffs = raster_tile(tilenum);
+		}
 		if (traversal_only && automapping != 1) return;
 
 		yinc = divscale(yspan<<16,ysiz,16);
@@ -3645,10 +3698,7 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 					koutpw(0x3c4,2+(256<<((x+viewoffset)&3)));
 					koutpw(0x3ce,4+(((x+viewoffset)&3)<<8));
 				}
-				else if (option[0] != 7)
-					p = mul320(um) + x+frameplace+viewoffset;
-				else
-					p = mul640(um) + x+frameplace+viewoffset;
+				else p = raster_view(x, um);
 
 				if ((cstat&2) == 0)
 					mvlineasm1(yinc,palookupoffs,((long)(dm-um)<<8)+24,yplc,bufplc,p);
@@ -3759,7 +3809,7 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 		y2 = (2097152*64)/yb2[MAXWALLSB-1];
 		hplc = y1;
 		hinc = (y2-y1)/(xb2[MAXWALLSB-1]-xb1[MAXWALLSB-1]+1);
-		if (xdimen != XDIM)
+		if (xdimenscale != 65536)
 		{
 			hplc = mulscale(hplc,xdimenscale,16);
 			hinc = mulscale(hinc,xdimenscale,16);
@@ -3892,8 +3942,12 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 		rzi[2] = rzi[1]+dax; rxi[2] = rxi[1]+day;
 		rzi[3] = rzi[0]+dax; rxi[3] = rxi[0]+day;
 
+		/* The floor sprite texture basis stays in world coordinates. */
+		long sprite_view_x[4];
+		memcpy(sprite_view_x, rxi, sizeof(sprite_view_x));
+
 			//Put all points on same z
-		ryi[0] = (((sprite[spritenum].z-globalposz)<<4)/XDIM);
+		ryi[0] = (((sprite[spritenum].z-globalposz)<<4)/LD_CLASSIC_WIDTH);
 		if (ryi[0] == 0) return;
 		ryi[1] = ryi[0]; ryi[2] = ryi[0]; ryi[3] = ryi[0];
 
@@ -3919,6 +3973,10 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 		globaly1 = divscale(dax,bot,22);
 		globaly2 = divscale(day,bot,22);
 
+		if (viewingrange != 65536)
+			for (i = 0; i < 4; ++i)
+				rxi[i] = mulscale(sprite_view_x[i], viewingrange, 16);
+
 		if (ryi[0] < 0)   //If ceilsprite is above you, reverse order of points
 		{
 			templong = rxi[1]; rxi[1] = rxi[3]; rxi[3] = templong;
@@ -3942,7 +4000,7 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 			}
 			if ((zsgn^zzsgn) < 0)
 			{
-				t = divscale(zsgn,zsgn-zzsgn,16);
+				t = (long)((zsgn * 65536) / (zsgn-zzsgn));
 				rxi2[npoints2] = rxi[z] + mulscale(t,rxi[zz]-rxi[z],16);
 				ryi2[npoints2] = ryi[z] + mulscale(t,ryi[zz]-ryi[z],16);
 				rzi2[npoints2] = rzi[z] + mulscale(t,rzi[zz]-rzi[z],16);
@@ -3965,7 +4023,7 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 			}
 			if ((zsgn^zzsgn) < 0)
 			{
-				t = divscale(zsgn,zsgn-zzsgn,16);
+				t = (long)((zsgn * 65536) / (zsgn-zzsgn));
 				rxi[npoints] = rxi2[z] + mulscale(t,rxi2[zz]-rxi2[z],16);
 				ryi[npoints] = ryi2[z] + mulscale(t,ryi2[zz]-ryi2[z],16);
 				rzi[npoints] = rzi2[z] + mulscale(t,rzi2[zz]-rzi2[z],16);
@@ -3976,11 +4034,11 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 
 			//Clip edge 3
 		npoints2 = 0;
-		zzsgn = ryi[0]*(XDIM>>1) + (rzi[0]*(dahorizbak-ytop));
+		zzsgn = (int64_t)ryi[0]*plane_vertical_focal() + (int64_t)rzi[0]*plane_top_delta();
 		for(z=0;z<npoints;z++)
 		{
 			zz = z+1; if (zz == npoints) zz = 0;
-			zsgn = zzsgn; zzsgn = ryi[zz]*(XDIM>>1) + (rzi[zz]*(dahorizbak-ytop));
+			zsgn = zzsgn; zzsgn = (int64_t)ryi[zz]*plane_vertical_focal() + (int64_t)rzi[zz]*plane_top_delta();
 			if (zsgn >= 0)
 			{
 				rxi2[npoints2] = rxi[z];
@@ -3990,7 +4048,7 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 			}
 			if ((zsgn^zzsgn) < 0)
 			{
-				t = divscale(zsgn,zsgn-zzsgn,16);
+				t = (long)((zsgn * 65536) / (zsgn-zzsgn));
 				rxi2[npoints2] = rxi[z] + mulscale(t,rxi[zz]-rxi[z],16);
 				ryi2[npoints2] = ryi[z] + mulscale(t,ryi[zz]-ryi[z],16);
 				rzi2[npoints2] = rzi[z] + mulscale(t,rzi[zz]-rzi[z],16);
@@ -4001,11 +4059,11 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 
 			//Clip edge 4
 		npoints = 0;
-		zzsgn = ryi2[0]*(XDIM>>1) - (rzi2[0]*(ybot-dahorizbak));
+		zzsgn = (int64_t)ryi2[0]*plane_vertical_focal() - (int64_t)rzi2[0]*plane_bottom_delta();
 		for(z=0;z<npoints2;z++)
 		{
 			zz = z+1; if (zz == npoints2) zz = 0;
-			zsgn = zzsgn; zzsgn = ryi2[zz]*(XDIM>>1) - (rzi2[zz]*(ybot-dahorizbak));
+			zsgn = zzsgn; zzsgn = (int64_t)ryi2[zz]*plane_vertical_focal() - (int64_t)rzi2[zz]*plane_bottom_delta();
 			if (zsgn <= 0)
 			{
 				rxi[npoints] = rxi2[z];
@@ -4015,7 +4073,7 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 			}
 			if ((zsgn^zzsgn) < 0)
 			{
-				t = divscale(zsgn,zsgn-zzsgn,16);
+				t = (long)((zsgn * 65536) / (zsgn-zzsgn));
 				rxi[npoints] = rxi2[z] + mulscale(t,rxi2[zz]-rxi2[z],16);
 				ryi[npoints] = ryi2[z] + mulscale(t,ryi2[zz]-ryi2[z],16);
 				rzi[npoints] = rzi2[z] + mulscale(t,rzi2[zz]-rzi2[z],16);
@@ -4030,7 +4088,8 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 		for(z=0;z<npoints;z++)
 		{
 			xsi[z] = scale(rxi[z],xdimen<<15,rzi[z]) + (xdimen<<15);
-			ysi[z] = scale(ryi[z],xdimen<<15,rzi[z]) + (globalhoriz<<16);
+			ysi[z] = scale(ryi[z],(ld_render_classic_projection() ? xdimen<<15 :
+			                    mulscale(LD_CLASSIC_WIDTH<<15, xdimenscale, 16)),rzi[z]) + (globalhoriz<<16);
 			if (xsi[z] < 0) xsi[z] = 0;
 			if (xsi[z] > (xdimen<<16)) xsi[z] = (xdimen<<16);
 			if (ysi[z] < ((long)ytop<<16)) ysi[z] = ((long)ytop<<16);
@@ -4151,7 +4210,7 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 		globalpal = dapalnum;
 		if (traversal_only) return;
 		if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
-		globalbufplc = waloff[globalpicnum];
+		globalbufplc = raster_tile(globalpicnum);
 		globalshade = (yp>>(draw_visibility+4))+sprite[spritenum].shade+6;
 		if ((sector[sectnum].ceilingstat&1) > 0)
 			globalshade += ((long)sector[sectnum].ceilingshade);
@@ -4178,9 +4237,9 @@ ceilspritescan (long lx, long rx)
 
 	y1 = umost[lx]; y2 = umost[lx];
 	if (y1 < -1) y1 = -1;
-	if (y1 > YDIM-1) y1 = YDIM-1;
+	if (y1 > ybot-1) y1 = ybot-1;
 	if (y2 < 0) y2 = 0;
-	if (y2 > YDIM) y2 = YDIM;
+	if (y2 > ybot) y2 = ybot;
 	for(x=lx;x<rx;x++)
 	{
 		twall = umost[x];
@@ -4188,9 +4247,9 @@ ceilspritescan (long lx, long rx)
 		if (twall < bwall-1)
 		{
 			if (twall < -1) twall = -1;
-			if (twall > YDIM-1) twall = YDIM-1;
+			if (twall > ybot-1) twall = ybot-1;
 			if (bwall < 0) bwall = 0;
-			if (bwall > YDIM) bwall = YDIM;
+			if (bwall > ybot) bwall = ybot;
 
 			if (twall >= y2)
 			{
@@ -4237,9 +4296,9 @@ ceilspritescan (long lx, long rx)
 			y2 = y1;
 
 			if (y1 < -1) y1 = -1;
-			if (y1 > YDIM-1) y1 = YDIM-1;
+			if (y1 > ybot-1) y1 = ybot-1;
 			if (y2 < 0) y2 = 0;
-			if (y2 > YDIM) y2 = YDIM;
+			if (y2 > ybot) y2 = ybot;
 		}
 	}
 	while (y1 < y2-1)
@@ -4261,7 +4320,8 @@ void ceilspritehline (long x1, long x2, long y)
 
 	if (x2 < x1) return;
 
-	v = mulscale(globalzd,horizlookup[y-globalhoriz+512],16);
+	long distance = y - globalhoriz + 1;
+	v = distance ? mulscale(globalzd, 65536 / distance, 16) : 0;
 	a = v*(xdimen>>1) - globalypanning;
 	b = v*(x1-(xdimen>>1)) - globalxpanning;
 	bx = doublemulscale(globalx1,a,globalx2,b,6);
@@ -4322,15 +4382,86 @@ void ceilspritehline (long x1, long x2, long y)
 	}
 	else
 	{
-		if (option[0] != 7)
-			p = mul320(y)+x1+frameplace+viewoffset;
-		else
-			p = mul640(y)+x1+frameplace+viewoffset;
+		p = raster_view(x1, y);
 
 		if ((globalorientation&2) == 0)
 			mhline(globalbufplc,bx,(x2-x1)<<16,0L,by,p);
 		else
 			thline(globalbufplc,bx,(x2-x1)<<16,0L,by,p);
+	}
+}
+
+/* The authored pixels are 5:6 on the display. Scale the virtual 4:3
+ * canvas in display space, then convert each axis to target pixels. */
+typedef struct {
+	double x, y, sx, sy;
+} ui_transform;
+
+static int scaled_ui(void)
+{
+	return target == ld_video_target() &&
+	       (target->width != LD_UI_WIDTH || target->height != LD_UI_HEIGHT);
+}
+
+static ui_transform ui_mapping(int viewport)
+{
+	double sy = fmin((double)target->height / LD_UI_HEIGHT,
+	                 (double)target->width * 6 / (5 * LD_UI_WIDTH));
+	double sx = sy * 5 / 6;
+	double left = 0, right = target->width, top = 0, bottom = target->height;
+	if (viewport) {
+		left = windowx1;
+		right = windowx2 + 1;
+		top = windowy1;
+		bottom = windowy2 + 1;
+		double view_scale = 1.0 - (target->width - (right-left)) / (sx * LD_UI_WIDTH);
+		if (view_scale < 0.01) view_scale = 0.01;
+		sx *= view_scale;
+		sy *= view_scale;
+	}
+	double x = (left + right - LD_UI_WIDTH * sx) / 2;
+	double y = (top + bottom - LD_UI_HEIGHT * sy) / 2;
+	if (ui_anchor == LD_UI_LEFT || ui_anchor == LD_UI_BOTTOM_LEFT) x = left;
+	if (ui_anchor == LD_UI_RIGHT || ui_anchor == LD_UI_BOTTOM_RIGHT) x = right - LD_UI_WIDTH * sx;
+	if (ui_anchor == LD_UI_BOTTOM || ui_anchor == LD_UI_BOTTOM_LEFT || ui_anchor == LD_UI_BOTTOM_RIGHT)
+		y = bottom - LD_UI_HEIGHT * sy;
+	return (ui_transform){x, y, sx, sy};
+}
+
+static long ui_edge(double value, long lo, long hi)
+{
+	if (value <= lo) return lo;
+	if (value >= hi) return hi;
+	return (long)ceil(value);
+}
+
+static void ui_blit(long x, long y, short tile, intptr_t palette_address, int flags,
+                    long cx1, long cy1, long cx2, long cy2, int permanent)
+{
+	ui_transform map = ui_mapping((flags & 2) != 0);
+	long width = tilesizx[tile], height = tilesizy[tile];
+	double left = map.x + x * map.sx, top = map.y + y * map.sy;
+	long x1 = ui_edge(left, cx1, cx2);
+	long x2 = ui_edge(left + width * map.sx, cx1, cx2);
+	long y1 = ui_edge(top, cy1, cy2);
+	long y2 = ui_edge(top + height * map.sy, cy1, cy2);
+	const unsigned char *pixels = (const unsigned char *)waloff[tile];
+	const unsigned char *colors = (const unsigned char *)palette_address;
+
+	for (long dst_y = y1; dst_y < y2; ++dst_y) {
+		/* The original overwrite begins its source row at the viewport clip. */
+		long source_y = (long)((dst_y - (!permanent && top < cy1 ? cy1 : top)) / map.sy);
+		if ((unsigned long)source_y >= (unsigned long)height) continue;
+		unsigned char *row = target->pixels + target->rows[dst_y];
+		for (long dst_x = x1; dst_x < x2; ++dst_x) {
+			long source_x = (long)((dst_x - left) / map.sx);
+			if ((unsigned long)source_x >= (unsigned long)width) continue;
+			unsigned char color = pixels[source_x * height + source_y];
+			if (color == 255) continue;
+			color = colors[color];
+			row[dst_x] = (flags & 4) && translucloaded ?
+				(unsigned char)transluc[(color << 8) + row[dst_x]] : color;
+		}
 	}
 }
 
@@ -4355,7 +4486,7 @@ void overwritesprite (long thex, long they, short tilenum, signed char shade, ch
 		return;
 	}
 	if (waloff[tilenum] == -1) loadtile(tilenum);
-	tileoffs = waloff[tilenum];
+	tileoffs = raster_tile(tilenum);
 	xsiz = tilesizx[tilenum];
 	ysiz = tilesizy[tilenum];
 
@@ -4366,20 +4497,29 @@ void overwritesprite (long thex, long they, short tilenum, signed char shade, ch
 		x1 -= (signed char)((picanm[tilenum]>>8)&255) + (xsiz>>1);
 		y1 -= (signed char)((picanm[tilenum]>>16)&255) + (ysiz>>1);
 	}
+	if (scaled_ui()) {
+		int viewport = (orientation & 2) != 0;
+		ui_blit(x1, y1, tilenum, palookupoffs, orientation,
+		        viewport ? windowx1 : 0, viewport ? windowy1 : 0,
+		        viewport ? windowx2 + 1 : target->width,
+		        viewport ? windowy2 + 1 : target->height, 0);
+		return;
+	}
+
 	if ((orientation&2) > 0)
 	{
-		if (xdimen != XDIM)
+		if (xdimenscale != 65536)
 		{
-			x1 = ((windowx1+windowx2+1)>>1)+mulscale(x1-(XDIM>>1),xdimenscale,16);
-			y1 = ((windowy1+windowy2+1)>>1)+mulscale(y1-(YDIM>>1),xdimenscale,16);
+			x1 = ((windowx1+windowx2+1)>>1)+mulscale(x1-(LD_CLASSIC_WIDTH>>1),xdimenscale,16);
+			y1 = ((windowy1+windowy2+1)>>1)+mulscale(y1-(LD_CLASSIC_HEIGHT>>1),xdimenscale,16);
 		}
 		else
 		{
-			y1 += ((windowy1+windowy2+1)>>1)-(YDIM>>1);
+			y1 += ((windowy1+windowy2+1)>>1)-(LD_CLASSIC_HEIGHT>>1);
 		}
 	}
 
-	if (((orientation&2) > 0) && (xdimen != XDIM))
+	if (((orientation&2) > 0) && (xdimenscale != 65536))
 	{
 		x2 = x1 + mulscale(xsiz,xdimenscale,16);
 		y2 = y1 + mulscale(ysiz,xdimenscale,16);
@@ -4400,13 +4540,13 @@ void overwritesprite (long thex, long they, short tilenum, signed char shade, ch
 	else
 	{
 		if (lm < 0) lm = 0;
-		if (rm >= XDIM) rm = XDIM-1;
+		if (rm >= target->width) rm = target->width-1;
 	}
 
-	if ((lm > rm) || (rm < 0) || (lm > XDIM))
+	if ((lm > rm) || (rm < 0) || (lm >= target->width))
 		return;
 
-	yoffs = (YDIM>>1)-((windowy1+windowy2+1)>>1);
+	yoffs = (projection_height>>1)-((windowy1+windowy2+1)>>1);
 	if ((orientation&2) > 0)
 		yince = (xdimscale<<8);
 	else
@@ -4416,7 +4556,7 @@ void overwritesprite (long thex, long they, short tilenum, signed char shade, ch
 	{
 		if ((orientation&2) > 0)
 		{
-			if (xdimen == XDIM)
+			if (xdimenscale == 65536)
 				ptr = (char *)(tileoffs+((x-x1)*ysiz));
 			else
 			{
@@ -4438,6 +4578,8 @@ void overwritesprite (long thex, long they, short tilenum, signed char shade, ch
 			if (dm > ybot) dm = ybot;
 		}
 
+		if (dm <= um) continue;
+
 		if (option[0] == 0)
 		{
 			/* COMPILER_STEERED. Add the page after the row and column. */
@@ -4446,8 +4588,7 @@ void overwritesprite (long thex, long they, short tilenum, signed char shade, ch
 		}
 		else
 		{
-			if (option[0] != 7) p = mul320(um)+x+frameplace;
-			else p = mul640(um)+x+frameplace;
+			p = raster_address(x, um);
 		}
 
 		if (dm > um)
@@ -4480,17 +4621,27 @@ void permanentwritesprite (long thex, long they, short tilenum, signed char shad
 	note_tile_use(tilenum);
 	if (overlay_commands) return;
 	if (waloff[tilenum] == -1) loadtile(tilenum);
-	tileoffs = waloff[tilenum];
+	tileoffs = raster_tile(tilenum);
 	xsiz = tilesizx[tilenum];
 	ysiz = tilesizy[tilenum];
 
 	x1 = thex;
 	y1 = they;
+	if (scaled_ui()) {
+		ui_transform map = ui_mapping(0);
+		ui_blit(x1, y1, tilenum, palookupoffs, 0,
+		        ui_edge(map.x + cx1 * map.sx, 0, target->width),
+		        ui_edge(map.y + cy1 * map.sy, 0, target->height),
+		        ui_edge(map.x + (cx2 + 1) * map.sx, 0, target->width),
+		        ui_edge(map.y + (cy2 + 1) * map.sy, 0, target->height), 1);
+		return;
+	}
+
 	x2 = x1 + xsiz;
 	y2 = y1 + ysiz;
 
 	lm = x1; if (lm < 0) lm = 0;
-	rm = x2; if (rm > XDIM) rm = XDIM;
+	rm = x2; if (rm > target->width) rm = target->width;
 	um = y1; if (um < ytop) um = ytop;
 	dm = y2; if (dm > ybot) dm = ybot;
 
@@ -4499,7 +4650,7 @@ void permanentwritesprite (long thex, long they, short tilenum, signed char shad
 	if (um < cy1) um = cy1;
 	if (dm > cy2+1) dm = cy2+1;
 
-	if ((rm < 0) || (lm >= XDIM) || (rm <= lm) || (dm < ytop) || (um >= ybot) || (dm <= um))
+	if ((rm < 0) || (lm >= target->width) || (rm <= lm) || (dm < ytop) || (um >= ybot) || (dm <= um))
 		return;
 
 	for(z=0;z<4;z++)
@@ -4558,10 +4709,7 @@ void permanentwritesprite (long thex, long they, short tilenum, signed char shad
 
 			bufplc = tileoffs + (x-x1)*ysiz + (um-y1);
 
-			if (option[0] != 7)
-				p = mul320(um) + x+frameplace;
-			else
-				p = mul640(um) + x+frameplace;
+			p = raster_address(x, um);
 
 			while (x < rm-3)
 			{
@@ -4593,16 +4741,24 @@ void permanentwritesprite (long thex, long they, short tilenum, signed char shad
 
 }
 
+static void grou_grid_step(long depth, long extent, long offset, long *step, long *distance)
+{
+	int64_t delta = ((int64_t)depth << 16) / extent;
+	int64_t first = delta * offset >> 10;
+	*step = delta > LONG_MAX ? LONG_MAX : (long)delta;
+	*distance = first > LONG_MAX ? LONG_MAX : (long)first;
+}
+
 void grouvline (long xscr, long d1, long d2, short sectnum)
 {
 	char *ptr;
 	signed char shade;
 	/* COMPILER_STEERED. Preserve the indexed array homes in both traversals. */
-	long dist[2];
+	long dist[2] = {LONG_MAX, LONG_MAX};
 	short index;
 	long pinc;
 	short dir[2];
-	long dinc[2], grid[2], lastdist;
+	long dinc[2] = {8, 8}, grid[2], lastdist;
 	intptr_t p, heibufoffs, tilebufoffs;
 	long gx, gy, incr[2], tempx, tempy, x1, y1, y2, x2, sty, stx, cnt, dend;
 	long zoffs, they, um, dm, zx, dat, col;
@@ -4610,9 +4766,14 @@ void grouvline (long xscr, long d1, long d2, short sectnum)
 	d1 >>= 6;
 	d2 >>= 6;
 	if ((d1 <= 0) || (d2 <= 0) || (umost[xscr] >= dmost[xscr])) return;
+	if (!ld_render_classic_projection()) {
+		d1 = mulscale(d1, xdimscale, 16);
+		d2 = mulscale(d2, xdimscale, 16);
+		if (d1 <= 0 || d2 <= 0) return;
+	}
 	d1 = (65536 * 2048) / d1;
 	d2 = (65536 * 2048) / d2;
-	if (xdimen != XDIM)
+	if (ld_render_classic_projection() && xdimenscale != 65536)
 	{
 		d1 = mulscale(d1,xdimenscale,16);
 		d2 = mulscale(d2,xdimenscale,16);
@@ -4624,6 +4785,9 @@ void grouvline (long xscr, long d1, long d2, short sectnum)
 	note_tile_use(sector[sectnum].floorpicnum);
 	note_tile_use(sector[sectnum].floorheinum);
 	if (traversal_only) return;
+	if (walsiz[sector[sectnum].floorpicnum] < 64 * 64 ||
+	    walsiz[sector[sectnum].floorheinum] < 64 * 64)
+		return;
 
 	if (option[0] == 0)
 	{
@@ -4632,26 +4796,19 @@ void grouvline (long xscr, long d1, long d2, short sectnum)
 		koutpw(0x3c4,2+(256<<((xscr+viewoffset)&3)));
 		pinc = 80;
 	}
-	else if (option[0] != 7)
-	{
-		p = mul320(dmost[xscr]-1)+xscr+frameplace;
-		p += viewoffset;
-		pinc = 320;
-	}
 	else
 	{
-		p = mul640(dmost[xscr]-1)+xscr+frameplace;
-		p += viewoffset;
-		pinc = 640;
+		p = raster_view(xscr, dmost[xscr]-1);
+		pinc = target->pitch;
 	}
 
 	zx = xscr-(xdimen>>1);
-	tempy = (d1*zx)/(xdimen<<1); tempx = (d1>>2);
+	tempy = (long)(((int64_t)d1*zx)/(focal_width<<1)); tempx = (d1>>2);
 	sty = (cosglobalang*tempx-singlobalang*tempy)>>12;
 	x1 = (globalposx<<6) + sty;
 	y1 = (cosglobalang*tempy+singlobalang*tempx)>>12;
 	y1 += (globalposy<<6);
-	tempy = (d2*zx)/(xdimen<<1); tempx = (d2>>2);
+	tempy = (long)(((int64_t)d2*zx)/(focal_width<<1)); tempx = (d2>>2);
 	incr[0] = ((tempx*cosglobalang-tempy*singlobalang)>>12);
 	x2 = incr[0] + (globalposx<<6);
 	incr[1] = ((tempx*singlobalang+tempy*cosglobalang)>>12);
@@ -4666,17 +4823,25 @@ void grouvline (long xscr, long d1, long d2, short sectnum)
 	grid[0] = ((x1>>10)&63);
 	grid[1] = ((y1>>10)&63);
 
-	if ((klabs(d2)>>16) < klabs(x2-(globalposx<<6)))
-	{
-		dinc[0] = divscale(d2,klabs(x2-(globalposx<<6)),16);
-		if (xdimen != XDIM) dinc[0] = mulscale(dinc[0],xdimscale,16);
-		dist[0] = mulscale(dinc[0],klabs(stx-(globalposx<<6)),10);
+	long xextent = klabs(x2-(globalposx<<6));
+	long yextent = klabs(y2-(globalposy<<6));
+	if ((klabs(d2)>>16) < xextent) {
+		if (ld_render_classic_projection()) {
+			dinc[0] = divscale(d2,xextent,16);
+			if (xdimenscale != 65536) dinc[0] = mulscale(dinc[0],xdimscale,16);
+			dist[0] = mulscale(dinc[0],klabs(stx-(globalposx<<6)),10);
+		} else {
+			grou_grid_step(d2, xextent, klabs(stx-(globalposx<<6)), &dinc[0], &dist[0]);
+		}
 	}
-	if ((klabs(d2)>>16) < klabs(y2-(globalposy<<6)))
-	{
-		dinc[1] = divscale(d2,klabs(y2-(globalposy<<6)),16);
-		if (xdimen != XDIM) dinc[1] = mulscale(dinc[1],xdimscale,16);
-		dist[1] = mulscale(dinc[1],klabs(sty-(globalposy<<6)),10);
+	if ((klabs(d2)>>16) < yextent) {
+		if (ld_render_classic_projection()) {
+			dinc[1] = divscale(d2,yextent,16);
+			if (xdimenscale != 65536) dinc[1] = mulscale(dinc[1],xdimscale,16);
+			dist[1] = mulscale(dinc[1],klabs(sty-(globalposy<<6)),10);
+		} else {
+			grou_grid_step(d2, yextent, klabs(sty-(globalposy<<6)), &dinc[1], &dist[1]);
+		}
 	}
 	if (dinc[0] < 8) dinc[0] = 8;
 	if (dinc[1] < 8) dinc[1] = 8;
@@ -4688,7 +4853,7 @@ void grouvline (long xscr, long d1, long d2, short sectnum)
 	if (shade >= numpalookups) shade = numpalookups-1;
 
 	dend = (d2<<6);
-	if (xdimen != XDIM) dend = mulscale(dend,xdimscale,16);
+	if (ld_render_classic_projection() && xdimenscale != 65536) dend = mulscale(dend,xdimscale,16);
 
 	um = umost[xscr] - globalhoriz;
 	dm = dmost[xscr] - globalhoriz;
@@ -4708,6 +4873,7 @@ void grouvline (long xscr, long d1, long d2, short sectnum)
 	{
 		dat = groudat(grid[0],grid[1],heibufoffs);
 		tempy = divscale(zoffs-(dat<<8),dist[index],15);
+		if (!ld_render_classic_projection()) tempy = mulscale(tempy, xdimenscale, 16);
 		if (tempy < 0) goto restisabove;
 		if (tempy <= dm)
 		{
@@ -4722,7 +4888,7 @@ void grouvline (long xscr, long d1, long d2, short sectnum)
 		grid[index] = gx & 63;
 		lastdist = dist[index];
 		gy = dinc[index];
-		dist[index] = lastdist + gy;
+		dist[index] = gy > LONG_MAX - lastdist ? LONG_MAX : lastdist + gy;
 		cnt += incr[index];
 		index = (cnt >= 0);
 	}
@@ -4734,6 +4900,7 @@ void grouvline (long xscr, long d1, long d2, short sectnum)
 		dat = groudat(grid[0],grid[1],heibufoffs);
 restisabove:
 		tempy = divscale(zoffs-(dat<<8),lastdist,15);
+		if (!ld_render_classic_projection()) tempy = mulscale(tempy, xdimenscale, 16);
 		if (tempy <= dm)
 		{
 			ptr = (char *)(FP_OFF(palookup[globalpal])+(shade<<8)+groudat(grid[0],grid[1],tilebufoffs));
@@ -4744,7 +4911,7 @@ restisabove:
 		}
 		grid[index] = ((grid[index]+dir[index])&63);
 		lastdist = dist[index];
-		dist[index] += dinc[index];
+		dist[index] = dinc[index] > LONG_MAX - lastdist ? LONG_MAX : lastdist + dinc[index];
 		cnt += incr[index];
 		index = (cnt >= 0);
 	}
@@ -5990,8 +6157,78 @@ printscreeninterrupt()
 	int5();
 }
 
+
+static int native_map(void)
+{
+	return qsetmode == VGA_MAP_HEIGHT && !editstatus && scaled_ui();
+}
+
+static void map_pixel(long x, long y, unsigned char color)
+{
+	long thickness = (target->height + VGA_MAP_HEIGHT / 2) / VGA_MAP_HEIGHT;
+	if (thickness < 1) thickness = 1;
+	long left = x - thickness / 2;
+	long top = y - thickness / 2;
+	long right = left + thickness;
+	long bottom = top + thickness;
+	if (left < 0) left = 0;
+	if (top < 0) top = 0;
+	if (right > target->width) right = target->width;
+	if (bottom > target->height) bottom = target->height;
+	if (left < right)
+		for (long row = top; row < bottom; ++row)
+			memset(target->pixels + target->rows[row] + left, color, right - left);
+}
+
+static void map_point(long *x, long *y)
+{
+	*x = target->width / 2 + scale(*x - VGA_MAP_CENTER_X, target->height, VGA_MAP_HEIGHT);
+	*y = (long)(((int64_t)(*y) * target->height) / VGA_MAP_HEIGHT);
+}
+
+static void map_line(long x1, long y1, long x2, long y2, unsigned char color)
+{
+	map_point(&x1, &y1);
+	map_point(&x2, &y2);
+	long dx = x2-x1, dy = y2-y1;
+	if (x1 < 0) { if (x2 < 0) return; y1 -= scale(dy,x1,dx); x1 = 0; }
+	if (x2 < 0) { y2 -= scale(dy,x2,dx); x2 = 0; }
+	if (x1 >= target->width) {
+		if (x2 >= target->width) return;
+		y1 += scale(dy,target->width-1-x1,dx); x1 = target->width-1;
+	}
+	if (x2 >= target->width) {
+		y2 += scale(dy,target->width-1-x2,dx); x2 = target->width-1;
+	}
+	dx = x2-x1; dy = y2-y1;
+	if (y1 < 0) { if (y2 < 0) return; x1 -= scale(dx,y1,dy); y1 = 0; }
+	if (y2 < 0) { x2 -= scale(dx,y2,dy); y2 = 0; }
+	if (y1 >= target->height) {
+		if (y2 >= target->height) return;
+		x1 += scale(dx,target->height-1-y1,dy); y1 = target->height-1;
+	}
+	if (y2 >= target->height) {
+		x2 += scale(dx,target->height-1-y2,dy); y2 = target->height-1;
+	}
+	dx = labs(x2-x1); dy = -labs(y2-y1);
+	long sx = x1 < x2 ? 1 : -1, sy = y1 < y2 ? 1 : -1;
+	long error = dx + dy;
+	for (;;) {
+		map_pixel(x1, y1, color);
+		if (x1 == x2 && y1 == y2) break;
+		long next = 2 * error;
+		if (next >= dy) { error += dy; x1 += sx; }
+		if (next <= dx) { error += dx; y1 += sy; }
+	}
+}
+
 void drawline16(long x1, long y1, long x2, long y2, char col)
 {
+	if (native_map()) {
+		map_line(x1, y1, x2, y2, col);
+		return;
+	}
+
 	char lmask, rmask;
 	long i, dx, dy, d, pinc, p;
 	if ((x1 < 0) && (x2 < 0)) return;
@@ -6105,7 +6342,6 @@ qsetmode640350()
 {
 	if (qsetmode != 350)
 	{
-		if (stereofps != 0) stereofps = 1;
 
 		setvmode(0x10);
 
@@ -6126,7 +6362,6 @@ qsetmode640480()
 
 	if (qsetmode != 480)
 	{
-		if (stereofps != 0) stereofps = 1;
 
 		setvmode(0x12);
 
@@ -6152,6 +6387,12 @@ void clear2dscreen()
 {
 	long p, count;
 
+	if (native_map()) {
+		for (long y = 0; y < target->height; ++y)
+			memset(target->pixels + target->rows[y], 0, target->width);
+		return;
+	}
+
 	p = pageoffset>>3;
 	if (qsetmode == 350)
 		count = 640L*350L;
@@ -6169,9 +6410,9 @@ draw2dgrid(long posxe, long posye, short ange, long zoome, short gride)
 
 	if (gride > 0)
 	{
-		yp1 = 200-mulscale(posye+65536,zoome,14);
+		yp1 = VGA_MAP_CENTER_Y-mulscale(posye+65536,zoome,14);
 		if (yp1 < 0) yp1 = 0;
-		yp2 = 200-mulscale(posye-65536,zoome,14);
+		yp2 = VGA_MAP_CENTER_Y-mulscale(posye-65536,zoome,14);
 		if (yp2 >= ydim16) yp2 = ydim16-1;
 
 		if ((yp1 < ydim16) && (yp2 >= 0) && (yp2 >= yp1))
@@ -6182,12 +6423,12 @@ draw2dgrid(long posxe, long posye, short ange, long zoome, short gride)
 			templong = ((yp1*640+pageoffset)>>3)+0xa0000;
 			tempy = yp2-yp1+1;
 			mask = 0;
-			xp1 = 320-mulscale(posxe+65536,zoome,14);
+			xp1 = VGA_MAP_CENTER_X-mulscale(posxe+65536,zoome,14);
 
 			for(i=-65536;i<=65536;i+=(2048>>gride))
 			{
 				xp2 = xp1;
-				xp1 = 320-mulscale(posxe-i,zoome,14);
+				xp1 = VGA_MAP_CENTER_X-mulscale(posxe-i,zoome,14);
 
 				if (xp1 >= 640) break;
 				if (xp1 >= 0)
@@ -6219,9 +6460,9 @@ draw2dgrid(long posxe, long posye, short ange, long zoome, short gride)
 			yp1 = (((posye-i)*zoome)>>14);
 			if (yp1 != tempy)
 			{
-				if ((yp1 > -200) && (yp1 <= 200))
+				if ((yp1 > -VGA_MAP_CENTER_Y) && (yp1 <= VGA_MAP_CENTER_Y))
 				{
-					drawline16(320-xp1,200-yp1,320-xp2,200-yp1,8);
+					drawline16(VGA_MAP_CENTER_X-xp1,VGA_MAP_CENTER_Y-yp1,VGA_MAP_CENTER_X-xp2,VGA_MAP_CENTER_Y-yp1,8);
 					tempy = yp1;
 				}
 			}
@@ -6234,7 +6475,7 @@ void draw2dscreen(long posxe, long posye, short ange, long zoome, short gride)
 	long i, j, xp1, yp1, xp2, yp2, templong;
 	char col, skip;
 
-	if (qsetmode == 200) return;
+	if (qsetmode == LD_LINEAR_MODE) return;
 
 	if (editstatus == 0)
 	{
@@ -6285,18 +6526,18 @@ void draw2dscreen(long posxe, long posye, short ange, long zoome, short gride)
 
 		if (col >= 16)
 		{
-			drawline16(320+xp1+1,200+yp1,320+xp2+1,200+yp2,col-128);
-			drawline16(320+xp1-1,200+yp1,320+xp2-1,200+yp2,col-128);
-			drawline16(320+xp1,200+yp1+1,320+xp2,200+yp2+1,col-128);
-			drawline16(320+xp1,200+yp1-1,320+xp2,200+yp2-1,col-128);
-			drawline16(320+xp1,200+yp1,320+xp2,200+yp2,13);
+			drawline16(VGA_MAP_CENTER_X+xp1+1,VGA_MAP_CENTER_Y+yp1,VGA_MAP_CENTER_X+xp2+1,VGA_MAP_CENTER_Y+yp2,col-128);
+			drawline16(VGA_MAP_CENTER_X+xp1-1,VGA_MAP_CENTER_Y+yp1,VGA_MAP_CENTER_X+xp2-1,VGA_MAP_CENTER_Y+yp2,col-128);
+			drawline16(VGA_MAP_CENTER_X+xp1,VGA_MAP_CENTER_Y+yp1+1,VGA_MAP_CENTER_X+xp2,VGA_MAP_CENTER_Y+yp2+1,col-128);
+			drawline16(VGA_MAP_CENTER_X+xp1,VGA_MAP_CENTER_Y+yp1-1,VGA_MAP_CENTER_X+xp2,VGA_MAP_CENTER_Y+yp2-1,col-128);
+			drawline16(VGA_MAP_CENTER_X+xp1,VGA_MAP_CENTER_Y+yp1,VGA_MAP_CENTER_X+xp2,VGA_MAP_CENTER_Y+yp2,13);
 		}
 		else
-			drawline16(320+xp1,200+yp1,320+xp2,200+yp2,col);
+			drawline16(VGA_MAP_CENTER_X+xp1,VGA_MAP_CENTER_Y+yp1,VGA_MAP_CENTER_X+xp2,VGA_MAP_CENTER_Y+yp2,col);
 
 		if ((zoome >= 256) && (editstatus == 1))
-			if (((320+xp1) >= 2) && ((320+xp1) <= 637))
-				if (((200+yp1) >= 2) && ((200+yp1) <= ydim16-3))
+			if (((VGA_MAP_CENTER_X+xp1) >= 2) && ((VGA_MAP_CENTER_X+xp1) < VGA_MAP_WIDTH - 2))
+				if (((VGA_MAP_CENTER_Y+yp1) >= 2) && ((VGA_MAP_CENTER_Y+yp1) <= ydim16-3))
 				{
 					col = 2;
 					if (i == pointhighlight) col += ((numframes&2)<<2);
@@ -6306,7 +6547,7 @@ void draw2dscreen(long posxe, long posye, short ange, long zoome, short gride)
 							col += ((numframes&2)<<2);
 					}
 
-					templong = (200+yp1)*640+(320+xp1)+pageoffset;
+					templong = (VGA_MAP_CENTER_Y+yp1)*640+(VGA_MAP_CENTER_X+xp1)+pageoffset;
 					setcolor16((long)col);
 					drawpixel16(templong-2-1280);
 					drawpixel16(templong-1-1280);
@@ -6355,10 +6596,23 @@ void draw2dscreen(long posxe, long posye, short ange, long zoome, short gride)
 					xp1 = mulscale(sprite[j].x-posxe,zoome,14);
 					yp1 = mulscale(sprite[j].y-posye,zoome,14);
 
-					if (((320+xp1) >= 2) && ((320+xp1) <= 637))
-						if (((200+yp1) >= 2) && ((200+yp1) <= ydim16-3))
+					if (native_map()) {
+						xp2 = mulscale(sintable[(sprite[j].ang+2560)&2047],zoome,11) / 768;
+						yp2 = mulscale(sintable[sprite[j].ang&2047],zoome,11) / 768;
+						long x = VGA_MAP_CENTER_X + xp1, y = VGA_MAP_CENTER_Y + yp1;
+						map_line(x - 2, y - 2, x + 2, y - 2, col);
+						map_line(x - 2, y + 2, x + 2, y + 2, col);
+						map_line(x - 2, y - 2, x - 2, y + 2, col);
+						map_line(x + 2, y - 2, x + 2, y + 2, col);
+						map_line(x, y, x + xp2, y + yp2, col);
+						j = nextspritesect[j];
+						continue;
+					}
+
+					if (((VGA_MAP_CENTER_X+xp1) >= 2) && ((VGA_MAP_CENTER_X+xp1) < VGA_MAP_WIDTH - 2))
+						if (((VGA_MAP_CENTER_Y+yp1) >= 2) && ((VGA_MAP_CENTER_Y+yp1) <= ydim16-3))
 						{
-							templong = (200+yp1)*640+(320+xp1)+pageoffset;
+							templong = (VGA_MAP_CENTER_Y+yp1)*640+(VGA_MAP_CENTER_X+xp1)+pageoffset;
 							setcolor16((long)col);
 							drawpixel16(templong-1-1280);
 							drawpixel16(templong+0-1280);
@@ -6384,7 +6638,7 @@ void draw2dscreen(long posxe, long posye, short ange, long zoome, short gride)
 							xp2 = mulscale(sintable[(sprite[j].ang+2560)&2047],zoome,11) / 768;
 							yp2 = mulscale(sintable[(sprite[j].ang+2048)&2047],zoome,11) / 768;
 
-							drawline16(320+xp1,200+yp1,320+xp1+xp2,200+yp1+yp2,col);
+							drawline16(VGA_MAP_CENTER_X+xp1,VGA_MAP_CENTER_Y+yp1,VGA_MAP_CENTER_X+xp1+xp2,VGA_MAP_CENTER_Y+yp1+yp2,col);
 						}
 				}
 				j = nextspritesect[j];
@@ -6393,9 +6647,9 @@ void draw2dscreen(long posxe, long posye, short ange, long zoome, short gride)
 
 	xp1 = mulscale(sintable[(ange+2560)&2047],zoome,11) / 768; //Draw white arrow
 	yp1 = mulscale(sintable[(ange+2048)&2047],zoome,11) / 768;
-	drawline16(320+xp1,200+yp1,320-xp1,200-yp1,15);
-	drawline16(320+xp1,200+yp1,320+yp1,200-xp1,15);
-	drawline16(320+xp1,200+yp1,320-yp1,200+xp1,15);
+	drawline16(VGA_MAP_CENTER_X+xp1,VGA_MAP_CENTER_Y+yp1,VGA_MAP_CENTER_X-xp1,VGA_MAP_CENTER_Y-yp1,15);
+	drawline16(VGA_MAP_CENTER_X+xp1,VGA_MAP_CENTER_Y+yp1,VGA_MAP_CENTER_X+yp1,VGA_MAP_CENTER_Y-xp1,15);
+	drawline16(VGA_MAP_CENTER_X+xp1,VGA_MAP_CENTER_Y+yp1,VGA_MAP_CENTER_X-yp1,VGA_MAP_CENTER_Y+xp1,15);
 }
 
 
@@ -6421,6 +6675,21 @@ printext16(long xpos, long ypos, short col, short backcol, char name[82], char f
 	{
 		fontptr = textfont;
 		charxsiz = 8;
+	}
+
+	if (native_map()) {
+		for (long i = 0; name[i]; ++i) {
+			const unsigned char *glyph = (const unsigned char *)fontptr + (unsigned char)name[i] * 8;
+			for (long row = 0; row < 8; ++row)
+				for (long column = 0; column < charxsiz; ++column) {
+					long color = glyph[row] & (128 >> column) ? col : backcol;
+					if (color < 0) continue;
+					long x = xpos + i * charxsiz + column, y = ypos + row;
+					map_point(&x, &y);
+					map_pixel(x, y, color);
+				}
+		}
+		return 0;
 	}
 
 	z = 0;
@@ -6566,10 +6835,18 @@ printext256(long xpos, long ypos, short col, short backcol, char name[82], char 
 						koutp(0x3c4,2); koutp(0x3c5,1<<((x+stx)&3));
 						drawpixel(((x+stx)>>2)+(y+ypos)*80+(page<<14)+0xa0000,(long)dacol);
 					}
-					else if (option[0] != 7)
-						drawpixel((y+ypos)*320+(x+stx)+frameplace,(long)dacol);
-					else
-						drawpixel((y+ypos)*640+(x+stx)+frameplace,(long)dacol);
+					else if (scaled_ui()) {
+						ui_transform map = ui_mapping(0);
+						long left = ui_edge(map.x + (x+stx) * map.sx, 0, target->width);
+						long right = ui_edge(map.x + (x+stx+1) * map.sx, 0, target->width);
+						long top = ui_edge(map.y + (y+ypos) * map.sy, 0, target->height);
+						long bottom = ui_edge(map.y + (y+ypos+1) * map.sy, 0, target->height);
+						for (long row = top; row < bottom; ++row)
+							memset(target->pixels + target->rows[row] + left, dacol, right-left);
+					}
+					else if ((unsigned long)(x+stx) < (unsigned long)target->width &&
+							 (unsigned long)(y+ypos) < (unsigned long)target->height)
+						drawpixel(raster_address(x+stx, y+ypos), (long)dacol);
 				}
 			}
 
@@ -6795,11 +7072,19 @@ getzrange(long x, long y, long z, short sectnum,
 	}
 }
 
-makeradarang(long xdime)
+static void makeradarang(long xdime)
 {
 	long i, j, ang, xmul, x, maxj;
 
-	if (xdime <= 320) maxj = 256;
+	if (!ld_render_classic_projection()) {
+		const double units = 1024.0 / 3.14159265358979323846;
+		for (i = 0; i < xdime; ++i)
+			radarang2[i] = (short)(atan((2.0*i - xdime) / focal_width) * units);
+		return;
+	}
+
+	if (xdime == 1) { radarang2[0] = 0; return; }
+	if (xdime <= LD_CLASSIC_WIDTH) maxj = 256;
 	else maxj = 512;
 	for(i=0;i<=(xdime>>1);i++)
 	{
@@ -6817,52 +7102,80 @@ makeradarang(long xdime)
 	}
 }
 
-setview(long x1, long y1, long x2, long y2)
+/* Build videoSetCorrectedAspect uses A/(4/3) for viewing range.
+ * G_DrawRooms multiplies that range by tan(FOV/2), keeping pixel aspect separate.
+ * Retain the v5 focal length and vertical scale at the classic profile. */
+static void set_projection(void)
 {
-	long i, j, k;
+	projection_height = ld_render_classic_projection() ? LD_CLASSIC_HEIGHT : target->height;
+	if (ld_render_classic_projection()) {
+		focal_width = xdimen;
+		xdimenscale = divscale(xdimen, LD_CLASSIC_WIDTH, 16);
+		sprite_xscale = xdimenscale;
+		viewingrange = horizon_scale = plane_pixel_scale = 65536;
+		horizon_scale = xdimenscale;
+	} else {
+		double vertical = (double)target->height / LD_CLASSIC_HEIGHT;
+		double horizontal = (double)target->height * 4 / (3 * LD_CLASSIC_WIDTH);
+		double base_width = target->height * (4.0 / 3.0);
+		double base_view = base_width - (target->width - xdimen);
+		if (base_view < 2.0) base_view = 2.0;
+		double zoom = (base_view / base_width) / fov_tangent;
+		focal_width = lround(base_width * zoom);
+		if (focal_width < 1) focal_width = 1;
+		xdimenscale = lround(vertical * zoom * 65536);
+		sprite_xscale = lround(horizontal * zoom * 65536);
+		viewingrange = divscale(focal_width, xdimen, 16);
+		horizon_scale = xdimenscale;
+		plane_pixel_scale = lround(vertical / horizontal * 65536);
+	}
+	xdimscale = divscale(65536L, xdimenscale, 16);
+}
 
+ld_view_window ld_render_scale_window(ld_view_window window)
+{
+	const ld_render_target *output = ld_video_target();
+	if (output->width == LD_CLASSIC_WIDTH && output->height == LD_CLASSIC_HEIGHT)
+		return window;
+	double sy = (double)output->height / LD_CLASSIC_HEIGHT;
+	double sx = (double)output->height * 4 / (3 * LD_CLASSIC_WIDTH);
+	if (sx * LD_CLASSIC_WIDTH > output->width)
+		sx = (double)output->width / LD_CLASSIC_WIDTH;
+	return (ld_view_window){
+		lround(window.left * sx),
+		lround(window.top * sy),
+		output->width - 1 - lround((LD_CLASSIC_WIDTH - 1 - window.right) * sx),
+		output->height - 1 - lround((LD_CLASSIC_HEIGHT - 1 - window.bottom) * sy)
+	};
+}
+
+void setview(long x1, long y1, long x2, long y2)
+{
+	long i;
+	if (x1 < 0 || y1 < 0 || x1 > x2 || y1 > y2 ||
+	    x2 >= capacity_width || y2 >= capacity_height)
+		ld_fatal("view window exceeds render capacity");
 	windowx1 = x1; windowx2 = x2;
 	windowy1 = y1; windowy2 = y2;
 	xdimen = x2-x1+1;
 	ydimen = y2-y1+1;
-	xdimenscale = divscale(xdimen,320L,16);
-	xdimscale = divscale(320L,xdimen,16);
-	xdimenoffs = x1;
+	set_projection();
+	smost_limit = ld_render_classic_projection() ? (640 * MAXSPRITES) >> 6 : smost_capacity;
 	makeradarang(xdimen);
 
-	for(i=0;i<xdimen;i++)
-	{
-		j = y2-y1+1;
-		k = (YDIM>>1)-(j>>1);
-		j += k;
-		startumost[i] = k;
-		startdmost[i] = j;
+	long top = (projection_height>>1)-(ydimen>>1);
+	for (i = 0; i < xdimen; ++i) {
+		startumost[i] = top;
+		startdmost[i] = top + ydimen;
 	}
-	{
-		long span = y1-startumost[0];
-		if (option[0] != 7)
-			viewoffset = span*320+x1;
-		else
-			viewoffset = span*640+x1;
-	}
+	viewoffset = (y1-top)*target->pitch+x1;
 
-	if (xdimen < XDIM)
-		for(i=xdimen;i<XDIM;i++)
-		{
-			startumost[i] = 1;
-			startdmost[i] = 0;
-		}
-	if (option[0] == 7)
-	{
-		ytop = (YDIM-ydimen)>>1;
-		i = (YDIM+ydimen)>>1;
+	ytop = 0;
+	ybot = projection_height;
+	if (option[0] == 7) {
+		ytop = top;
+		ybot = top + ydimen;
 	}
-	else
-	{
-		ytop = 0;
-		i = YDIM;
-	}
-	ybot = i;
 }
 
 ld_view_window ld_render_get_window(void)
@@ -6910,10 +7223,17 @@ wallmost(long *mostbuf, long w, long z)
 {
 	long bad, x, intx, inty, xcross, y, yy, yinc;
 
-	bad = ((z<<3) < (ytop-dahorizbak)*yb1[w]);
-	bad += (((z<<3) < (ytop-dahorizbak)*yb2[w])<<1);
-	bad += (((z<<3) > (ybot-dahorizbak)*yb1[w])<<2);
-	bad += (((z<<3) > (ybot-dahorizbak)*yb2[w])<<3);
+	long clip_top = ytop-dahorizbak;
+	long clip_bottom = ybot-dahorizbak;
+	if (!ld_render_classic_projection()) {
+		clip_top = divscale(ytop-globalhoriz, xdimenscale, 16);
+		clip_bottom = divscale(ybot-globalhoriz, xdimenscale, 16);
+	}
+
+	bad = ((z<<3) < clip_top*yb1[w]);
+	bad += (((z<<3) < clip_top*yb2[w])<<1);
+	bad += (((z<<3) > clip_bottom*yb1[w])<<2);
+	bad += (((z<<3) > clip_bottom*yb2[w])<<3);
 
 	if ((bad&3) == 3)
 	{
@@ -6929,10 +7249,14 @@ wallmost(long *mostbuf, long w, long z)
 
 	if ((bad&3) > 0)
 	{
-		inty = (z<<3) / -dahorizbak;
+		inty = (z<<3) / (ld_render_classic_projection() ? -dahorizbak : clip_top);
 		intx = scale(inty-ry1[w],rx2[w]-rx1[w],ry2[w]-ry1[w])+rx1[w];
-		xcross = ((intx*halfxdimen)/inty)+halfxdimen;
+		xcross = (long)(((int64_t)intx*halfxdimen)/inty)+halfxdimen;
 		if (intx > 0) xcross--;
+		if (!ld_render_classic_projection()) {
+			if (xcross < xb1[w]) xcross = xb1[w];
+			if (xcross > xb2[w]) xcross = xb2[w];
+		}
 
 		if ((bad&3) == 2)
 		{
@@ -6940,7 +7264,7 @@ wallmost(long *mostbuf, long w, long z)
 			{
 				y = divscale(z,yb1[w],19);
 				yy = divscale(z,inty,19);
-				if (xdimen != XDIM)
+				if (xdimenscale != 65536)
 				{
 					y = mulscale(y,xdimenscale,16);
 					yy = mulscale(yy,xdimenscale,16);
@@ -6957,7 +7281,7 @@ wallmost(long *mostbuf, long w, long z)
 			{
 				y = divscale(z,inty,19);
 				yy = divscale(z,yb2[w],19);
-				if (xdimen != XDIM)
+				if (xdimenscale != 65536)
 				{
 					y = mulscale(y,xdimenscale,16);
 					yy = mulscale(yy,xdimenscale,16);
@@ -6974,10 +7298,14 @@ wallmost(long *mostbuf, long w, long z)
 
 	if ((bad&0xc) > 0)
 	{
-		inty = (z<<3) / (ybot-dahorizbak);
+		inty = (z<<3) / clip_bottom;
 		intx = scale(inty-ry1[w],rx2[w]-rx1[w],ry2[w]-ry1[w])+rx1[w];
-		xcross = ((intx*halfxdimen)/inty)+halfxdimen;
+		xcross = (long)(((int64_t)intx*halfxdimen)/inty)+halfxdimen;
 		if (intx > 0) xcross--;
+		if (!ld_render_classic_projection()) {
+			if (xcross < xb1[w]) xcross = xb1[w];
+			if (xcross > xb2[w]) xcross = xb2[w];
+		}
 
 		if ((bad&0xc) == 8)
 		{
@@ -6985,7 +7313,7 @@ wallmost(long *mostbuf, long w, long z)
 			{
 				y = divscale(z,yb1[w],19);
 				yy = divscale(z,inty,19);
-				if (xdimen != XDIM)
+				if (xdimenscale != 65536)
 				{
 					y = mulscale(y,xdimenscale,16);
 					yy = mulscale(yy,xdimenscale,16);
@@ -7002,7 +7330,7 @@ wallmost(long *mostbuf, long w, long z)
 			{
 				y = divscale(z,inty,19);
 				yy = divscale(z,yb2[w],19);
-				if (xdimen != XDIM)
+				if (xdimenscale != 65536)
 				{
 					y = mulscale(y,xdimenscale,16);
 					yy = mulscale(yy,xdimenscale,16);
@@ -7019,7 +7347,7 @@ wallmost(long *mostbuf, long w, long z)
 
 	y = divscale(z,yb1[w],19);
 	yy = divscale(z,yb2[w],19);
-	if (xdimen != XDIM)
+	if (xdimenscale != 65536)
 	{
 		y = mulscale(y,xdimenscale,16);
 		yy = mulscale(yy,xdimenscale,16);
@@ -7029,6 +7357,39 @@ wallmost(long *mostbuf, long w, long z)
 	qinterpolatedown16(FP_OFF(&mostbuf[xb1[w]]),xb2[w]-xb1[w],y,yinc);
 
 	return(bad);
+}
+
+static void rotate_ui(long sx, long sy, long zoom, short angle, short tile)
+{
+	ui_transform map = ui_mapping(0);
+	double scale = zoom / 65536.0;
+	double c = sintable[(angle + 512) & 2047] / 16384.0;
+	double sn = sintable[angle & 2047] / 16384.0;
+	long width = tilesizx[tile], height = tilesizy[tile];
+	double center_x = map.x + sx / 65536.0 * map.sx;
+	double center_y = map.y + sy / 65536.0 * map.sy;
+	double radius_x = (fabs(c) * width + fabs(sn) * height) * scale / 2;
+	double radius_y = (fabs(sn) * width + fabs(c) * height) * scale / 2;
+	long x1 = ui_edge(center_x - radius_x * map.sx, windowx1, windowx2 + 1);
+	long x2 = ui_edge(center_x + radius_x * map.sx, windowx1, windowx2 + 1);
+	long y1 = ui_edge(center_y - radius_y * map.sy, windowy1, windowy2 + 1);
+	long y2 = ui_edge(center_y + radius_y * map.sy, windowy1, windowy2 + 1);
+	if (waloff[tile] == -1) loadtile(tile);
+	const unsigned char *pixels = (const unsigned char *)waloff[tile];
+
+	for (long y = y1; y < y2; ++y) {
+		double dy = (y - center_y) / (scale * map.sy);
+		unsigned char *row = target->pixels + target->rows[y];
+		for (long x = x1; x < x2; ++x) {
+			double dx = (x - center_x) / (scale * map.sx);
+			long u = (long)floor(c * dx + sn * dy + width * 0.5);
+			long v = (long)floor(c * dy - sn * dx + height * 0.5);
+			if ((unsigned long)u >= (unsigned long)width ||
+			    (unsigned long)v >= (unsigned long)height) continue;
+			unsigned char color = pixels[u * height + v];
+			if (color != 255) row[x] = color;
+		}
+	}
 }
 
 rotatesprite(long sx, long sy, long z, short a, short picnum)
@@ -7055,6 +7416,12 @@ rotatesprite(long sx, long sy, long z, short a, short picnum)
 	tilewidth = tilesizx[picnum];
 	tileheight = tilesizy[picnum];
 	xsiz = tilewidth; ysiz = tileheight;
+
+	if (scaled_ui() && !overlay_commands) {
+		note_tile_use(picnum);
+		rotate_ui(sx, sy, z, a, picnum);
+		return 0;
+	}
 
 	t = mulscale(z,xsiz+ysiz,1);
 	if ((sx+t < 0) || (sy+t < 0) || (sx-t > (320L<<16)) ||
@@ -7089,7 +7456,7 @@ rotatesprite(long sx, long sy, long z, short a, short picnum)
 
 	i += gx>>16; lastx += gx>>16;
 	if (i < 0) i = 0;
-	if (lastx >= 320) lastx = 319;
+	if (lastx >= target->width) lastx = target->width-1;
 	if (i > lastx) return(0);
 
 	note_tile_use(picnum);
@@ -7099,10 +7466,10 @@ rotatesprite(long sx, long sy, long z, short a, short picnum)
 		return 0;
 	}
 	if (waloff[picnum] == -1) loadtile(picnum);
-	bufplc = waloff[picnum];
+	bufplc = raster_tile(picnum);
 	if (option[0] == 0) koutp(0x3c4,2);
 
-	yoffs = (YDIM>>1)-((windowy1+windowy2+1)>>1);
+	yoffs = (projection_height>>1)-((windowy1+windowy2+1)>>1);
 	k = mulscale(ystep,-gy,16);
 	dx = (i<<16)-gx;
 	startv = k-mulscale(dx,xstep,16);
@@ -7155,7 +7522,7 @@ rotatesprite(long sx, long sy, long z, short a, short picnum)
 		}
 		else if ((u < vmin) || (u >= vmax)) y2 = -1;
 
-		if ((y1 <= y2) && (y2 >= 0) && (y1 < YDIM))
+		if ((y1 <= y2) && (y2 >= 0) && (y1 < target->height))
 		{
 			voffset = ystep*y1;
 			v += voffset;
@@ -7168,15 +7535,10 @@ rotatesprite(long sx, long sy, long z, short a, short picnum)
 				p = (page<<14)+((x>>2)+y1*80)+0xa0000;
 				pitch = 80;
 			}
-			else if (option[0] != 7)
-			{
-				p = y1*320+x+frameplace;
-				pitch = 320;
-			}
 			else
 			{
-				p = y1*640+x+frameplace;
-				pitch = 640;
+				p = raster_address(x, y1);
+				pitch = target->pitch;
 			}
 
 			stride = tileheight;
@@ -7278,114 +7640,6 @@ setvesamode(short vesamode)
     return -1; /* DOS VESA/DPMI modes are unsupported by this native backend. */
 }
 
-stereoinit()
-{
-	long i;
-
-	setverts(510L,487L,0L,479L,12L,479L);
-
-	outp(0x3d4,0x38); outp(0x3d5,0x48);           //S3 Extensions enable #1
-	outp(0x3d4,0x39); outp(0x3d5,0xa5);           //S3 Extensions enable #2
-	outp(0x3d4,0x31); outp(0x3d5,inp(0x3d5)|9);   //Init for start address
-
-	outp(0x3d4,0x9); outp(0x3d5,inp(0x3d5)&(255-1));
-
-	for(i=0;i<4;i++)
-	{
-		outp(0x3d4,0x35); outp(0x3d5,i);
-		clearbuf(0xa0000,16384L,0L);
-	}
-}
-
-setverts(long vertotal, long startverblank, long endverblank,
-			long veretstart, long veretend, long verdispenab)
-{
-	char oflow;
-
-	outp(0x3d4,0x11); outp(0x3d5,inp(0x3d5)&127);
-	outp(0x3d4,0x6); outp(0x3d5,vertotal&255);
-
-	oflow = 0;
-	oflow += ((vertotal&256)>>8);
-	oflow += ((verdispenab&256)>>7);
-	oflow += ((veretstart&256)>>6);
-	oflow += ((startverblank&256)>>5);
-	oflow += ((vertotal&512)>>4);
-	oflow += ((verdispenab&512)>>3);
-	oflow += ((veretstart&512)>>2);
-	outp(0x3d4,0x7); outp(0x3d5,(inp(0x3d5)&0x10)|oflow);
-
-	outp(0x3d4,0x9); outp(0x3d5,(inp(0x3d5)&(255-32))|((startverblank&512)>>4));
-	outp(0x3d4,0x10); outp(0x3d5,veretstart&255);
-	outp(0x3d4,0x11); outp(0x3d5,(inp(0x3d5)&0xf0)+(veretend&15));
-	outp(0x3d4,0x12); outp(0x3d5,verdispenab&255);
-	outp(0x3d4,0x15); outp(0x3d5,startverblank&255);
-	outp(0x3d4,0x16); outp(0x3d5,endverblank&255);
-
-	outp(0x3d4,0x9); outp(0x3d5,inp(0x3d5)&(255-1));
-}
-
-stereoblit(long dastereopage, char *stereobuf)
-{
-	if (stereopixelwidth >= 0)
-	{
-		if (dastereopage == 0)
-		{
-			outp(0x3d4,0x35); outp(0x3d5,page+0); copybuf(FP_OFF(stereobuf+stereopixelwidth),0xa0000,64000>>2);
-		}
-		else
-		{
-			outp(0x3d4,0x35); outp(0x3d5,page+1); copybuf(FP_OFF(stereobuf),0xa4000,49152>>2);
-			outp(0x3d4,0x35); outp(0x3d5,page+2); copybuf(FP_OFF(stereobuf+49152),0xa0000,14848>>2);
-		}
-	}
-	else
-	{
-	}
-}
-
-stereoredblueblit(char *left, char *right)
-{
-	long i;
-	char *dst;
-
-	if (stereopixelwidth >= 0)
-	{
-		dst = (char *)0xa0000;
-		for(i=0;i<64000;i++)
-			*dst++ = left[i+stereopixelwidth] + (right[i]<<4);
-	}
-}
-
-setredbluepalette()
-{
-	char *ptr;
-	long i, j, dist, daval;
-
-	koutp(0x3c8,0);
-	for(j=0;j<16;j++)
-		for(i=0;i<16;i++)
-		{
-			koutp(0x3c9,i<<2);
-			koutp(0x3c9,0);
-			koutp(0x3c9,j<<2);
-		}
-
-	for(i=0;i<256;i++)
-	{
-		dist = palette[i*3]+palette[i*3+1]+palette[i*3+2];
-		dist >>= 1;
-		ptr = palookup[0]+i;
-		for(j=0;j<32;j++)
-		{
-			daval = ((dist*(31-j))>>7);
-			if (daval > 15) daval = 15;
-			*ptr = daval;
-			ptr += 256;
-		}
-	}
-}
-
 void setbrightness(char dabrightness)
 {
     long i;
@@ -7401,11 +7655,14 @@ void setbrightness(char dabrightness)
 
 void ld_render_draw_overlay(const ld_overlay_draw *commands, unsigned count)
 {
+    ld_ui_anchor previous_anchor = ui_anchor;
     for (unsigned i = 0; i < count; ++i) {
         const ld_overlay_draw *draw = &commands[i];
+        ui_anchor = draw->anchor;
         if (draw->kind == LD_ROTATE)
             rotatesprite(draw->x, draw->y, draw->zoom, draw->angle, draw->tile);
         else
             overwritesprite(draw->x, draw->y, draw->tile, draw->shade, draw->flags, draw->palette);
     }
+    ui_anchor = previous_anchor;
 }

@@ -492,14 +492,14 @@ void vscrn(short snum)
     ld_view_window window;
     ld_view_reference_window(snum, &window);
     if (snum == screenpeek)
-        ld_render_set_window(window);
+        ld_render_set_window(ld_render_scale_window(window));
 }
 
 void ld_view_reference_window(short snum, ld_view_window *window)
 {
     long margin = ps[snum].screen_size;
     if (margin < 0) margin = 0;
-    *window = (ld_view_window){margin, margin, 319 - margin, 199 - margin};
+    *window = (ld_view_window){margin, margin, LD_CLASSIC_WIDTH - 1 - margin, LD_CLASSIC_HEIGHT - 1 - margin};
 }
 
 /* Ken Silverman's lava/water effect (Ken-Build GAME.C initlava/movelava; BUILD.TXT 9/29/94). LameDuke uses

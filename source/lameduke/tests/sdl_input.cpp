@@ -61,7 +61,16 @@ static void check_palette(SDL_Surface *surface, unsigned x, unsigned y)
                 surface->format->BytesPerPixel);
     uint8_t red, green, blue;
     SDL_GetRGB(pixel, surface->format, &red, &green, &blue);
-    unsigned i = ld_framebuffer()[(y*200/surface->h)*320+x*320/surface->w];
+    auto view = softsurface_getDestinationBufferResolution();
+    unsigned left = (surface->w - view.x) / 2, top = (surface->h - view.y) / 2;
+    if (x < left || x >= left + unsigned(view.x) || y < top || y >= top + unsigned(view.y))
+    {
+        check(!red && !green && !blue, "black aspect bars");
+        return;
+    }
+    const auto *source = ld_video_target();
+    unsigned i = source->pixels[((y-top)*source->height/view.y)*source->pitch +
+                                (x-left)*source->width/view.x];
     check(red == ((i*3)&63)*255/63 && green == ((i*3+1)&63)*255/63 &&
           blue == ((i*3+2)&63)*255/63, "DAC palette and nearest-neighbor source pixel");
 }
@@ -88,6 +97,7 @@ static void check_native_hidden_window()
     SDL_SetWindowSize(sdl2GetWindow(), 73, 41);
     ld_video_present(pixels);
     check_palette(SDL_GetWindowSurface(sdl2GetWindow()), 72, 40);
+    check_palette(SDL_GetWindowSurface(sdl2GetWindow()), 36, 20);
     check(!captured, "native presentation must not capture desktop input");
     ld_platform_shutdown();
     ld_runtime_shutdown();
@@ -167,7 +177,8 @@ int main(int argc, char **argv)
     SDL_SetWindowSize(sdl2GetWindow(), 31, 17);
     ld_video_present(screen);
     check_palette(SDL_GetWindowSurface(sdl2GetWindow()), 30, 16);
-    check(softsurface_getDestinationBufferResolution().x == 31 && screen == ld_framebuffer(), "resize preserves renderer buffer");
+    check_palette(SDL_GetWindowSurface(sdl2GetWindow()), 15, 8);
+    check(softsurface_getDestinationBufferResolution().x == 17 * 4 / 3 && screen == ld_framebuffer(), "resize preserves renderer buffer");
     window_event(SDL_WINDOWEVENT_CLOSE);
     check(ld_quit_requested() && !sdl2RelativeMouseActive(), "close releases capture");
     // Existing ports can turn a close request into a menu and keep playing.

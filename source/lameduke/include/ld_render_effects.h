@@ -41,6 +41,12 @@ typedef struct {
     long candidate_count;
 } ld_view_pass;
 
+typedef enum {
+    LD_UI_CENTER, LD_UI_BOTTOM, LD_UI_LEFT, LD_UI_RIGHT,
+    LD_UI_BOTTOM_LEFT, LD_UI_BOTTOM_RIGHT
+} ld_ui_anchor;
+void ld_render_ui_anchor(ld_ui_anchor anchor);
+
 typedef enum { LD_OVERWRITE, LD_ROTATE } ld_overlay_kind;
 typedef struct {
     long x, y, zoom;
@@ -48,6 +54,7 @@ typedef struct {
     signed char shade;
     unsigned char flags, palette;
     ld_overlay_kind kind;
+    ld_ui_anchor anchor;
 } ld_overlay_draw;
 
 void ld_render_capture_overlay(ld_overlay_draw *commands, unsigned capacity);
@@ -85,6 +92,11 @@ void ld_view_finish_page(int presented);
 void ld_view_set_ui(void (*update)(short));
 void ld_view_logical_frame(short player);
 void ld_view_present(short player);
+void ld_render_configure_fov(double degrees);
+int ld_render_classic_projection(void);
+void ld_render_use_logical_target(int enabled);
+void ld_render_use_camera_target(int enabled);
+ld_view_window ld_render_scale_window(ld_view_window window);
 int ld_view_present_requested(short player);
 void ld_view_configure_presentation(unsigned extra, unsigned skip, const ld_view_window *window);
 void ld_view_verify_visibility(int enabled);
@@ -97,6 +109,7 @@ void ld_view_copy_camera(short tile);
 ld_render_sprites ld_render_current_sprites(void);
 void ld_render_reset_tile_use(void);
 int ld_render_tile_used(short tile);
+int ld_render_present_tile_used(short tile);
 
 void ld_render_effect_visibility(const ld_render_visibility *seen);
 void ld_render_effect_tile_used(long tile);

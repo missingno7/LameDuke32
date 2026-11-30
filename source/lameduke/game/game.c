@@ -58,7 +58,6 @@ extern unsigned char keys[17];
 extern volatile unsigned char keystatus[256];
 extern long turn_velocity, strafe_velocity, forward_velocity;
 extern char tempbuf[];
-extern intptr_t frameplace;
 extern long qsetmode;
 extern short screenpeek;
 extern short myconnectindex;
@@ -1203,33 +1202,36 @@ void animatesprites(short daang)
 /* Reflective floor effect for tile 572: mirror the view into the floor's marker pixels. */
 void draw_water_distortion(void)
 {
-    long x, row, run = 0;
-    unsigned char c, *pixel, *src;
+    const ld_render_target *target = ld_render_target_current();
+    const long start = (99 * target->height + LD_CLASSIC_HEIGHT / 2) / LD_CLASSIC_HEIGHT;
+    long run = 0, source_x = 0, source_y = 0;
 
-    for (x = 0; x < 320; x++) {
-        pixel = (unsigned char *)frameplace + x + 99 * 320;
-        for (row = 99; row < 200; row++, pixel += 320) {
-            if (*pixel == 255) {
-                if (run == 0) {
-                    run = 1;
-                    src = pixel - 320;
-                }
-                c = *src & 31;
-                c = c + 96 - (run >> 1);
-                if (run > 63 || c < 96 || c > 128)
-                    c = 96;
-                src -= 320;
-                run++;
-                *pixel = c;
-            } else {
+    for (long x = 0; x < target->width; ++x) {
+        for (long y = start; y < target->height; ++y) {
+            unsigned char *pixel = target->pixels + target->rows[y] + x;
+            if (*pixel != 255) {
                 run = 0;
+                continue;
             }
+            if (run == 0) {
+                source_x = x;
+                source_y = y - 1;
+            }
+            long distance = 1 + run * LD_CLASSIC_HEIGHT / target->height;
+            int color = 96;
+            if (distance <= 63 && source_y >= 0 && source_y < target->height) {
+                color += (target->pixels[target->rows[source_y] + source_x] & 31) - (distance >> 1);
+                if (color < 96 || color > 128)
+                    color = 96;
+            }
+            *pixel = color;
+            --source_y;
+            ++run;
         }
     }
 }
 
-enum { FRAME_WIDTH = 320, FRAME_HEIGHT = 200, CAMERA_SIZE = 96,
-       MAX_SUBVIEWS = 2, MAX_OVERLAY_DRAWS = 256 };
+enum { MAX_SUBVIEWS = 2, MAX_OVERLAY_DRAWS = 256 };
 
 static struct {
     ld_view_window reference;
@@ -1239,10 +1241,10 @@ static struct {
     unsigned subview_count, overlay_count;
     int map, border, water, presented;
     long zoom, border_palette;
-    unsigned char framebuffer[FRAME_WIDTH * FRAME_HEIGHT];
-    unsigned char camera_pixels[MAX_SUBVIEWS][CAMERA_SIZE * CAMERA_SIZE];
+    unsigned char *framebuffer;
+    unsigned char camera_pixels[MAX_SUBVIEWS][LD_CAMERA_SIZE * LD_CAMERA_SIZE];
 } view_frame;
-static const ld_view_window camera_window = {0, 0, CAMERA_SIZE - 1, CAMERA_SIZE - 1};
+static const ld_view_window camera_window = {0, 0, LD_CAMERA_SIZE - 1, LD_CAMERA_SIZE - 1};
 static void (*view_ui)(short);
 static int collecting_view, custom_window, verify_view;
 static unsigned extra_presents, present_every = 1, present_cursor, verified_passes;
@@ -1308,10 +1310,17 @@ void ld_view_logical_frame(short snum)
     view_frame.subview_count = 0;
     view_frame.border = 0;
     view_frame.map = ps[snum].dimensionmode == 2;
+    const ld_render_target *output = ld_video_target();
+    size_t framebuffer_size = (size_t)output->pitch * output->height;
+    if (!view_frame.framebuffer) {
+        view_frame.framebuffer = malloc(framebuffer_size);
+        if (!view_frame.framebuffer) ld_fatal("cannot allocate presentation snapshot");
+    }
     if (verify_view && !view_frame.map)
-        memcpy(view_frame.framebuffer, (const void *)frameplace, sizeof(view_frame.framebuffer));
+        memcpy(view_frame.framebuffer, output->pixels, framebuffer_size);
     ld_view_reference_window(screenpeek, &view_frame.reference);
     ld_view_window old_window = ld_render_get_window();
+    ld_render_use_logical_target(1);
     ld_view_pass *main = &view_frame.main;
     main->x = ps[snum].posx;
     main->y = ps[snum].posy;
@@ -1330,7 +1339,7 @@ void ld_view_logical_frame(short snum)
         if (view_frame.border) {
             ld_overlay_draw border;
             ld_render_capture_overlay(&border, 1);
-            permanentwritesprite(0, 0, 0x492, 0, 0, 0, 319, 199);
+            permanentwritesprite(0, 0, 0x492, 0, 0, 0, LD_UI_WIDTH - 1, LD_UI_HEIGHT - 1);
             ld_render_end_overlay();
         }
         animatewalls();
@@ -1356,8 +1365,9 @@ void ld_view_logical_frame(short snum)
         update_ui(snum);
     view_frame.overlay_count = ld_render_end_overlay();
     if (verify_view && !view_frame.map &&
-        memcmp(view_frame.framebuffer, (const void *)frameplace, sizeof(view_frame.framebuffer)))
+        memcmp(view_frame.framebuffer, output->pixels, framebuffer_size))
         ld_fatal("logical view changed the framebuffer");
+    ld_render_use_logical_target(0);
     ld_render_set_window(old_window);
 }
 
@@ -1371,18 +1381,20 @@ static void draw_view_frame(ld_view_window window, int verify)
     ld_render_set_window(window);
     if (view_frame.border) {
         ld_render_set_pal(view_frame.border_palette);
-        permanentwritesprite(0, 0, 0x492, 0, 0, 0, 319, 199);
+        permanentwritesprite(0, 0, 0x492, 0, 0, 0, LD_UI_WIDTH - 1, LD_UI_HEIGHT - 1);
     }
     ld_render_present_lava(&view_frame.lava);
     for (unsigned i = 0; i < view_frame.subview_count; ++i) {
         ld_view_pass *pass = &view_frame.subviews[i];
+        ld_render_use_camera_target(1);
         ld_render_set_window(camera_window);
         ld_render_pass(pass, 0, verify);
         ld_view_copy_camera(pass->target);
+        ld_render_use_camera_target(0);
     }
     ld_render_set_window(window);
     ld_render_pass(main, 0, verify);
-    if (view_frame.water)
+    if (view_frame.water || (!ld_render_classic_projection() && ld_render_present_tile_used(572)))
         draw_water_distortion();
     ld_render_draw_overlay(view_frame.overlay, view_frame.overlay_count);
 }
@@ -1394,10 +1406,12 @@ static void restore_view_pixels(int restore)
     if (view_frame.map)
         return;
 
+    const ld_render_target *output = ld_video_target();
+    size_t size = (size_t)output->pitch * output->height;
     if (restore)
-        memcpy((void *)frameplace, view_frame.framebuffer, sizeof(view_frame.framebuffer));
+        memcpy(output->pixels, view_frame.framebuffer, size);
     else
-        memcpy(view_frame.framebuffer, (const void *)frameplace, sizeof(view_frame.framebuffer));
+        memcpy(view_frame.framebuffer, output->pixels, size);
     for (unsigned i = 0; i < view_frame.subview_count; ++i) {
         short tile = view_frame.subviews[i].target;
         if (waloff[tile] == -1)
@@ -1419,12 +1433,14 @@ void ld_view_present(short snum)
     long previous_palette = ld_render_get_pal();
     ld_render_set_presenting(1);
     restore_view_pixels(view_frame.presented);
-    int verify = verify_view && !view_frame.presented;
+    int verify = verify_view && !view_frame.presented && ld_render_classic_projection();
     if (verify && custom_window) {
         draw_view_frame(view_frame.reference, 1);
         restore_view_pixels(1);
     }
-    draw_view_frame(custom_window ? present_window : view_frame.reference, verify && !custom_window);
+    draw_view_frame(ld_render_scale_window(custom_window ? present_window : view_frame.reference),
+                    verify && !custom_window);
+    ld_video_check_target();
     if (verify && !view_frame.map)
         verified_passes += 1 + view_frame.subview_count;
     view_frame.presented = 1;
@@ -1464,9 +1480,13 @@ void ld_view_player_hud(short player)
     if (ps[player].newowner >= 0) {
         cameratext();
     } else {
+        ld_render_ui_anchor(LD_UI_BOTTOM);
         displayweapon(player);
+        ld_render_ui_anchor(LD_UI_CENTER);
         displaystatus(player);
+        ld_render_ui_anchor(LD_UI_BOTTOM_LEFT);
         operatefta(player);
+        ld_render_ui_anchor(LD_UI_CENTER);
     }
 }
 
@@ -1482,7 +1502,9 @@ void ld_view_camera_icon(int presented)
         return;
     ld_overlay_draw icon;
     ld_render_capture_overlay(&icon, 1);
+    ld_render_ui_anchor(LD_UI_BOTTOM_RIGHT);
     overwritesprite(268, 156, 481, 0, 4, 0);
+    ld_render_ui_anchor(LD_UI_CENTER);
     unsigned count = ld_render_end_overlay();
     if (presented) {
         ld_render_set_presenting(1);
@@ -1495,7 +1517,7 @@ void ld_view_finish_page(int presented)
 {
     if (presented)
         nextpage();
-    else if (qsetmode == 200)
+    else if (qsetmode == LD_LINEAR_MODE)
         ld_render_effect_present_events();
 }
 
@@ -1904,9 +1926,13 @@ void displaystatus(short snum)
     if ((sector[ps[snum].cursectnum].lotag & 0x7fff) == 15)
         myos(160, 120, 1136, 0, 1);
     if (ps[snum].screen_size >= 0) {
+        ld_render_ui_anchor(LD_UI_LEFT);
         overwritesprite(0, 0, 1380, 0, 0, 0);
+        ld_render_ui_anchor(LD_UI_BOTTOM);
         overwritesprite(160, 189, 1381, 0, 1, 0);
+        ld_render_ui_anchor(LD_UI_LEFT);
         numtext_fixed(82, 6, ps[snum].score, 0);
+        ld_render_ui_anchor(LD_UI_BOTTOM);
         numtext_fixed(119, 186, ps[snum].health, 0);
         for (i = 0; i < 25; i++)
             if (i < ps[snum].health >> 2)
@@ -1944,6 +1970,7 @@ void displaystatus(short snum)
             break;
         }
     }
+    ld_render_ui_anchor(LD_UI_LEFT);
     if (ps[snum].show_inventory) {
         overwritesprite(0, 28, 1398, 0, 0, 0);
         if (ps[snum].steroids_on)
@@ -1967,6 +1994,7 @@ void displaystatus(short snum)
         if (ps[snum].inventory[1])
             overwritesprite(13, 141, 713, 0, 0, 0);
     }
+    ld_render_ui_anchor(LD_UI_CENTER);
 }
 
 /* Demo playback / attract loop. After Ken Silverman's playback, Build GAME.C (1994); Duke 1.5 keeps the name. */
@@ -2164,12 +2192,18 @@ void cameratext(void)
 {
     short shade = (unsigned char)next_text_shade();
 
+    ld_render_ui_anchor(LD_UI_LEFT);
     myos(10, 10, 275, shade, 2);
+    ld_render_ui_anchor(LD_UI_RIGHT);
     myos(274, 10, 276, shade, 2);
+    ld_render_ui_anchor(LD_UI_BOTTOM_LEFT);
     myos(10, 160, 277, shade, 2);
+    ld_render_ui_anchor(LD_UI_BOTTOM_RIGHT);
     myos(274, 160, 278, shade, 2);
+    ld_render_ui_anchor(LD_UI_LEFT);
     if (totalclock & 16)
         myos(18, 20, 279, shade, 2);
+    ld_render_ui_anchor(LD_UI_CENTER);
 }
 
 /* Update and draw the menu mouse pointer. */

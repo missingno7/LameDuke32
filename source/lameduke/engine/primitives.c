@@ -11,18 +11,84 @@ static unsigned char ld_vga_mapmask = 15, ld_vga_readmap;
 static unsigned char ld_vga_gc[9], ld_vga_latch[4];
 static uint32_t ld_hlogx, ld_hlogy, ld_hchainlogx, ld_hchainlogy;
 static uintptr_t ld_hbuf, ld_hchainbuf;
-static long ld_vstride = 320;
+static long ld_vstride = LD_CLASSIC_PITCH;
 static uint32_t ld_vshift = 26;
 static uintptr_t ld_transluc;
 static uint32_t ld_mlogx = 26, ld_mlogy = 6, ld_tlogx = 26, ld_tlogy = 6;
 static uintptr_t ld_palette1, ld_palette2;
 extern char gotpic[];
 
+#ifndef NDEBUG
+static const ld_render_target *ld_destination;
+
+static void ld_check_span(uintptr_t address, uint32_t count, long step, unsigned width)
+{
+    if (!ld_destination || !ld_destination->pixels || !count ||
+        (address >= 0xA0000u && address < 0xB0000u)) return;
+    uintptr_t start = address - (uintptr_t)ld_destination->pixels;
+    uintptr_t end = start + (int64_t)(count - 1) * step;
+    uintptr_t pitch = ld_destination->pitch;
+    size_t extent = pitch * ld_destination->height;
+    if (start >= extent || end >= extent ||
+        start % pitch + width > (size_t)ld_destination->width ||
+        end % pitch + width > (size_t)ld_destination->width ||
+        (step == 1 && start / pitch != end / pitch)) {
+        fprintf(stderr, "Raster span outside %ldx%ld target (offset %lld, count %u, step %ld, width %u)\n",
+                ld_destination->width, ld_destination->height,
+                (long long)(intptr_t)start, count, step, width);
+        exit(3);
+    }
+}
+#else
+#define ld_check_span(address, count, step, width) ((void)0)
+#endif
+
+void ld_raster_bind_target(const ld_render_target *target)
+{
+#ifndef NDEBUG
+    ld_destination = target;
+#else
+    (void)target;
+#endif
+}
+
+static uintptr_t ld_tile_base, ld_art_arena;
+static size_t ld_tile_extent, ld_art_extent;
+static uint32_t ld_tile_height;
+
+void ld_raster_bind_tile(intptr_t base, long extent, long height, intptr_t arena, size_t arena_extent)
+{
+    ld_tile_base = base;
+    ld_tile_extent = extent;
+    ld_tile_height = height;
+    ld_art_arena = arena;
+    ld_art_extent = arena_extent;
+}
+
 static unsigned char *ld_address(uintptr_t address, size_t size)
 {
     if (address >= 0xA0000u && address < 0xB0000u && size <= 0xB0000u - address)
         return &ld_vga_memory[(uint32_t)ld_vga_readmap * 0x10000u + address - 0xA0000u];
     return (unsigned char *)address;
+}
+
+static inline unsigned char ld_texel(uintptr_t address)
+{
+    if (!ld_tile_extent || address - ld_tile_base < ld_tile_extent)
+        return *ld_address(address, 1);
+    /* The classic native renderer rounded non-power-of-two tile heights
+     * up for vline. Preserve its neighboring-byte samples inside the ART
+     * allocation, while bounding any sample of a detached proof tile. */
+    if (ld_art_extent && address - ld_art_arena < ld_art_extent)
+        return *ld_address(address, 1);
+    return 255;
+}
+
+static inline unsigned char ld_column_texel(uintptr_t column, uint32_t row)
+{
+    if (!ld_art_extent && ld_tile_height && row >= ld_tile_height)
+        row %= ld_tile_height;
+    return ld_texel(column + row);
 }
 
 static int ld_vga_offset(uintptr_t address, uint32_t *offset)
@@ -132,7 +198,11 @@ void copybufbyte(intptr_t src, intptr_t dst, long byte_count)
 }
 
 long readpixel(intptr_t address) { return ld_vga_read_byte(address); }
-void drawpixel(intptr_t address, long value) { ld_vga_write_byte(address,(unsigned char)value); }
+void drawpixel(intptr_t address, long value)
+{
+    ld_check_span(address, 1, 1, 1);
+    ld_vga_write_byte(address, (unsigned char)value);
+}
 void drawpixels(intptr_t address,long value)
 {
     uint16_t v=(uint16_t)value;
@@ -217,7 +287,7 @@ void vlin16first(intptr_t address,long count)
     unsigned char c=(unsigned char)n; /* MOV EAX,ECX overwrites the sampled AL. */
     while(n>=4) {
         for(unsigned i=0;i<4;i++) ld_vga_write_byte(p+80u*i,c);
-        p+=320u; n-=4;
+        p+=4*80u; n-=4;
     }
     while(n--) { ld_vga_write_byte(p,c); p+=80u; }
 }
@@ -245,6 +315,7 @@ intptr_t drawslab(intptr_t dst, long count, long color, long stride)
     uintptr_t p = dst;
     int32_t step = ld_i32(ld_u32(stride));
     unsigned char c = (unsigned char)color;
+    ld_check_span(p, n, -step, 1);
     while (n--) {
         *(unsigned char *)ld_address(p, 1) = c;
         p -= step;
@@ -315,8 +386,9 @@ intptr_t hlineasm64(long unused1,long unused2,long shade,long y,long x,intptr_t 
     asm2=ld_i32(ld_u32(asm2)&0xffffff00u);
     yi=ld_u32(asm2);
     asm3=ld_i32(count>>2);
+    ld_check_span(p, count, 1, 1);
     while (count--) {
-        uint32_t t=*(unsigned char *)ld_address(ld_hbuf+ld_texindex(xx,yy,ld_hlogx,ld_hlogy),1);
+        uint32_t t=ld_texel(ld_hbuf+ld_texindex(xx,yy,ld_hlogx,ld_hlogy));
         *(unsigned char *)ld_address(p,1)=pal[t];
         xx+=xi; yy+=yi; ++p;
     }
@@ -331,7 +403,7 @@ intptr_t hchainasm64(long plane,long y,long shade,long unused,long x,intptr_t ds
     const unsigned char *pal=ld_address(ld_palette2+shade,256);
     (void)plane; (void)unused;
     while (count--) {
-        uint32_t t=*(unsigned char *)ld_address(ld_hchainbuf+ld_texindex(xx,yy,ld_hchainlogx,ld_hchainlogy),1);
+        uint32_t t=ld_texel(ld_hchainbuf+ld_texindex(xx,yy,ld_hchainlogx,ld_hchainlogy));
         *(unsigned char *)ld_address(p,1)=pal[t];
         xx+=xi; yy+=yi; ++p;
     }
@@ -347,10 +419,11 @@ static long ld_vline(long vinc,intptr_t paloffs,long cnt,long vplc,intptr_t buf,
     uint32_t n=(ld_u32(cnt)>>8)+1u, v=ld_u32(vplc), inc=ld_u32(vinc);
     uintptr_t p=dst;
     uint32_t shift=ld_u32(cnt)&255u;
-    const unsigned char *tex=ld_address(buf,1), *pal=ld_address(paloffs,65536);
+    const unsigned char *pal=ld_address(paloffs,256);
     const unsigned char *tr=translucent ? ld_address(ld_transluc,65536) : 0;
+    ld_check_span(p, n, ld_vstride, 1);
     while(n--) {
-        unsigned char s=tex[v>>(shift&31u)];
+        unsigned char s=ld_column_texel((uintptr_t)buf, v>>(shift&31u));
         if (!masked || s!=255) {
             unsigned char c=pal[s];
             if (translucent) c=tr[((uint32_t)c<<8)|*(unsigned char *)ld_address(p,1)];
@@ -372,11 +445,11 @@ intptr_t tvlineasm2(long a,long b,long c,long d,long e,intptr_t f)
     uint32_t inc1=ld_u32(a), inc2=ld_u32(b);
     uintptr_t p=f;
     uint32_t shift=ld_u32(c)&255u;
-    const unsigned char *t1=ld_address(asm1,1);
-    const unsigned char *t2=ld_address(asm2,1);
     const unsigned char *tr=ld_address(ld_transluc,65536);
+    ld_check_span(p, count, ld_vstride, 2);
     while(count--) {
-        unsigned char s1=t1[v1>>(shift&31u)], s2=t2[v2>>(shift&31u)];
+        unsigned char s1=ld_column_texel((uintptr_t)asm1, v1>>(shift&31u));
+        unsigned char s2=ld_column_texel((uintptr_t)asm2, v2>>(shift&31u));
         if(s1!=255) *(unsigned char *)ld_address(p,1)=tr[((uint32_t)ld_address(ld_palette1,256)[s1]<<8)|*(unsigned char *)ld_address(p,1)];
         if(s2!=255) *(unsigned char *)ld_address(p+1,1)=tr[((uint32_t)ld_address(ld_palette2,256)[s2]<<8)|*(unsigned char *)ld_address(p+1,1)];
         v1+=inc1; v2+=inc2; p+=ld_vstride;
@@ -390,10 +463,11 @@ static intptr_t ld_vline4(long *coords, const long *increments, long count,
     uint32_t n=(ld_u32(count)>>8)+1u;
     uint32_t shift=ld_u32(count)&31u;
     uintptr_t p=dst;
+    ld_check_span(p, n, ld_vstride, 4);
     while(n--) {
         for(unsigned j=0;j<4;j++) {
             uint32_t v=ld_u32(coords[j]);
-            unsigned char s=*ld_address((uintptr_t)tiles[j]+(v>>shift),1);
+            unsigned char s=ld_column_texel((uintptr_t)tiles[j], v>>shift);
             if (!masked || s!=255) *ld_address(p+j,1)=ld_address(palettes[j],256)[s];
             coords[j]=ld_i32(v+ld_u32(increments[j]));
         }
@@ -420,8 +494,9 @@ void spritevline(long a,long b,long c,long d,intptr_t e,intptr_t f)
     uint32_t step=ld_u32(asm2), wrap=ld_u32(asm4), yinc=ld_u32(asm3);
     uintptr_t ptr=(uintptr_t)e+(ld_i32(step)>>16);
     uint32_t xinc=ld_u32(a)<<16, xwhole=(uint32_t)((int32_t)a>>16);
+    ld_check_span(p, n, ld_i32(ld_u32(asm1)), 1);
     while(n--) {
-        unsigned char s=*(unsigned char *)ld_address(ptr,1);
+        unsigned char s=ld_texel(ptr);
         uint32_t oldy=yfrac;
         yfrac+=yinc;
         uint32_t wrapped=(yfrac<oldy)?wrap:0;
@@ -443,8 +518,9 @@ static intptr_t ld_masked_hline(intptr_t tileptr,long bx,long count,long by,intp
     uint32_t xi=ld_u32(asm1), yi=ld_u32(asm2);
     const unsigned char *pal=ld_address(asm3,256);
     const unsigned char *tr=trans?ld_address(ld_transluc,65536):0;
+    ld_check_span(p, n, 1, 1);
     while(n--) {
-        unsigned char s=*(unsigned char *)ld_address((uintptr_t)tileptr+ld_masked_texindex(x,y,xs,ys),1);
+        unsigned char s=ld_texel((uintptr_t)tileptr+ld_masked_texindex(x,y,xs,ys));
         if (s!=255) {
             unsigned char c=pal[s];
             if(trans) c=tr[((uint32_t)c<<8)|*(unsigned char *)ld_address(p,1)];

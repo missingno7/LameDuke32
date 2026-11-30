@@ -2,12 +2,29 @@
 #define LD_HOST_H
 /* Native C boundary only: no DOS ABI, compiler or libc-name macros. */
 #include <stdint.h>
+#include <stddef.h>
 #include <stdio.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
 extern int ld_headless;
 extern uint32_t ld_libc_rand_state;
+enum { LD_CLASSIC_WIDTH = 320, LD_CLASSIC_HEIGHT = 200, LD_CLASSIC_PITCH = LD_CLASSIC_WIDTH,
+       LD_UI_WIDTH = LD_CLASSIC_WIDTH, LD_UI_HEIGHT = LD_CLASSIC_HEIGHT,
+       LD_CAMERA_SIZE = 96, LD_LINEAR_MODE = LD_CLASSIC_HEIGHT,
+       LD_MAX_RENDER_DIMENSION = 8192 };
+
+typedef struct {
+    long width, height, pitch;
+    const long *rows;
+    unsigned char *pixels;
+} ld_render_target;
+
+/* The classic display has a pixel width of 5/6 of its pixel height. */
+void ld_video_configure(unsigned width, unsigned height);
+const ld_render_target *ld_video_target(void);
+const ld_render_target *ld_render_target_current(void);
+void ld_video_check_target(void);
 int ld_platform_init(const char *data, const char *userdir, int headless);
 void ld_platform_shutdown(void);
 int ld_video_init(void);

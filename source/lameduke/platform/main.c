@@ -11,6 +11,7 @@
 #include <windows.h>
 #include <inttypes.h>
 #include <errno.h>
+#include <math.h>
 
 int ld_sound_enabled;
 static uint32_t diagnostic_cursor;
@@ -74,6 +75,23 @@ static int parse_present_count(const char *text, unsigned *count)
     return 1;
 }
 
+static int parse_resolution(const char *text, unsigned *width, unsigned *height)
+{
+    char *end;
+    errno = 0;
+    unsigned long w = strtoul(text, &end, 10);
+    if (*text < '0' || *text > '9' || (*end != 'x' && *end != 'X'))
+        return 0;
+    text = end + 1;
+    unsigned long h = strtoul(text, &end, 10);
+    if (*text < '0' || *text > '9' || *end || errno ||
+        w < 2 || h < 2 || w > LD_MAX_RENDER_DIMENSION || h > LD_MAX_RENDER_DIMENSION)
+        return 0;
+    *width = (unsigned)w;
+    *height = (unsigned)h;
+    return 1;
+}
+
 static int parse_present_window(const char *text, ld_view_window *window)
 {
     long values[4];
@@ -86,7 +104,7 @@ static int parse_present_window(const char *text, ld_view_window *window)
             return 0;
         text = end + 1;
     }
-    if (values[0] >= values[2] || values[1] > values[3] || values[2] >= 320 || values[3] >= 200)
+    if (values[0] >= values[2] || values[1] > values[3] || values[2] >= LD_CLASSIC_WIDTH || values[3] >= LD_CLASSIC_HEIGHT)
         return 0;
     *window = (ld_view_window){values[0], values[1], values[2], values[3]};
     return 1;
@@ -104,6 +122,9 @@ static void usage(void)
          "  --verify-render-replay Replay each headless demo frame's effects without drawing\n"
          "  --verify-render-purity Check two presentations per headless demo frame\n"
          "  --verify-visibility   Compare logical and classic visibility at the reference window\n"
+         "  --resolution WxH       Native indexed render size (default 320x200)\n"
+         "  --fov DEG              Horizontal FOV at 4:3 (default 90 degrees)\n"
+         "  --screenshot-at N FILE.ppm  Save the first demo frame at or after command cursor N\n"
          "  --present-extra N     Draw N additional presentations per logical frame\n"
          "  --present-skip K      Present every K-th logical frame\n"
          "  --present-window X1,Y1,X2,Y2  Override the 320x200 presentation window\n"
@@ -128,6 +149,11 @@ int main(int argc, char **argv)
     unsigned render_proofs = 0, present_extra = 0, present_skip = 1;
     ld_view_window present_window;
     int has_present_window = 0;
+    unsigned render_width = LD_CLASSIC_WIDTH, render_height = LD_CLASSIC_HEIGHT;
+    double fov = 90.0;
+    unsigned screenshot_cursor = 0;
+    const char *cursor_screenshot = NULL;
+    int cursor_saved = 0;
     uint32_t limit = UINT32_MAX, cursor = 0, frames = 0, ticks = 0;
     unsigned char *demo = NULL; uint32_t count = 0;
     uint8_t map_episode = 0, map_level = 0;
@@ -156,7 +182,27 @@ int main(int argc, char **argv)
         else if (!strcmp(arg, "--provenance-out")) provenance_path = argv[++i];
         else if (!strcmp(arg, "--schedule-out")) schedule_path = argv[++i];
         else if (!strcmp(arg, "--screenshot")) screenshot = argv[++i];
-        else if (!strcmp(arg, "--present-extra")) {
+        else if (!strcmp(arg, "--resolution")) {
+            if (!parse_resolution(argv[++i], &render_width, &render_height)) {
+                fprintf(stderr, "Invalid --resolution. Width and height must be from 2 to %d.\n",
+                        LD_MAX_RENDER_DIMENSION);
+                return 2;
+            }
+        } else if (!strcmp(arg, "--fov")) {
+            char *end;
+            const char *value = argv[++i];
+            fov = strtod(value, &end);
+            if (end == value || *end || !isfinite(fov) || fov < 30.0 || fov > 150.0) {
+                fprintf(stderr, "Invalid --fov. Use 30 to 150 degrees.\n");
+                return 2;
+            }
+        } else if (!strcmp(arg, "--screenshot-at")) {
+            if (i + 2 >= argc || !parse_present_count(argv[++i], &screenshot_cursor)) {
+                fprintf(stderr, "Use --screenshot-at CURSOR FILE.ppm.\n");
+                return 2;
+            }
+            cursor_screenshot = argv[++i];
+        } else if (!strcmp(arg, "--present-extra")) {
             if (!parse_present_count(argv[++i], &present_extra)) {
                 fprintf(stderr, "Invalid --present-extra\n");
                 return 2;
@@ -184,10 +230,21 @@ int main(int argc, char **argv)
         fprintf(stderr, "Use state outputs with --demo, --provenance-out with --state-out, "
                         "and --validate-map with --load-map.\n"); return 2;
     }
+    if (cursor_screenshot && (!demo_path || present_skip != 1)) {
+        fprintf(stderr, "--screenshot-at requires --demo with every frame presented.\n");
+        return 2;
+    }
+    if ((render_proofs & LDV_RENDER_VISIBILITY) &&
+        (render_width != LD_CLASSIC_WIDTH || render_height != LD_CLASSIC_HEIGHT || fov != 90.0)) {
+        fprintf(stderr, "--verify-visibility requires the classic target and FOV.\n");
+        return 2;
+    }
     if (render_proofs && (!demo_path || !headless || ld_sound_enabled)) {
         fprintf(stderr, "Render proofs require --headless --demo with native audio disabled.\n");
         return 2;
     }
+    ld_video_configure(render_width, render_height);
+    ld_render_configure_fov(fov);
     ld_view_configure_presentation(present_extra, present_skip, has_present_window ? &present_window : NULL);
     ld_runtime_init();
     if (atexit(shutdown_application)) {
@@ -288,6 +345,12 @@ int main(int argc, char **argv)
                 } else {
                     ld_game_render_frame();
                 }
+                if (cursor_screenshot && !cursor_saved && cursor >= screenshot_cursor) {
+                    if (ld_save_screenshot(cursor_screenshot))
+                        ld_fatal("cannot write cursor screenshot");
+                    cursor_saved = 1;
+                    printf("Screenshot: cursor %u\n", cursor);
+                }
                 ++frames;
                 if (trace) fprintf(stderr, "rendered %u\n", cursor);
                 if (schedule) fprintf(schedule, "%u\t%u\t%ld\t%ld\t%u\t%u\n", frames, cursor, totalclock, lockclock, ticks, ticks);
@@ -327,6 +390,10 @@ int main(int argc, char **argv)
     if (export_state && !ldv_close()) result = 3;
     if (render_proofs) ldv_render_proof_close();
     if (schedule && fclose(schedule)) result = 3;
+    if (cursor_screenshot && !cursor_saved) {
+        fprintf(stderr, "Playback did not present the requested screenshot cursor.\n");
+        result = 3;
+    }
     if (screenshot && ld_save_screenshot(screenshot)) { fprintf(stderr, "Cannot write screenshot\n"); result = 3; }
     if (!demo && !validate_map) write_userdefs();
     free(demo);

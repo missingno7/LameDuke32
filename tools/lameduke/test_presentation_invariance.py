@@ -27,8 +27,8 @@ VARIANTS = {
 PROOF = re.compile(r"^Visibility proof: frames=(\d+) views=(\d+)$", re.MULTILINE)
 
 
-def corpus(baseline: Path) -> list[Recording]:
-    shipped, additional = baseline_receipts(baseline, "effects", "debug")
+def corpus(baseline: Path, label: str = "effects") -> list[Recording]:
+    shipped, additional = baseline_receipts(baseline, label, "debug")
     recordings = []
     for case in json.loads(shipped.read_text(encoding="utf-8"))["demos"]:
         command = case["command"]
@@ -56,11 +56,11 @@ def corpus(baseline: Path) -> list[Recording]:
     return recordings
 
 
-def verify_recording(exe, assets, target, recording, timeout):
+def verify_recording(exe, assets, target, recording, timeout, variants=VARIANTS):
     expected_schedule = read_schedule(recording.schedule)
     normal_trace = target / "normal" / "state.ldc"
     result = {}
-    for name, flags in VARIANTS.items():
+    for name, flags in variants.items():
         directory = target / name
         userdir = directory / "user"
         try:
@@ -106,9 +106,12 @@ def verify_recording(exe, assets, target, recording, timeout):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for profile in PROFILES:
-        parser.add_argument(f"--{profile}-exe", type=Path, required=True)
+        parser.add_argument(f"--{profile}-exe", type=Path)
     parser.add_argument("--assets", type=Path, default=DEFAULT_ASSETS)
     parser.add_argument("--baseline-root", type=Path, default=DEFAULT_BASELINE_ROOT)
+    parser.add_argument("--baseline-label", default="effects")
+    parser.add_argument("--resolution", action="append", default=[], metavar="WxH",
+                        help="compare each listed target with classic on every recording")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--timeout", type=int, default=120)
@@ -121,14 +124,25 @@ def main():
     if output.exists() and any(output.iterdir()):
         parser.error("--output must be fresh or empty")
 
-    recordings = corpus(baseline)
-    products = {p: getattr(args, p.replace("-", "_") + "_exe").resolve() for p in PROFILES}
+    products = {}
+    for profile in PROFILES:
+        executable = getattr(args, profile.replace("-", "_") + "_exe")
+        if executable:
+            products[profile] = executable.resolve()
+    if not products or (not args.resolution and len(products) != len(PROFILES)):
+        parser.error("supply all four executable profiles for the classic suite or at least one for resolutions")
+    if any(not re.fullmatch(r"[0-9]+[xX][0-9]+", size) for size in args.resolution):
+        parser.error("--resolution must be WxH")
+    variants = {"normal": (), **{size: ("--resolution", size) for size in args.resolution}}
+    if not args.resolution:
+        variants = VARIANTS
+    recordings = corpus(baseline, args.baseline_label)
     results = {p: {"exe": str(exe), "sha256": sha256(exe), "recordings": {}}
                for p, exe in products.items()}
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         jobs = {pool.submit(verify_recording, products[p], assets, output / p / r.name,
-                            r, args.timeout): (p, r.name)
-                for p in PROFILES for r in recordings}
+                            r, args.timeout, variants): (p, r.name)
+                for p in products for r in recordings}
         for completed in as_completed(jobs):
             profile, name = jobs[completed]
             variants = completed.result()
@@ -140,13 +154,13 @@ def main():
     failed = False
     for profile, result in results.items():
         cases = result["recordings"].values()
-        result["passed"] = sum(len(case) == len(VARIANTS) and
+        result["passed"] = sum(len(case) == len(variants) and
                                all("error" not in v for v in case.values()) for case in cases)
         result["frames"] = sum(case.get("visibility", {}).get("frames", 0) for case in cases)
         result["views"] = sum(case.get("visibility", {}).get("views", 0) for case in cases)
         failed |= result["passed"] != len(recordings)
         for name, case in result["recordings"].items():
-            reference = results["debug"]["recordings"][name]["normal"].get("sha256")
+            reference = results[next(iter(products))]["recordings"][name]["normal"].get("sha256")
             if case["normal"].get("sha256") != reference:
                 print(f"{profile} {name}: canonical trace differs from x86 debug", flush=True)
                 failed = True

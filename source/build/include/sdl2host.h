@@ -33,5 +33,6 @@ bool sdl2RelativeMouseActive();
 void sdl2SetInputResetCallback(void (*callback)());
 uint8_t const *sdl2KeyTranslation();
 int sdl2PresentSoftware(SDL_Surface **surface);
+int sdl2PresentSoftwareAspect(SDL_Surface **surface, int aspectWidth, int aspectHeight);
 #endif // SDL 2
 #endif

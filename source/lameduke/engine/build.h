@@ -13,10 +13,6 @@
 #define NUMOPTIONS 6
 #define NUMKEYS 17
 #define MAXPLAYERS 16
-#define XDIM 320
-#define YDIM 200
-#define MAXXDIM 640
-#define MAXYDIM 480
 #define MAXPSKYTILES 256
 #define MAXPALOOKUPS 256
 
@@ -88,7 +84,6 @@ EXTERN char option[NUMOPTIONS], keys[NUMKEYS];
 EXTERN volatile char keystatus[256];
 EXTERN volatile long totalclock;
 EXTERN long numframes, randomseed;
-EXTERN long startumost[MAXXDIM], startdmost[MAXXDIM];
 EXTERN short sintable[2048];
 EXTERN short numpalookups, moustat;
 EXTERN char parallaxtype;
@@ -253,10 +248,10 @@ TIMING VARIABLES:
 
 OTHER VARIABLES:
 
-		STARTUMOST[320] is an array of the highest y-coordinates on each column
+		STARTUMOST is an array of the highest y-coordinates on each column
 				that my engine is allowed to write to.  You need to set it only
 				once.
-		STARTDMOST[320] is an array of the lowest y-coordinates on each column
+		STARTDMOST is an array of the lowest y-coordinates on each column
 				that my engine is allowed to write to.  You need to set it only
 				once.
 		SINTABLE[2048] is a sin table with 2048 angles rather than the

@@ -4,6 +4,7 @@
 #ifndef LAMEDUKE_PRAGMAS_H
 #define LAMEDUKE_PRAGMAS_H
 
+#include "ld_host.h"
 #include <stdint.h>
 #include <limits.h>
 #include <stdlib.h>
@@ -80,7 +81,6 @@ static inline long ld_scale_div(long a, long b, long c)
 #define optimul(a,b) ld_mul32((a),(b))
 
 #define mul80(a) ld_mul32((a),80)
-#define mul320(a) ld_mul32((a),320)
 #define mul640(a) ld_mul32((a),640)
 
 #define LD_MULSCALE_FIXED(n) static inline long mulscale##n(long a,long b) { return ld_scale(a,b,n); }
@@ -150,6 +150,9 @@ void chainsetpalookupaddress(intptr_t palette);
 intptr_t hlineasm64(long,long,long,long,long,intptr_t);
 intptr_t hchainasm64(long,long,long,long,long,intptr_t);
 long setvlinebpl(long stride);
+void ld_raster_bind_target(const ld_render_target *target);
+void ld_raster_bind_tile(intptr_t base, long extent, long height, intptr_t arena, size_t arena_extent);
+
 intptr_t fixtransluscence(intptr_t table);
 long setupvlineasm(long shift);
 long setupmvlineasm(long shift,long saturate);

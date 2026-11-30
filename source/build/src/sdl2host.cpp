@@ -221,16 +221,38 @@ int sdl2SetWindowMode(sdl2_window_mode const &mode, sdl2_window_result *result)
 
 int sdl2PresentSoftware(SDL_Surface **surface)
 {
+    return sdl2PresentSoftwareAspect(surface, 0, 0);
+}
+
+int sdl2PresentSoftwareAspect(SDL_Surface **surface, int aspectWidth, int aspectHeight)
+{
     if (!window || !surface) return SDL_SetError("no software window");
     *surface = SDL_GetWindowSurface(window);
     if (!*surface) return -1;
     SDL_Surface *target = *surface;
     if (target->w <= 0 || target->h <= 0) return 0;
-    if (!softsurface_setDestinationResolution({target->w, target->h}) ||
+    SDL_Rect view = {0, 0, target->w, target->h};
+    if (aspectWidth > 0 && aspectHeight > 0)
+    {
+        if (int64_t(view.w) * aspectHeight > int64_t(view.h) * aspectWidth)
+            view.w = int64_t(view.h) * aspectWidth / aspectHeight;
+        else
+            view.h = int64_t(view.w) * aspectHeight / aspectWidth;
+        if (view.w < 1) view.w = 1;
+        if (view.h < 1) view.h = 1;
+        view.x = (target->w - view.w) / 2;
+        view.y = (target->h - view.h) / 2;
+        if ((view.w != target->w || view.h != target->h) &&
+            SDL_FillRect(target, nullptr, SDL_MapRGB(target->format, 0, 0, 0)) != 0)
+            return -1;
+    }
+    if (!softsurface_setDestinationResolution({view.w, view.h}) ||
         !softsurface_setFormat(target->format->Rmask, target->format->Gmask, target->format->Bmask))
         return SDL_SetError("unsupported software surface");
     if (SDL_MUSTLOCK(target) && SDL_LockSurface(target) != 0) return -1;
-    bool success = softsurface_blitBufferPitch(target->pixels, target->format->BitsPerPixel, target->pitch);
+    auto *pixels = static_cast<uint8_t *>(target->pixels) +
+        size_t(view.y) * target->pitch + size_t(view.x) * target->format->BytesPerPixel;
+    bool success = softsurface_blitBufferPitch(pixels, target->format->BitsPerPixel, target->pitch);
     if (SDL_MUSTLOCK(target)) SDL_UnlockSurface(target);
     if (!success) return SDL_SetError("invalid software surface layout");
     return SDL_UpdateWindowSurface(window);

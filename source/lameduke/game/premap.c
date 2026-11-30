@@ -50,7 +50,6 @@ extern unsigned char keys[17];
 extern volatile unsigned char keystatus[256];
 extern long turn_velocity, strafe_velocity, forward_velocity;
 extern char tempbuf[];
-extern intptr_t frameplace;
 extern short screenpeek;
 extern short myconnectindex;
 extern short tilesizx[4096];
@@ -725,34 +724,26 @@ void spawn(long j, short pn)
     }
 }
 
-/* The window is rendered into the framebuffer, copied to the tile, then
- * drawn back at 1:1 before a second copy establishes the tile's orientation. */
-/* Offsets advance by eight rows per iteration in each buffer. */
-#define COPY_CAMERA_WINDOW(tile, row, dest)                                                  \
-    for (; row < 320 * 95; dest += 96 * 8, row += 320 * 8) {                                 \
-        copybuf(frameplace + row, waloff[tile] + dest, 24);              \
-        copybuf(frameplace + row + 320, waloff[tile] + dest + 96, 24);   \
-        copybuf(frameplace + row + 640, waloff[tile] + dest + 192, 24);  \
-        copybuf(frameplace + row + 960, waloff[tile] + dest + 288, 24);  \
-        copybuf(frameplace + row + 1280, waloff[tile] + dest + 384, 24); \
-        copybuf(frameplace + row + 1600, waloff[tile] + dest + 480, 24); \
-        copybuf(frameplace + row + 1920, waloff[tile] + dest + 576, 24); \
-        copybuf(frameplace + row + 2240, waloff[tile] + dest + 672, 24); \
-    }
+static void copy_camera_rows(const ld_render_target *target, unsigned char *tile)
+{
+    for (long y = 0; y < LD_CAMERA_SIZE; ++y)
+        memcpy(tile + y * LD_CAMERA_SIZE, target->pixels + target->rows[y], LD_CAMERA_SIZE);
+}
 
-/* Both presentation paths use the historical 1:1 copy and rotation. */
+/* The original 1:1 rotate and second copy preserve the tile's orientation. */
 void ld_view_copy_camera(short tile)
 {
-    short dest, row;
-
+    const ld_render_target *target = ld_render_target_current();
+    if (target->width < LD_CAMERA_SIZE || target->height < LD_CAMERA_SIZE ||
+        tilesizx[tile] != LD_CAMERA_SIZE || tilesizy[tile] != LD_CAMERA_SIZE)
+        ld_fatal("invalid camera tile extent");
     if (waloff[tile] == -1)
         loadtile(tile);
     ld_render_probe_camera_tile(tile);
-    row = dest = 0;
-    COPY_CAMERA_WINDOW(tile, row, dest)
+    unsigned char *pixels = (unsigned char *)waloff[tile];
+    copy_camera_rows(target, pixels);
     rotatesprite(47L << 16, 47L << 16, 1L << 16, 0, tile);
-    row = dest = 0;
-    COPY_CAMERA_WINDOW(tile, row, dest)
+    copy_camera_rows(target, pixels);
 }
 
 void render_camera_tile(long x, long y, long z, short ang, short sect, short tilenume)
@@ -761,11 +752,13 @@ void render_camera_tile(long x, long y, long z, short ang, short sect, short til
         ld_view_capture_camera(x, y, z, ang, sect, tilenume);
         return;
     }
-    setview(0, 0, 95, 95);
+    ld_render_use_camera_target(1);
+    setview(0, 0, LD_CAMERA_SIZE - 1, LD_CAMERA_SIZE - 1);
     drawrooms(x, y, z, ang, 100, sect);
     animatesprites(ang);
     drawmasks();
     ld_view_copy_camera(tilenume);
+    ld_render_use_camera_target(0);
     vscrn(screenpeek);
 }
 
@@ -795,8 +788,6 @@ void render_mirror(short w)
     ang = getangle(player_x - x, player_y - y);
     render_camera_tile(x, y, z, ang, wall[w].nextsector1, 570);
 }
-
-#undef COPY_CAMERA_WINDOW
 
 /* Respawn player snum at its start point with fresh view, motion and weapon-raise state (CON 'resetplayer'). */
 void resetplayer(short snum)
