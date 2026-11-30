@@ -60,9 +60,19 @@ static long *uwall, *dwall;
 static long *swplc, *lplc;
 static long *swall, *lwall;
 static long *startumost, *startdmost;
-static long xdimen, xdimenscale, xdimscale;
-static long projection_height, focal_width, viewingrange, sprite_xscale;
-static long horizon_scale, plane_pixel_scale;
+enum { ASPECT_ONE = 65536, SQUARE_PIXEL_YXASPECT = ASPECT_ONE * 6 / 5 };
+static long xdimen;
+static struct {
+	/* Build's 16.16 horizontal range and vertical-to-horizontal pixel scale. */
+	long viewingrange, yxaspect;
+	long viewingrangerecip, xyaspect, xdimenscale, xdimscale;
+	/* v5 leaves depth in world units and applies range to the lateral axis. */
+	long vertical_scale, vertical_recip, horizontal_scale;
+	long focal_x, focal_y; /* 16.16 focal lengths in target pixels. */
+	long height;          /* Virtual raster height (200 for the inset camera). */
+	double canvas_x, canvas_y;
+} projection;
+static long *plane_row_recip;
 static long capacity_width, capacity_height;
 static double fov_tangent = 1.0;
 static const ld_render_target *target;
@@ -218,10 +228,34 @@ int ld_render_classic_projection(void)
          fov_tangent == 1.0);
 }
 
+/* One lateral transform for the room, wall sprites, and sprite polygons.
+ * Clipping continues to use the v5 frustum x = +/- depth. */
+static long project_lateral(long x)
+{
+    return mulscale(x, projection.viewingrangerecip, 16);
+}
+
+/* Type 0 uses the original linear approximation to the sky ray angle. */
+static long linear_sky_angle(long x)
+{
+    long offset = x - halfxdimen;
+    if (ld_render_classic_projection())
+        return (offset << 9) / xdimen;
+    return divscale(offset * 256, projection.focal_x, 16);
+}
+
+/* An extreme pitch can put the horizon beyond the usual row lookup range. */
+static long row_reciprocal(long distance)
+{
+    long row = klabs(distance);
+    if (row == 0) return 0;
+    long recip = row <= capacity_height ? plane_row_recip[row] : (1L << 30) / row;
+    return distance < 0 ? -recip : recip;
+}
+
 static long plane_vertical_focal(void)
 {
-    return ld_render_classic_projection() ? LD_CLASSIC_WIDTH / 2 :
-           mulscale(LD_CLASSIC_WIDTH / 2, xdimenscale, 16);
+    return ld_render_classic_projection() ? LD_CLASSIC_WIDTH / 2 : projection.focal_y >> 16;
 }
 
 static long plane_top_delta(void)
@@ -557,7 +591,7 @@ drawrooms(long daposx, long daposy, long daposz,
 	singlobalang = sintable[globalang&2047];
 
 	dahorizbak = dahoriz;
-	globalhoriz = mulscale(dahoriz-(LD_CLASSIC_HEIGHT>>1),horizon_scale,16)+(projection_height>>1);
+	globalhoriz = mulscale(dahoriz-(LD_CLASSIC_HEIGHT>>1),projection.vertical_scale,16)+(projection.height>>1);
 
 	clearbuf(FP_OFF(&gotsector[0]),(long)((numsectors+31)>>5),0L);
 	copybuf(FP_OFF(&startumost[0]),FP_OFF(&umost[0]),xdimen);
@@ -642,7 +676,7 @@ void scansector (short sectnum)
 			if ((yp > (4<<8)) || ((flags&48) > 0))
 			{
 				xp = ((ys*cosglobalang-xs*singlobalang)>>6);
-				if (viewingrange != 65536) xp = mulscale(xp, viewingrange, 16);
+				xp = project_lateral(xp);
 				if (yp > (4<<8))
 					spritex[spritesortcnt] = (xdimen<<7)+scale(xp,xdimen<<7,yp);
 				spritepicnum[spritesortcnt] = sprite[z].picnum;
@@ -809,7 +843,7 @@ void calcwalls(short bunch)
 	short z, wallnum, sectnum, nextsectnum;
 	// COMPILER_STEERED: Watcom stack-home order for topinc, n, z1 and z2.
 	long i, j, k, templong, m, n, top, topinc, bot, botinc, x, y;
-	long xrepeat, l, z2, z1, hplc, hplc2, hinc, daplc, llin, rlin, scalej;
+	long xrepeat, l, z2, z1, hplc, hplc2, hinc, daplc, llin, rlin;
 
 	z = bunchfirst[bunch];
 	sectnum = thesector[z];
@@ -832,10 +866,10 @@ void calcwalls(short bunch)
 		hplc2 = (65536*2048)/yb2[z];
 		hinc = (hplc2-hplc)/(xb2[z]-xb1[z]+1);
 
-		if (xdimenscale != 65536)
+		if (projection.vertical_scale != 65536)
 		{
-			hplc = mulscale(hplc,xdimenscale,16);
-			hinc = mulscale(hinc,xdimenscale,16);
+			hplc = mulscale(hplc,projection.vertical_scale,16);
+			hinc = mulscale(hinc,projection.vertical_scale,16);
 		}
 
 		if ((cstat2&2) > 0)  //Groudraw
@@ -984,11 +1018,10 @@ void calcwalls(short bunch)
 						case 0:
 							for(j=xb1[z];j<=xb2[z];j++)
 							{
-								scalej = j;
 								uwall[j] = umost[j];
 								dwall[j] = uplc[j];
-								swplc[j] = xdimenscale;
-								lplc[j] = (((((((scalej-halfxdimen)<<9)/focal_width)+globalang)&2047)>>k)<<6);
+								swplc[j] = projection.vertical_scale;
+								lplc[j] = ((((linear_sky_angle(j)+globalang)&2047)>>k)<<6);
 							}
 							break;
 						case 1:
@@ -996,7 +1029,7 @@ void calcwalls(short bunch)
 							{
 								uwall[j] = umost[j];
 								dwall[j] = uplc[j];
-								swplc[j] = xdimenscale;
+								swplc[j] = projection.vertical_scale;
 								lplc[j] = ((((radarang2[j]+globalang)&2047)>>k)<<6);
 							}
 							break;
@@ -1006,8 +1039,8 @@ void calcwalls(short bunch)
 								uwall[j] = umost[j];
 								dwall[j] = uplc[j];
 								swplc[j] = divscale(16384L,(long)sintable[(radarang2[j]+2560)&2047],16);
-								if (xdimenscale != 65536)
-									swplc[j] = mulscale(swplc[j],xdimenscale,16);
+								if (projection.vertical_scale != 65536)
+									swplc[j] = mulscale(swplc[j],projection.vertical_scale,16);
 								lplc[j] = ((((radarang2[j]+globalang)&2047)>>k)<<6);
 							}
 							break;
@@ -1119,11 +1152,10 @@ void calcwalls(short bunch)
 						case 0:
 							for(j=xb1[z];j<=xb2[z];j++)
 							{
-								scalej = j;
 								uwall[j] = dplc[j];
 								dwall[j] = dmost[j];
-								swplc[j] = xdimenscale;
-								lplc[j] = (((((((scalej-halfxdimen)<<9)/focal_width)+globalang)&2047)>>k)<<6);
+								swplc[j] = projection.vertical_scale;
+								lplc[j] = ((((linear_sky_angle(j)+globalang)&2047)>>k)<<6);
 							}
 							break;
 						case 1:
@@ -1131,7 +1163,7 @@ void calcwalls(short bunch)
 							{
 								uwall[j] = dplc[j];
 								dwall[j] = dmost[j];
-								swplc[j] = xdimenscale;
+								swplc[j] = projection.vertical_scale;
 								lplc[j] = ((((radarang2[j]+globalang)&2047)>>k)<<6);
 							}
 							break;
@@ -1141,8 +1173,8 @@ void calcwalls(short bunch)
 								uwall[j] = dplc[j];
 								dwall[j] = dmost[j];
 								swplc[j] = divscale(16384L,(long)sintable[(radarang2[j]+2560)&2047],16);
-								if (xdimenscale != 65536)
-									swplc[j] = mulscale(swplc[j],xdimenscale,16);
+								if (projection.vertical_scale != 65536)
+									swplc[j] = mulscale(swplc[j],projection.vertical_scale,16);
 								lplc[j] = ((((radarang2[j]+globalang)&2047)>>k)<<6);
 							}
 							break;
@@ -1500,8 +1532,8 @@ addboxlinum(short sectore, short walle)
 	xp2 = doublemulscale(y2,cosglobalang,-x2,singlobalang,14);
 	yp2 = doublemulscale(x2,cosglobalang,y2,singlobalang,14);
 	if (!ld_render_classic_projection()) {
-		xp1 = mulscale(xp1, viewingrange, 16);
-		xp2 = mulscale(xp2, viewingrange, 16);
+		xp1 = project_lateral(xp1);
+		xp2 = project_lateral(xp2);
 		if ((int64_t)xp1*yp2 > (int64_t)xp2*yp1) return 0;
 	} else if (xp1*yp2 > xp2*yp1) return 0;
 	if ((yp1 <= 0) && (yp2 <= 0)) return(0);
@@ -1898,7 +1930,7 @@ void wallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lwal)
 
 				vince[z] = divscale(65536L,swal[dax],16);
 
-				shade = ld_render_classic_projection() ? vince[z] : mulscale(vince[z], xdimenscale, 16);
+				shade = ld_render_classic_projection() ? vince[z] : mulscale(vince[z], projection.vertical_scale, 16);
 				shade = (shade>>(draw_visibility+2))+globalshade;
 				if (shade < 0) shade = 0;
 				if (shade >= numpalookups) shade = numpalookups-1;
@@ -1981,7 +2013,7 @@ void wallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lwal)
 				{
 					vinc = divscale(65536L,swal[x],16);
 
-					shade = ld_render_classic_projection() ? vinc : mulscale(vinc, xdimenscale, 16);
+					shade = ld_render_classic_projection() ? vinc : mulscale(vinc, projection.vertical_scale, 16);
 					shade = (shade>>(draw_visibility+2))+globalshade;
 					if (shade < 0) shade = 0;
 					if (shade >= numpalookups) shade = numpalookups-1;
@@ -2094,7 +2126,7 @@ void maskwallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lw
 
 				vince[z] = divscale(65536L,swal[dax],16);
 
-				shade = ld_render_classic_projection() ? vince[z] : mulscale(vince[z], xdimenscale, 16);
+				shade = ld_render_classic_projection() ? vince[z] : mulscale(vince[z], projection.vertical_scale, 16);
 				shade = (shade>>(draw_visibility+2))+globalshade;
 				if (shade < 0) shade = 0;
 				if (shade >= numpalookups) shade = numpalookups-1;
@@ -2182,7 +2214,7 @@ void maskwallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lw
 				{
 					vinc = divscale(65536L,swal[x],16);
 
-					shade = ld_render_classic_projection() ? vinc : mulscale(vinc, xdimenscale, 16);
+					shade = ld_render_classic_projection() ? vinc : mulscale(vinc, projection.vertical_scale, 16);
 					shade = (shade>>(draw_visibility+2))+globalshade;
 					if (shade < 0) shade = 0;
 					if (shade >= numpalookups) shade = numpalookups-1;
@@ -2389,25 +2421,41 @@ void hline (long xl, long xr, long yp, short sectnum)
 	intptr_t p;
 
 	if (xl > xr) return;
-	if (yp == globalhoriz-1)
+	int classic = ld_render_classic_projection();
+	long distance = klabs(globalhoriz-1-yp);
+	if (distance == 0)
 		r = divscale(globalzd, LD_CLASSIC_WIDTH/2, 14);
+	else if (classic)
+		r = divscale(globalzd, LD_CLASSIC_WIDTH*distance, 14);
 	else
-		r = divscale(globalzd, LD_CLASSIC_WIDTH*klabs(globalhoriz-1-yp), 14);
-	/* The row-to-depth ratio uses the vertical focal length, the span step the
-	 * horizontal one. Classic pixels make them equal; square-pixel targets differ
-	 * by plane_pixel_scale. Shading below keeps the unscaled distance term. */
-	temp = ld_render_classic_projection() ? r : mulscale(r, plane_pixel_scale, 16);
-	xinc = mulscale(temp,singlobalang,4);
-	yinc = mulscale(temp,cosglobalang,4);
-	x = xinc*(xl-halfxdimen) - yinc*(focal_width>>1) + (globalposx<<20);
-	y = yinc*(xl-halfxdimen) + xinc*(focal_width>>1) - (globalposy<<20);
+		r = (long)((int64_t)globalzd * row_reciprocal(distance) / (LD_CLASSIC_WIDTH << 16));
+
+	/* Unproject the row along the forward axis and step across the lateral
+	 * axis. Each result is in the v5 texture coordinate format. */
+	int64_t forward_x, forward_y;
+	if (classic) {
+		xinc = mulscale(r,singlobalang,4);
+		yinc = mulscale(r,cosglobalang,4);
+		forward_x = yinc * halfxdimen;
+		forward_y = xinc * halfxdimen;
+	} else {
+		forward_x = ((int64_t)mulscale(r,cosglobalang,4) * projection.focal_y) >> 16;
+		forward_y = ((int64_t)mulscale(r,singlobalang,4) * projection.focal_y) >> 16;
+		temp = mulscale(r, projection.yxaspect, 16);
+		xinc = mulscale(temp,singlobalang,4);
+		yinc = mulscale(temp,cosglobalang,4);
+	}
+	x = xinc*(xl-halfxdimen) - (long)forward_x + (globalposx<<20);
+	y = yinc*(xl-halfxdimen) + (long)forward_y - (globalposy<<20);
 
 	if ((globalorientation&0x74) > 0)
 	{
 		if ((globalorientation&0x40) > 0)
 		{
-			tempx = mulscale(xinc,xl-(xdimen>>1),8) - mulscale(yinc,focal_width>>1,8) - globalx1;
-			tempy = -mulscale(yinc,xl-(xdimen>>1),8) - mulscale(xinc,focal_width>>1,8) - globaly1;
+			long offset_x = classic ? mulscale(yinc,halfxdimen,8) : forward_x >> 8;
+			long offset_y = classic ? mulscale(xinc,halfxdimen,8) : forward_y >> 8;
+			tempx = mulscale(xinc,xl-halfxdimen,8) - offset_x - globalx1;
+			tempy = -mulscale(yinc,xl-halfxdimen,8) - offset_y - globaly1;
 			x = mulscale(globalx2,tempx,12) + mulscale(tempy,globaly2,12);
 			y = mulscale(globalx2,tempy,12) - mulscale(tempx,globaly2,12);
 			tempx = xinc;
@@ -2434,7 +2482,7 @@ void hline (long xl, long xr, long yp, short sectnum)
 	x += globalxpanning;
 	y += globalypanning;
 
-	if (!ld_render_classic_projection()) r = mulscale(r, xdimenscale, 16);
+	if (!classic) r = mulscale(r, projection.vertical_scale, 16);
 	shade = (klabs(r)>>draw_visibility)+globalshade;
 	if (shade < 0) shade = 0;
 	if (shade >= numpalookups) shade = numpalookups-1;
@@ -2473,7 +2521,7 @@ void transmaskvline (long x)
 
 	vinc = divscale(65536L,swall[x],16);
 
-	shade = ld_render_classic_projection() ? vinc : mulscale(vinc, xdimenscale, 16);
+	shade = ld_render_classic_projection() ? vinc : mulscale(vinc, projection.vertical_scale, 16);
 	shade = (shade>>(draw_visibility+2))+globalshade;
 	if (shade < 0) shade = 0;
 	if (shade >= numpalookups) shade = numpalookups-1;
@@ -2515,6 +2563,9 @@ void initengine()
     smost_capacity = (capacity_width * MAXSPRITES) >> 6;
     smost = render_alloc(smost_capacity, sizeof(*smost));
     lastx = render_alloc(capacity_height + 2, sizeof(*lastx));
+    plane_row_recip = render_alloc(capacity_height + 1, sizeof(*plane_row_recip));
+    for (i = 1; i <= capacity_height; ++i)
+        plane_row_recip[i] = (1L << 30) / i;
     probe_frame = render_alloc((size_t)main_target->pitch * main_target->height, 1);
     startumost = render_alloc(capacity_width + 1, sizeof(*startumost));
     startdmost = render_alloc(capacity_width + 1, sizeof(*startdmost));
@@ -2539,7 +2590,7 @@ void initengine()
     pskyoff[0] = 0; pskybits = 0;
     parallaxtype = 2; parallaxyoffs = 0L;
     paletteloaded = 0;
-    searchx = halfxdimen; searchy = (projection_height>>1); searchit = 0; searchstat = -1;
+    searchx = halfxdimen; searchy = (projection.height>>1); searchit = 0; searchstat = -1;
     scaredfallz = (64<<8);
     for(i=0;i<MAXPALOOKUPS;i++)
         palookup[i] = NULL;
@@ -3434,10 +3485,10 @@ void drawmaskwall(short damaskwallcnt)
 	y2 = (65536*2048)/yb2[z];
 	hplc = y1;
 	hinc = (y2-y1)/(xb2[z]-xb1[z]+1);
-	if (xdimenscale != 65536)
+	if (projection.vertical_scale != 65536)
 	{
-		hplc = mulscale(hplc,xdimenscale,16);
-		hinc = mulscale(hinc,xdimenscale,16);
+		hplc = mulscale(hplc,projection.vertical_scale,16);
+		hinc = mulscale(hinc,projection.vertical_scale,16);
 	}
 
 	wallmost(uwall,z,z1-globalposz);
@@ -3557,8 +3608,8 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 		if (yp <= (4<<8)) return;
 
 		siz = divscale(131072L,yp,18);
-		long sizx = mulscale(siz,sprite_xscale,16);
-		if (xdimenscale != 65536) siz = mulscale(siz,xdimenscale,16);
+		long sizx = mulscale(siz,projection.horizontal_scale,16);
+		if (projection.vertical_scale != 65536) siz = mulscale(siz,projection.vertical_scale,16);
 
 		xspan = tilesizx[tilenum];
 		yspan = tilesizy[tilenum];
@@ -3736,8 +3787,8 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 		int classic_projection = ld_render_classic_projection();
 		if (!classic_projection)
 		{
-			xp1 = mulscale(xp1, viewingrange, 16);
-			xp2 = mulscale(xp2, viewingrange, 16);
+			xp1 = project_lateral(xp1);
+			xp2 = project_lateral(xp2);
 		}
 
 		swapped = 0;
@@ -3820,10 +3871,10 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 		y2 = (2097152*64)/yb2[MAXWALLSB-1];
 		hplc = y1;
 		hinc = (y2-y1)/(xb2[MAXWALLSB-1]-xb1[MAXWALLSB-1]+1);
-		if (xdimenscale != 65536)
+		if (projection.vertical_scale != 65536)
 		{
-			hplc = mulscale(hplc,xdimenscale,16);
-			hinc = mulscale(hinc,xdimenscale,16);
+			hplc = mulscale(hplc,projection.vertical_scale,16);
+			hinc = mulscale(hinc,projection.vertical_scale,16);
 		}
 
 		z2 = sprite[spritenum].z-((yoff*sprite[spritenum].yrepeat)<<2);
@@ -3954,9 +4005,6 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 		rzi[3] = rzi[0]+dax; rxi[3] = rxi[0]+day;
 
 		/* The floor sprite texture basis stays in world coordinates. */
-		long sprite_view_x[4];
-		memcpy(sprite_view_x, rxi, sizeof(sprite_view_x));
-
 			//Put all points on same z
 		ryi[0] = (((sprite[spritenum].z-globalposz)<<4)/LD_CLASSIC_WIDTH);
 		if (ryi[0] == 0) return;
@@ -3984,9 +4032,8 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 		globaly1 = divscale(dax,bot,22);
 		globaly2 = divscale(day,bot,22);
 
-		if (viewingrange != 65536)
-			for (i = 0; i < 4; ++i)
-				rxi[i] = mulscale(sprite_view_x[i], viewingrange, 16);
+		for (i = 0; i < 4; ++i)
+			rxi[i] = project_lateral(rxi[i]);
 
 		if (ryi[0] < 0)   //If ceilsprite is above you, reverse order of points
 		{
@@ -4099,8 +4146,8 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 		for(z=0;z<npoints;z++)
 		{
 			xsi[z] = scale(rxi[z],xdimen<<15,rzi[z]) + (xdimen<<15);
-			ysi[z] = scale(ryi[z],(ld_render_classic_projection() ? xdimen<<15 :
-			                    mulscale(LD_CLASSIC_WIDTH<<15, xdimenscale, 16)),rzi[z]) + (globalhoriz<<16);
+			ysi[z] = scale(ryi[z], ld_render_classic_projection() ? xdimen<<15 :
+			               projection.focal_y, rzi[z]) + (globalhoriz<<16);
 			if (xsi[z] < 0) xsi[z] = 0;
 			if (xsi[z] > (xdimen<<16)) xsi[z] = (xdimen<<16);
 			if (ysi[z] < ((long)ytop<<16)) ysi[z] = ((long)ytop<<16);
@@ -4332,16 +4379,15 @@ void ceilspritehline (long x1, long x2, long y)
 	if (x2 < x1) return;
 
 	long distance = y - globalhoriz + 1;
-	v = distance ? mulscale(globalzd, 65536 / distance, 16) : 0;
-	/* Forward distance follows the vertical focal length and lateral steps the
-	 * horizontal one, as for walls and floors (plane_pixel_scale = F_v / F_h). */
-	long lateral_v = v;
-	if (ld_render_classic_projection())
-		a = v*(xdimen>>1) - globalypanning;
-	else
-	{
-		a = v*plane_vertical_focal() - globalypanning;
-		lateral_v = mulscale(v, plane_pixel_scale, 16);
+	long lateral_v;
+	if (ld_render_classic_projection()) {
+		v = distance ? mulscale(globalzd, 65536 / distance, 16) : 0;
+		a = v*halfxdimen - globalypanning;
+		lateral_v = v;
+	} else {
+		v = mulscale(globalzd, row_reciprocal(distance), 30);
+		a = mulscale(v, projection.focal_y, 16) - globalypanning;
+		lateral_v = mulscale(v, projection.yxaspect, 16);
 	}
 	b = lateral_v*(x1-(xdimen>>1)) - globalxpanning;
 	bx = doublemulscale(globalx1,a,globalx2,b,6);
@@ -4425,9 +4471,7 @@ static int scaled_ui(void)
 
 static ui_transform ui_mapping(int viewport)
 {
-	double sy = fmin((double)target->height / LD_UI_HEIGHT,
-	                 (double)target->width * 6 / (5 * LD_UI_WIDTH));
-	double sx = sy * 5 / 6;
+	double sx = projection.canvas_x, sy = projection.canvas_y;
 	double left = 0, right = target->width, top = 0, bottom = target->height;
 	if (viewport) {
 		left = windowx1;
@@ -4528,10 +4572,10 @@ void overwritesprite (long thex, long they, short tilenum, signed char shade, ch
 
 	if ((orientation&2) > 0)
 	{
-		if (xdimenscale != 65536)
+		if (projection.xdimenscale != 65536)
 		{
-			x1 = ((windowx1+windowx2+1)>>1)+mulscale(x1-(LD_CLASSIC_WIDTH>>1),xdimenscale,16);
-			y1 = ((windowy1+windowy2+1)>>1)+mulscale(y1-(LD_CLASSIC_HEIGHT>>1),xdimenscale,16);
+			x1 = ((windowx1+windowx2+1)>>1)+mulscale(x1-(LD_CLASSIC_WIDTH>>1),projection.xdimenscale,16);
+			y1 = ((windowy1+windowy2+1)>>1)+mulscale(y1-(LD_CLASSIC_HEIGHT>>1),projection.xdimenscale,16);
 		}
 		else
 		{
@@ -4539,10 +4583,10 @@ void overwritesprite (long thex, long they, short tilenum, signed char shade, ch
 		}
 	}
 
-	if (((orientation&2) > 0) && (xdimenscale != 65536))
+	if (((orientation&2) > 0) && (projection.xdimenscale != 65536))
 	{
-		x2 = x1 + mulscale(xsiz,xdimenscale,16);
-		y2 = y1 + mulscale(ysiz,xdimenscale,16);
+		x2 = x1 + mulscale(xsiz,projection.xdimenscale,16);
+		y2 = y1 + mulscale(ysiz,projection.xdimenscale,16);
 	}
 	else
 	{
@@ -4566,9 +4610,11 @@ void overwritesprite (long thex, long they, short tilenum, signed char shade, ch
 	if ((lm > rm) || (rm < 0) || (lm >= target->width))
 		return;
 
-	yoffs = (projection_height>>1)-((windowy1+windowy2+1)>>1);
+	yoffs = (projection.height>>1)-((windowy1+windowy2+1)>>1);
+	/* The inset and 320x200 UI use the reference viewport scale at any FOV. */
+	long ui_recip = ld_render_classic_projection() ? projection.vertical_recip : projection.xdimscale;
 	if ((orientation&2) > 0)
-		yince = (xdimscale<<8);
+		yince = (ui_recip<<8);
 	else
 		yince = 16777216;
 
@@ -4576,11 +4622,11 @@ void overwritesprite (long thex, long they, short tilenum, signed char shade, ch
 	{
 		if ((orientation&2) > 0)
 		{
-			if (xdimenscale == 65536)
+			if (projection.xdimenscale == 65536)
 				ptr = (char *)(tileoffs+((x-x1)*ysiz));
 			else
 			{
-				i = mulscale(x-x1,xdimscale,16);
+				i = mulscale(x-x1,ui_recip,16);
 				if (i >= xsiz) return;
 				ptr = (char *)(tileoffs+(i*ysiz));
 			}
@@ -4783,21 +4829,25 @@ void grouvline (long xscr, long d1, long d2, short sectnum)
 	long gx, gy, incr[2], tempx, tempy, x1, y1, y2, x2, sty, stx, cnt, dend;
 	long zoffs, they, um, dm, zx, dat, col;
 
-	d1 >>= 6;
-	d2 >>= 6;
-	if ((d1 <= 0) || (d2 <= 0) || (umost[xscr] >= dmost[xscr])) return;
-	if (!ld_render_classic_projection()) {
-		d1 = mulscale(d1, xdimscale, 16);
-		d2 = mulscale(d2, xdimscale, 16);
+	int classic = ld_render_classic_projection();
+	if (umost[xscr] >= dmost[xscr]) return;
+	if (classic) {
+		d1 >>= 6;
+		d2 >>= 6;
 		if (d1 <= 0 || d2 <= 0) return;
+		d1 = (65536 * 2048) / d1;
+		d2 = (65536 * 2048) / d2;
+		if (projection.vertical_scale != 65536) {
+			d1 = mulscale(d1,projection.vertical_scale,16);
+			d2 = mulscale(d2,projection.vertical_scale,16);
+		}
+	} else {
+		if (d1 <= 0 || d2 <= 0) return;
+		int64_t depth_numerator = (int64_t)(2048 * 64) * projection.vertical_scale;
+		d1 = (long)(depth_numerator / d1);
+		d2 = (long)(depth_numerator / d2);
 	}
-	d1 = (65536 * 2048) / d1;
-	d2 = (65536 * 2048) / d2;
-	if (ld_render_classic_projection() && xdimenscale != 65536)
-	{
-		d1 = mulscale(d1,xdimenscale,16);
-		d2 = mulscale(d2,xdimenscale,16);
-	}
+
 	d1++;
 	d2--;
 	if ((d2 <= d1) || (d1 <= 0) || (d2 <= 0)) return;
@@ -4823,12 +4873,16 @@ void grouvline (long xscr, long d1, long d2, short sectnum)
 	}
 
 	zx = xscr-(xdimen>>1);
-	tempy = (long)(((int64_t)d1*zx)/(focal_width<<1)); tempx = (d1>>2);
+	tempy = classic ? (long)(((int64_t)d1*zx)/(xdimen<<1)) :
+		(long)(((int64_t)d1*zx*(ASPECT_ONE/4))/projection.focal_x);
+	tempx = d1>>2;
 	sty = (cosglobalang*tempx-singlobalang*tempy)>>12;
 	x1 = (globalposx<<6) + sty;
 	y1 = (cosglobalang*tempy+singlobalang*tempx)>>12;
 	y1 += (globalposy<<6);
-	tempy = (long)(((int64_t)d2*zx)/(focal_width<<1)); tempx = (d2>>2);
+	tempy = classic ? (long)(((int64_t)d2*zx)/(xdimen<<1)) :
+		(long)(((int64_t)d2*zx*(ASPECT_ONE/4))/projection.focal_x);
+	tempx = d2>>2;
 	incr[0] = ((tempx*cosglobalang-tempy*singlobalang)>>12);
 	x2 = incr[0] + (globalposx<<6);
 	incr[1] = ((tempx*singlobalang+tempy*cosglobalang)>>12);
@@ -4848,7 +4902,7 @@ void grouvline (long xscr, long d1, long d2, short sectnum)
 	if ((klabs(d2)>>16) < xextent) {
 		if (ld_render_classic_projection()) {
 			dinc[0] = divscale(d2,xextent,16);
-			if (xdimenscale != 65536) dinc[0] = mulscale(dinc[0],xdimscale,16);
+			if (projection.vertical_scale != 65536) dinc[0] = mulscale(dinc[0],projection.vertical_recip,16);
 			dist[0] = mulscale(dinc[0],klabs(stx-(globalposx<<6)),10);
 		} else {
 			grou_grid_step(d2, xextent, klabs(stx-(globalposx<<6)), &dinc[0], &dist[0]);
@@ -4857,7 +4911,7 @@ void grouvline (long xscr, long d1, long d2, short sectnum)
 	if ((klabs(d2)>>16) < yextent) {
 		if (ld_render_classic_projection()) {
 			dinc[1] = divscale(d2,yextent,16);
-			if (xdimenscale != 65536) dinc[1] = mulscale(dinc[1],xdimscale,16);
+			if (projection.vertical_scale != 65536) dinc[1] = mulscale(dinc[1],projection.vertical_recip,16);
 			dist[1] = mulscale(dinc[1],klabs(sty-(globalposy<<6)),10);
 		} else {
 			grou_grid_step(d2, yextent, klabs(sty-(globalposy<<6)), &dinc[1], &dist[1]);
@@ -4873,7 +4927,7 @@ void grouvline (long xscr, long d1, long d2, short sectnum)
 	if (shade >= numpalookups) shade = numpalookups-1;
 
 	dend = (d2<<6);
-	if (ld_render_classic_projection() && xdimenscale != 65536) dend = mulscale(dend,xdimscale,16);
+	if (ld_render_classic_projection() && projection.vertical_scale != 65536) dend = mulscale(dend,projection.vertical_recip,16);
 
 	um = umost[xscr] - globalhoriz;
 	dm = dmost[xscr] - globalhoriz;
@@ -4893,7 +4947,7 @@ void grouvline (long xscr, long d1, long d2, short sectnum)
 	{
 		dat = groudat(grid[0],grid[1],heibufoffs);
 		tempy = divscale(zoffs-(dat<<8),dist[index],15);
-		if (!ld_render_classic_projection()) tempy = mulscale(tempy, xdimenscale, 16);
+		if (!ld_render_classic_projection()) tempy = mulscale(tempy, projection.vertical_scale, 16);
 		if (tempy < 0) goto restisabove;
 		if (tempy <= dm)
 		{
@@ -4920,7 +4974,7 @@ void grouvline (long xscr, long d1, long d2, short sectnum)
 		dat = groudat(grid[0],grid[1],heibufoffs);
 restisabove:
 		tempy = divscale(zoffs-(dat<<8),lastdist,15);
-		if (!ld_render_classic_projection()) tempy = mulscale(tempy, xdimenscale, 16);
+		if (!ld_render_classic_projection()) tempy = mulscale(tempy, projection.vertical_scale, 16);
 		if (tempy <= dm)
 		{
 			ptr = (char *)(FP_OFF(palookup[globalpal])+(shade<<8)+groudat(grid[0],grid[1],tilebufoffs));
@@ -6185,7 +6239,7 @@ static int native_map(void)
 
 static void map_pixel(long x, long y, unsigned char color)
 {
-	long thickness = (target->height + VGA_MAP_HEIGHT / 2) / VGA_MAP_HEIGHT;
+	long thickness = (projection.height + VGA_MAP_HEIGHT / 2) / VGA_MAP_HEIGHT;
 	if (thickness < 1) thickness = 1;
 	long left = x - thickness / 2;
 	long top = y - thickness / 2;
@@ -6194,7 +6248,7 @@ static void map_pixel(long x, long y, unsigned char color)
 	if (left < 0) left = 0;
 	if (top < 0) top = 0;
 	if (right > target->width) right = target->width;
-	if (bottom > target->height) bottom = target->height;
+	if (bottom > projection.height) bottom = projection.height;
 	if (left < right)
 		for (long row = top; row < bottom; ++row)
 			memset(target->pixels + target->rows[row] + left, color, right - left);
@@ -6202,8 +6256,8 @@ static void map_pixel(long x, long y, unsigned char color)
 
 static void map_point(long *x, long *y)
 {
-	*x = target->width / 2 + scale(*x - VGA_MAP_CENTER_X, target->height, VGA_MAP_HEIGHT);
-	*y = (long)(((int64_t)(*y) * target->height) / VGA_MAP_HEIGHT);
+	*x = target->width / 2 + scale(*x - VGA_MAP_CENTER_X, projection.height, VGA_MAP_HEIGHT);
+	*y = (long)(((int64_t)(*y) * projection.height) / VGA_MAP_HEIGHT);
 }
 
 static void map_line(long x1, long y1, long x2, long y2, unsigned char color)
@@ -7099,7 +7153,7 @@ static void makeradarang(long xdime)
 	if (!ld_render_classic_projection()) {
 		const double units = 1024.0 / 3.14159265358979323846;
 		for (i = 0; i < xdime; ++i)
-			radarang2[i] = (short)(atan((2.0*i - xdime) / focal_width) * units);
+			radarang2[i] = (short)(atan((i - halfxdimen) * (double)ASPECT_ONE / projection.focal_x) * units);
 		return;
 	}
 
@@ -7122,34 +7176,73 @@ static void makeradarang(long xdime)
 	}
 }
 
-/* Build videoSetCorrectedAspect uses A/(4/3) for viewing range.
- * G_DrawRooms multiplies that range by tan(FOV/2), keeping pixel aspect separate.
- * Retain the v5 focal length and vertical scale at the classic profile. */
+/* At 4:3 the 320x200 display pixels are 5:6. Other main targets have
+ * square pixels. A 320x200 target keeps the same pixel shape at any FOV. */
+static long target_yxaspect(const ld_render_target *output)
+{
+	return output->width == LD_CLASSIC_WIDTH && output->height == LD_CLASSIC_HEIGHT ?
+	       ASPECT_ONE : SQUARE_PIXEL_YXASPECT;
+}
+
+static double canvas_width(const ld_render_target *output, long yxaspect)
+{
+	return yxaspect == ASPECT_ONE ? output->height * (320.0 / 200.0) :
+	       output->height * (4.0 / 3.0);
+}
+
+/* renderSetAspect, calibrated to v5's 90-degree 4:3 view. As in
+ * videoSetCorrectedAspect/G_DrawRooms, range is display aspect / (4:3)
+ * times tan(FOV/2). Preserve v5's zoom for a narrowed view window.
+ * Subviews use their authored inset projection and a 200-row virtual raster. */
 static void set_projection(void)
 {
-	projection_height = ld_render_classic_projection() ? LD_CLASSIC_HEIGHT : target->height;
-	if (ld_render_classic_projection()) {
-		focal_width = xdimen;
-		xdimenscale = divscale(xdimen, LD_CLASSIC_WIDTH, 16);
-		sprite_xscale = xdimenscale;
-		viewingrange = horizon_scale = plane_pixel_scale = 65536;
-		horizon_scale = xdimenscale;
-	} else {
-		double vertical = (double)target->height / LD_CLASSIC_HEIGHT;
-		double horizontal = (double)target->height * 4 / (3 * LD_CLASSIC_WIDTH);
-		double base_width = target->height * (4.0 / 3.0);
-		double base_view = base_width - (target->width - xdimen);
-		if (base_view < 2.0) base_view = 2.0;
-		double zoom = (base_view / base_width) / fov_tangent;
-		focal_width = lround(base_width * zoom);
-		if (focal_width < 1) focal_width = 1;
-		xdimenscale = lround(vertical * zoom * 65536);
-		sprite_xscale = lround(horizontal * zoom * 65536);
-		viewingrange = divscale(focal_width, xdimen, 16);
-		horizon_scale = xdimenscale;
-		plane_pixel_scale = lround(vertical / horizontal * 65536);
+	int classic = ld_render_classic_projection();
+	projection.height = classic ? LD_CLASSIC_HEIGHT : target->height;
+	projection.yxaspect = classic ? ASPECT_ONE : target_yxaspect(target);
+	double base_width = canvas_width(target, projection.yxaspect);
+
+	if (classic)
+		projection.viewingrange = ASPECT_ONE;
+	else {
+		double base_view = fmax(2.0, base_width - (target->width - xdimen));
+		projection.viewingrange = lround(ASPECT_ONE * xdimen / base_view * fov_tangent);
+		if (projection.viewingrange < 1) projection.viewingrange = 1;
 	}
-	xdimscale = divscale(65536L, xdimenscale, 16);
+
+	projection.viewingrangerecip = (long)((INT64_C(1) << 32) / projection.viewingrange);
+	projection.xyaspect = (long)((INT64_C(1) << 32) / projection.yxaspect);
+	projection.xdimenscale = scale(xdimen, projection.yxaspect, LD_CLASSIC_WIDTH);
+	projection.xdimscale = scale(LD_CLASSIC_WIDTH, projection.xyaspect, xdimen);
+	projection.vertical_scale = mulscale(projection.xdimenscale, projection.viewingrangerecip, 16);
+	if (projection.vertical_scale < 1) projection.vertical_scale = 1;
+	projection.vertical_recip = classic ? divscale(ASPECT_ONE, projection.vertical_scale, 16) :
+		mulscale(projection.xdimscale, projection.viewingrange, 16);
+	projection.focal_x = halfxdimen * projection.viewingrangerecip;
+	projection.focal_y = (LD_CLASSIC_WIDTH / 2) * projection.vertical_scale;
+	projection.horizontal_scale = classic ? projection.vertical_scale :
+		projection.focal_x / (LD_CLASSIC_WIDTH / 2);
+
+	/* Canvas fit is a property of the display, independent of lens zoom. */
+	projection.canvas_x = fmin(base_width, target->width) / LD_UI_WIDTH;
+	projection.canvas_y = projection.yxaspect == ASPECT_ONE ?
+		projection.canvas_x : projection.canvas_x * (6.0 / 5.0);
+	makeradarang(xdimen);
+}
+
+static long scale_reference_row(long row, long height)
+{
+	long offset = row < 0 ? -LD_UI_HEIGHT / 2 : LD_UI_HEIGHT / 2;
+	return (row * height + offset) / LD_UI_HEIGHT;
+}
+
+long ld_render_target_row(long row)
+{
+	return scale_reference_row(row, target->height);
+}
+
+long ld_render_reference_rows(long rows)
+{
+	return scale(rows, LD_UI_HEIGHT, target->height);
 }
 
 ld_view_window ld_render_scale_window(ld_view_window window)
@@ -7157,15 +7250,12 @@ ld_view_window ld_render_scale_window(ld_view_window window)
 	const ld_render_target *output = ld_video_target();
 	if (output->width == LD_CLASSIC_WIDTH && output->height == LD_CLASSIC_HEIGHT)
 		return window;
-	double sy = (double)output->height / LD_CLASSIC_HEIGHT;
-	double sx = (double)output->height * 4 / (3 * LD_CLASSIC_WIDTH);
-	if (sx * LD_CLASSIC_WIDTH > output->width)
-		sx = (double)output->width / LD_CLASSIC_WIDTH;
+	double sx = fmin(canvas_width(output, target_yxaspect(output)), output->width) / LD_UI_WIDTH;
 	return (ld_view_window){
 		lround(window.left * sx),
-		lround(window.top * sy),
+		scale_reference_row(window.top, output->height),
 		output->width - 1 - lround((LD_CLASSIC_WIDTH - 1 - window.right) * sx),
-		output->height - 1 - lround((LD_CLASSIC_HEIGHT - 1 - window.bottom) * sy)
+		output->height - 1 - scale_reference_row(LD_UI_HEIGHT - 1 - window.bottom, output->height)
 	};
 }
 
@@ -7181,9 +7271,8 @@ void setview(long x1, long y1, long x2, long y2)
 	ydimen = y2-y1+1;
 	set_projection();
 	smost_limit = ld_render_classic_projection() ? (640 * MAXSPRITES) >> 6 : smost_capacity;
-	makeradarang(xdimen);
 
-	long top = (projection_height>>1)-(ydimen>>1);
+	long top = (projection.height>>1)-(ydimen>>1);
 	for (i = 0; i < xdimen; ++i) {
 		startumost[i] = top;
 		startdmost[i] = top + ydimen;
@@ -7191,7 +7280,7 @@ void setview(long x1, long y1, long x2, long y2)
 	viewoffset = (y1-top)*target->pitch+x1;
 
 	ytop = 0;
-	ybot = projection_height;
+	ybot = projection.height;
 	if (option[0] == 7) {
 		ytop = top;
 		ybot = top + ydimen;
@@ -7246,8 +7335,8 @@ wallmost(long *mostbuf, long w, long z)
 	long clip_top = ytop-dahorizbak;
 	long clip_bottom = ybot-dahorizbak;
 	if (!ld_render_classic_projection()) {
-		clip_top = divscale(ytop-globalhoriz, xdimenscale, 16);
-		clip_bottom = divscale(ybot-globalhoriz, xdimenscale, 16);
+		clip_top = divscale(ytop-globalhoriz, projection.vertical_scale, 16);
+		clip_bottom = divscale(ybot-globalhoriz, projection.vertical_scale, 16);
 	}
 
 	bad = ((z<<3) < clip_top*yb1[w]);
@@ -7284,10 +7373,10 @@ wallmost(long *mostbuf, long w, long z)
 			{
 				y = divscale(z,yb1[w],19);
 				yy = divscale(z,inty,19);
-				if (xdimenscale != 65536)
+				if (projection.vertical_scale != 65536)
 				{
-					y = mulscale(y,xdimenscale,16);
-					yy = mulscale(yy,xdimenscale,16);
+					y = mulscale(y,projection.vertical_scale,16);
+					yy = mulscale(yy,projection.vertical_scale,16);
 				}
 				yinc = (yy-y) / (xcross-xb1[w]+1);
 				y += (globalhoriz<<16);
@@ -7301,10 +7390,10 @@ wallmost(long *mostbuf, long w, long z)
 			{
 				y = divscale(z,inty,19);
 				yy = divscale(z,yb2[w],19);
-				if (xdimenscale != 65536)
+				if (projection.vertical_scale != 65536)
 				{
-					y = mulscale(y,xdimenscale,16);
-					yy = mulscale(yy,xdimenscale,16);
+					y = mulscale(y,projection.vertical_scale,16);
+					yy = mulscale(yy,projection.vertical_scale,16);
 				}
 				yinc = (yy-y) / (xb2[w]-xcross+1);
 				y += (globalhoriz<<16);
@@ -7333,10 +7422,10 @@ wallmost(long *mostbuf, long w, long z)
 			{
 				y = divscale(z,yb1[w],19);
 				yy = divscale(z,inty,19);
-				if (xdimenscale != 65536)
+				if (projection.vertical_scale != 65536)
 				{
-					y = mulscale(y,xdimenscale,16);
-					yy = mulscale(yy,xdimenscale,16);
+					y = mulscale(y,projection.vertical_scale,16);
+					yy = mulscale(yy,projection.vertical_scale,16);
 				}
 				yinc = (yy-y) / (xcross-xb1[w]+1);
 				y += (globalhoriz<<16);
@@ -7350,10 +7439,10 @@ wallmost(long *mostbuf, long w, long z)
 			{
 				y = divscale(z,inty,19);
 				yy = divscale(z,yb2[w],19);
-				if (xdimenscale != 65536)
+				if (projection.vertical_scale != 65536)
 				{
-					y = mulscale(y,xdimenscale,16);
-					yy = mulscale(yy,xdimenscale,16);
+					y = mulscale(y,projection.vertical_scale,16);
+					yy = mulscale(yy,projection.vertical_scale,16);
 				}
 				yinc = (yy-y) / (xb2[w]-xcross+1);
 				y += (globalhoriz<<16);
@@ -7367,10 +7456,10 @@ wallmost(long *mostbuf, long w, long z)
 
 	y = divscale(z,yb1[w],19);
 	yy = divscale(z,yb2[w],19);
-	if (xdimenscale != 65536)
+	if (projection.vertical_scale != 65536)
 	{
-		y = mulscale(y,xdimenscale,16);
-		yy = mulscale(yy,xdimenscale,16);
+		y = mulscale(y,projection.vertical_scale,16);
+		yy = mulscale(yy,projection.vertical_scale,16);
 	}
 	yinc = (yy-y) / (xb2[w]-xb1[w]+1);
 	y += (globalhoriz<<16);
@@ -7489,7 +7578,7 @@ rotatesprite(long sx, long sy, long z, short a, short picnum)
 	bufplc = raster_tile(picnum);
 	if (option[0] == 0) koutp(0x3c4,2);
 
-	yoffs = (projection_height>>1)-((windowy1+windowy2+1)>>1);
+	yoffs = (projection.height>>1)-((windowy1+windowy2+1)>>1);
 	k = mulscale(ystep,-gy,16);
 	dx = (i<<16)-gx;
 	startv = k-mulscale(dx,xstep,16);
