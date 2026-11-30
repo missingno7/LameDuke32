@@ -5,6 +5,28 @@
 
 #include "actors.h"
 
+/* O6: an ownerless HEAVYHBOMB indexes hittype[-1][0]. The original links
+ * ps[17] immediately before hittype, so that word is bytes 0x9c..0x9f of
+ * ps[16] (gotweapon[0..3]), little-endian. Read that alias explicitly rather
+ * than whatever the native linker places before the array. Other negative
+ * owners and out-of-range results select no player. */
+static int bomb_owner_player(short owner, int32_t *player)
+{
+    int32_t value;
+    if (owner >= 0 && owner < MAXSPRITES)
+        value = hittype[owner][0];
+    else if (owner == -1) {
+        const unsigned char *alias = ps[16].gotweapon;
+        value = (int32_t)((uint32_t)alias[0] | (uint32_t)alias[1] << 8 |
+                          (uint32_t)alias[2] << 16 | (uint32_t)alias[3] << 24);
+    } else
+        return 0;
+    if (value < 0 || value >= 17)
+        return 0;
+    *player = value;
+    return 1;
+}
+
 /* Ken's PRAGMAS.H sign helper, also used by PREMAP. */
 extern long ksgn(long value);
 #pragma aux ksgn = "add ebx,0x80000000" "sbb eax,eax" "add ebx,0x7fffffff" "adc eax,0" \
@@ -788,10 +810,10 @@ wait:
                 sprite[i].ang = getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y);
             }
         } else if (sprite[i].picnum == HEAVYHBOMB) {
-            /* The owner's player (hittype[-1] for an ownerless bomb). */
-            int32_t player = hittype[sprite[i].owner][0];
+            int32_t player = 0;
+            int has_player = bomb_owner_player(sprite[i].owner, &player);
             j = ifsquished(i, p);
-            if (j >= 0 && sprite[i].extra < 0)
+            if (j >= 0 && sprite[i].extra < 0 && has_player)
                 ps[player].hbomb_on = 0;
             FALL(&sprite[i]);
             if (sprite[i].xvel > 0) {
@@ -801,7 +823,7 @@ wait:
             } else
                 sprite[i].xvel = 0;
             MOVE_ALONG(i, sprite[i].zvel, 0);
-            if (ps[player].hbomb_on == 0 && ps[player].i == sprite[i].owner) {
+            if (has_player && ps[player].hbomb_on == 0 && ps[player].i == sprite[i].owner) {
                 sprite[i].yvel++;
                 if (sprite[i].xrepeat || sprite[i].yrepeat) {
                     sprite[i].xrepeat = sprite[i].yrepeat = 0;

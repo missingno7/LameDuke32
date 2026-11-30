@@ -70,6 +70,9 @@ void write_userdefs(void);
 /* symbol page 3 */
 char bootleg_cache[300000];
 struct player_struct ps[17];
+/* Keep the historical page order: an ownerless HEAVYHBOMB reads
+ * hittype[-1][0], which aliases the tail of ps[16] as in the original. */
+int32_t hittype[4096][5];
 unsigned char typemessage[80];
 char unref_9d430[16384];
 short numanimwalls;

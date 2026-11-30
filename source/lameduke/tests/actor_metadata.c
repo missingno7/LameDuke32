@@ -5,6 +5,7 @@
 #include <stdlib.h>
 
 int32_t script[LD_CON_SCRIPT_WORDS];
+int32_t hittype[LD_ACTOR_ROWS][LD_ACTOR_CELLS]; /* defined by global.c in the game */
 static ld_con_metadata metadata;
 static uint32_t projection_base;
 

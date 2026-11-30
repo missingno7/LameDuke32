@@ -4,7 +4,6 @@
 #include "ld_actor_state.h"
 #include "ld_con_ref.h"
 
-int32_t hittype[LD_ACTOR_ROWS][LD_ACTOR_CELLS];
 
 static ld_con_value cell_types[LD_ACTOR_ROWS * LD_ACTOR_CELLS];
 static const ld_con_value scalar_type = {LD_CON_SCALAR, 0};

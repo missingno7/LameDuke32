@@ -418,3 +418,22 @@ source/header/probe/executable hashes and original asset digests.
 
 Production asset loading is a later C-bridge integration step. SSI and
 compressed ZIP are not exercised by this pilot.
+
+## Checkpoint orchestration
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\run_checkpoint.py --label LABEL --output-root obj\checkpoints\LABEL --debug-exe obj\lameduke\lameduke32-LABEL-debug.exe --release-exe obj\lameduke\lameduke32-LABEL-release.exe --baseline-label PREVIOUS
+```
+
+The runner executes, for each profile:
+
+* the shipped demos and additional recordings against DOS;
+* the 83-recording native cross comparison against the preceding archived
+  build (`--baseline-label`, default `con-emission`);
+* the 29-map sweep and the comparator negative controls.
+
+It requires the documented DOS classifications and exact schedules, plus
+83/83 native equality with the existing pointer normalization and no
+cosmetic mask. It also records the DOS script-base evidence for every
+capture. Any deviation fails the run, and raw captures are kept. The output
+root must lie outside `obj/lameduke`.

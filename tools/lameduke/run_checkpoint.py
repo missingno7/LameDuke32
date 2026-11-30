@@ -303,6 +303,8 @@ def main() -> int:
     parser.add_argument("--assets", type=Path, default=DEFAULT_ASSETS)
     parser.add_argument("--shipped-reference-work", type=Path, default=DEFAULT_SHIPPED_REFERENCE)
     parser.add_argument("--additional-reference-work", type=Path, default=DEFAULT_ADDITIONAL_REFERENCE)
+    parser.add_argument("--baseline-label", default="con-emission",
+                        help="label of the preceding checkpoint's archived executables and suites")
     parser.add_argument("--baseline-root", type=Path, default=DEFAULT_BASELINE_ROOT,
                         help="obj/lameduke containing preceding checkpoint receipts and executables")
     parser.add_argument("--demo-timeout", type=int, default=120)
@@ -360,16 +362,16 @@ def main() -> int:
     }
 
     for profile, executable in executables.items():
-        baseline_exe = baseline_root / f"lameduke32-con-emission-{profile}.exe"
+        baseline_exe = baseline_root / f"lameduke32-{args.baseline_label}-{profile}.exe"
         if not baseline_exe.is_file():
             add_error(summary, f"missing preceding {profile} baseline executable: {baseline_exe}")
             continue
-        baseline_shipped = baseline_root / "validation" / f"shipped-con-emission-{profile}" / "suite.json"
-        baseline_additional = baseline_root / "validation" / f"additional-con-emission-{profile}" / "additional-recordings.json"
+        baseline_shipped = baseline_root / "validation" / f"shipped-{args.baseline_label}-{profile}" / "suite.json"
+        baseline_additional = baseline_root / "validation" / f"additional-{args.baseline_label}-{profile}" / "additional-recordings.json"
         if not baseline_shipped.is_file() or not baseline_additional.is_file():
             add_error(summary, f"missing preceding {profile} native capture receipts")
             continue
-        build_receipt = baseline_root / f"build-con-emission-{profile}.json"
+        build_receipt = baseline_root / f"build-{args.baseline_label}-{profile}.json"
         summary["builds"][profile] = {
             "candidate": {"path": str(executable), "sha256": sha256(executable)},
             "preceding_baseline": {"path": str(baseline_exe), "sha256": sha256(baseline_exe)},
@@ -433,8 +435,8 @@ def main() -> int:
         if record.get("exit_code") not in (0, 1):
             add_error(summary, f"{profile} additional runner exited unexpectedly: {record.get('exit_code')}")
 
-        baseline_shipped = baseline_root / "validation" / f"shipped-con-emission-{profile}" / "suite.json"
-        baseline_additional = baseline_root / "validation" / f"additional-con-emission-{profile}" / "additional-recordings.json"
+        baseline_shipped = baseline_root / "validation" / f"shipped-{args.baseline_label}-{profile}" / "suite.json"
+        baseline_additional = baseline_root / "validation" / f"additional-{args.baseline_label}-{profile}" / "additional-recordings.json"
         cross_cmd = [sys.executable, "-B", str(ROOT / "tools" / "lameduke" / "compare_native_build_suites.py"),
                      "--left-shipped", str(baseline_shipped), "--right-shipped", str(shipped_receipt),
                      "--left-additional", str(baseline_additional), "--right-additional", str(additional_receipt),
