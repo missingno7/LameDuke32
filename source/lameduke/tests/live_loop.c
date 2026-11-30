@@ -7,6 +7,7 @@
 #include "build_v5.h"
 #include "ld_clock.h"
 #include "ld_game.h"
+#include "ld_render_effects.h"
 
 struct player_struct ps[17];
 struct user_defs ud;
@@ -50,13 +51,43 @@ static void check(int ok, const char *message)
 
 void ld_pump_events(void) { ++pumps; mark('P'); }
 void nonsharedkeys(void) { mark('N'); }
-void displayrooms(short p) { (void)p; mark('R'); }
-void displayweapon(short p) { (void)p; mark('W'); }
-void displaystatus(short p) { (void)p; mark('S'); }
-void operatefta(short p) { (void)p; mark('F'); }
-void cameratext(void) { mark('C'); }
-void overwritesprite(long x, long y, long t, long s, long o, long p)
-{ (void)x; (void)y; (void)t; (void)s; (void)o; (void)p; mark('O'); }
+static void (*view_ui)(short);
+
+void ld_view_set_ui(void (*update)(short)) { view_ui = update; }
+void ld_view_logical_frame(short p)
+{
+    mark('R');
+    if (view_ui)
+        view_ui(p);
+    view_ui = NULL;
+}
+int ld_view_present_requested(short p) { (void)p; return 1; }
+void ld_view_player_hud(short p)
+{
+    if (ps[p].newowner >= 0) {
+        mark('C');
+    } else {
+        mark('W');
+        mark('S');
+        mark('F');
+    }
+}
+void ld_view_demo_hud(short p)
+{
+    if (ps[p].newowner >= 0 || ud.camerasprite == -1)
+        ld_view_player_hud(p);
+}
+void ld_view_camera_icon(int presented)
+{
+    if (presented && ud.camerasprite >= 0)
+        mark('O');
+}
+void nextpage(void);
+void ld_view_finish_page(int presented)
+{
+    if (presented)
+        nextpage();
+}
 void pan3dsound(void) { mark('A'); }
 void menus(void)
 {

@@ -1,4 +1,5 @@
 #include "ld_animation.h"
+#include "ld_audio.h"
 /* GAME: LameDuke's main module (obj1 1:00010-0f160): timer, keyboard ramps, master/slave packet sync and demo recording,
    descended from Ken Silverman's Build demo GAME.C (K94s Sep-94 getpackets/sync/playback; K95 Jun-95 timers, keytimerstuff, waitforeverybody),
    plus 3D Realms' HUD text, status bar, command line, main loop, bonus screen, saves and sector effectors,
@@ -2049,6 +2050,7 @@ void domovethings(void)
     randomstash = krand();
     ud.camerasprite = -1;
     lockclock += synctics;
+    ld_sound_advance(synctics); /* logical voices age on the simulation clock */
     doanimations(synctics);
     if (ud.gamepaused == 0) {
         if (recstat == 1)

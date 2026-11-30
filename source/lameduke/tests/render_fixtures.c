@@ -169,6 +169,9 @@ static void mirrors(void) {
         animwall[n].wallnum=n; wall[n].picnum=570; wall[n].nextsector1=0; wall[n].cstat=32;
     }
     loadtile(570); gotpic[570>>3]|=4;
+#ifdef LD_FIXTURE_RENDER_EFFECTS
+    ld_render_mark_logical_art(570);
+#endif
     before("two-mirrors"); displayrooms(0); after("two-mirrors");
 }
 static void heightmap(void) {

@@ -1,5 +1,6 @@
 /* Bootstrap CLI: the simulation and rasterizer stay in their historical units. */
 #include "ld_platform.h"
+#include "ld_audio.h"
 #include "ld_game.h"
 #include "ld_render_effects.h"
 #include "ld_validation.h"
@@ -229,6 +230,9 @@ int main(int argc, char **argv)
     }
     puts("Initializing historical game, CON, ART, tables and renderer...");
     ld_game_init();
+    /* The DOS reference captures ran without a sound device: no voice was
+     * ever allocated, while the recorded SoundToggle byte stays as captured. */
+    if (headless && demo) ld_sound_set_reference_silent();
     if (debug) ud.debug = 1;
     ld_timer_stop();
     if (demo) ld_game_start_demo(demo[0], demo[1], demo[2], count);
@@ -291,7 +295,7 @@ int main(int argc, char **argv)
                     /* Actual native audio has no DOS TaskMan BIOS-chain rate.
                      * Keep audible replay at one game tic per 120 Hz pulse;
                      * silent DOS validation still calls its original ISR. */
-                    if (ld_sound_enabled && !headless) ld_game_timer_tick();
+                    if (!headless) ld_game_timer_tick();
                     else ld_timer_tick();
                     ++ticks;
                 } while (totalclock <= lockclock);
