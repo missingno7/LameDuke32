@@ -15,6 +15,32 @@ evidence of that executable.
 
 ## Findings requiring reconstruction review
 
+### R11 — action/move cells are dereferenced without checking their origin
+
+**Verified original behavior.** In the original executable, CON reference
+words and the action/move actor cells (`hittype[i][4]`, `hittype[i][1]`) hold
+linear addresses within `script[]`. That array sits at `0x0026B6C8` under the
+calibrated D3D.EXE DOS/4GW layout: runtime symbol `script` = 2537160, object 2
+base `0x254000`. All 84 DOS captures in the corpus agree. Their `scriptptr`,
+actor roots and every action/move cell value are this base plus four times a
+word index. For example, the final emission cursor `0x0026E75C` is base plus
+4×3109. LameDuke32 now stores reference words at exactly these values, so
+numeric uses and comparisons reproduce the original numbers.
+
+**Unconfirmed source finding.** In the reconstructed `src/game/gamedef.c`
+(`execute`, `move_actor`) and `src/game/game.c` (`animatesprites`), the code
+dereferences any nonzero action or move cell as a pointer to five or two
+script words. It does not establish that the cell came from a CON reference.
+A cell can hold other values on reused rows, for custom CON that places a
+number in an action or move position, or after arithmetic on the cell. In
+those cases the original reads arbitrary memory. No corpus recording reaches
+this case, and no DOS witness exists.
+
+LameDuke32 resolves these reads only through provenance tags. Any other value
+behaves as null, with a single diagnostic. This is a robustness finding for
+malformed or unusual content; it does not ask the matching reconstruction to
+add guards.
+
 ### R10 — nearest-wall scratch can be uninitialized for an empty sector
 
 In reconstructed `src/game/premap.c`, `spawn` initializes `clostest` only
@@ -381,6 +407,28 @@ unexplained first fields remain strict. Evidence includes
 `obj/lameduke/shared-audio/dos-sector-prefix.json` and
 `obj/lameduke/validation/native-audio-sector-focused-debug/additional-recordings.json`.
 No reconstruction source change is requested for this original adjacency.
+
+### O6 — an ownerless hand bomb reads `hittype[-1][0]`
+
+`moveactors` takes a HEAVYHBOMB's player from `hittype[owner][0]`. For an
+ownerless bomb (`owner == -1`), that indexes the word 20 bytes before
+`hittype`.
+
+**Verified layout; unconfirmed reachability.** In the original symbol layout,
+`ps[17]` immediately precedes `hittype` (symbol page 3). The aliased word is
+therefore bytes `0x9c`–`0x9f` of `ps[16]`, which are `gotweapon[0..3]`. The
+corpus has not been shown to reach a path where the alias is nonzero. The
+reconstruction source carries this access unchanged.
+
+Native builds before this checkpoint only matched by accident. The linker
+placed zero padding before `hittype`, which happened to give the same result
+as the usual all-zero `ps[16]` tail. Moving the array's definition made
+shipped demo 3 crash at cursor 646.
+
+LameDuke32 now reads the `ps[16]` alias explicitly, little-endian. Any other
+negative owner, or a resulting player outside 0–16, selects no player: the
+`hbomb_on` write and the detonation test are skipped. In the original those
+cases would read beyond `ps`.
 
 ## Port-only issues, not reconstruction defects
 

@@ -3,6 +3,63 @@
 This is a measured checkpoint for the historical game/renderer baseline.
 Shared NBlood/Rednukem service integration is progressing incrementally.
 
+## CON bytecode words, actor cells and native save v1
+
+`script[]` and `hittype[]` are now `int32_t`. They hold the original
+executable's 32-bit values, with references at the fixed DOS script base
+`0x0026B6C8`, and identity comes from the provenance tags. Native save v1
+replaces the raw save dump. All 84 DOS captures confirm the base. The
+checkpoint runner records that evidence for each capture.
+
+Native traces now contain the same action/move values as the DOS traces,
+for example `0x0026E664`. The `script` extent is declared at the historical
+base, so the existing comparator's pointer normalization still applies
+unchanged.
+
+Debug and release each match the preceding native build
+(`con-emission`) in **83/83 recordings**, including auxiliary state and
+exact input, frame and clock schedules. The comparison uses the existing
+pointer normalization with no cosmetic mask. Shipped DOS comparisons keep
+1 strict match and 7 cosmetic-only results. The additional DOS comparisons
+keep 52 strict, 18 cosmetic-only and the same 5 documented original
+undefined-behavior recordings, at the same first cursors. The 29-map sweep
+passes.
+
+The first checkpoint run failed. Shipped demo 3 crashed at cursor 646 in
+both profiles because the ownerless hand bomb read `hittype[-1][0]`. Moving
+the array's definition had changed which memory precedes it. Preceding
+native builds matched only because zero padding happened to sit there. The
+port now reads the original layout's alias (`ps[16]` bytes `0x9c`–`0x9f`)
+explicitly; see O6 in [RECON_FEEDBACK.md](RECON_FEEDBACK.md). The failed
+run's raw results are kept in `obj/checkpoints/con-cells-failed1/`.
+
+Integration harnesses pass in debug and release (O0/O2):
+
+* compiler oracle against the preceding compiler, including historical-base
+  fixtures for address-like scalars, mixed expressions, null and end
+  references, malformed operands and retained words;
+* actor state, plus Windows x64 semantics;
+* native save: 40 continued ticks identical across processes, and 12
+  rejection controls;
+* text references, animation state, v5 I/O over all 29 worlds and the actor
+  write audit;
+* primitives, compat, player rays, live, input, attract (synthetic and real
+  assets) and platform.
+
+Comparator controls catch a changed action cell, a changed script
+reference word and a shifted schedule.
+
+The checkpoint orchestrator is `tools/lameduke/run_checkpoint.py`. Its
+summary and raw captures are in `obj/checkpoints/con-cells/summary.json`.
+The integration receipts are in `obj/lameduke/integration-rjtmy07y/receipt.json`.
+Build receipts are in `obj/lameduke/build-con-cells-{debug,release}.json`.
+The archived executables have these SHA-256 hashes:
+
+- `lameduke32-con-cells-debug.exe`
+  `88f28ed5c17afe6d08cc1df4316109ae153151cf2bc1c841e2d233a1711ca1fd`
+- `lameduke32-con-cells-release.exe`
+  `211e0a18f621e3b217333265e06747e1a1eb74bca13d40d021bea6fa01734f59`
+
 ## CON compiler cursor and label migration
 
 The compiler writes and patches bytecode by checked script ID. Label scratch

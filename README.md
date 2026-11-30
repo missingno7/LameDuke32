@@ -76,9 +76,14 @@ stores, copies and updates now retain that identity too. Animation targets now
 use stable world-record/field identities. Song selection and chat quotes also
 use stable identities, removing their process addresses from live state.
 CON actor definitions, compiler cursors and interpreter cursors use checked
-script indices. The compiler also stores label references as IDs. The emitted
-bytecode words and actor cells still need portable storage before full canonical
-snapshot export and x64 gameplay.
+script indices. The compiler also stores label references as IDs. Bytecode
+words and actor cells are fixed-width values: references hold the original
+DOS script addresses, and identity comes from compiler/actor tags rather
+than process pointers. The raw save dump is replaced by a versioned native
+save format with content identities and transactional loading. Canonical
+snapshot export and the remaining pointer-bearing records still gate the
+full x64 game. The [render-effects audit](docs/lameduke/RENDER_EFFECTS.md)
+plans the widescreen, higher-resolution and Polymost work.
 The recorded corpus does not cover every renderer path: an original reflective
 water invalid read is documented as R6 in the reconstruction feedback and remains
 deferred to the renderer audit.

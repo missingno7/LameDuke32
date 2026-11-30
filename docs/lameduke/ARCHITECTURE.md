@@ -58,9 +58,10 @@ Label scratch stores fixed-width scalars or script IDs and emits address
 words only at the current bytecode boundary. It retains the historical cache
 allocation size and order.
 Actor scratch stores/copies/updates now maintain explicit identity too, with
-known references checked during raw validation and untyped legacy restores
-marked unclassified. The existing record values, allocator and simulation
-ownership are unchanged; this does not add a save format or a second VM.
+known references checked during raw validation. Bytecode words and actor
+cells are fixed-width historical values (references at the original script
+base) whose identity is the provenance tag; dereferences use tags only.
+Native save v1 replaces the raw save dump; there is no second VM.
 Animation targets now use explicit world kind, record index and field identity,
 with fixed-width goals/velocities. The production pointer list and pointer-taking
 animation API are removed. The raw LDV observer alone projects identities back

@@ -88,10 +88,10 @@ helpers over its modern VM/global/compiler types, not a reusable standalone
 compiler service. LameDuke keeps its earlier grammar, untyped aliases and
 retained-word semantics; importing that VM would change the authoritative core.
 
-Retirement gate: when CON storage migrates, replace process-address words with
-stable script references and remove the current address-consistency bridge.
-Keep the value-kind/label provenance and semantic observations. Do not retain
-address/index variants as competing runtime modes or add an automatic fallback.
+Retirement gate, now passed: CON storage holds fixed historical values with
+tag identity, and the process-address bridge is gone (see below). The
+value-kind/label provenance and semantic observations remain; there is one
+runtime representation and no fallback.
 
 ### Actor-cell identity: implemented boundary
 
@@ -110,31 +110,24 @@ The lexical write guard rejects raw mutations through these reviewed names and
 checks the known bulk-restore boundary. It is not a general C alias/taint
 analyser; new aliases, pointer escapes or operand roles still require review.
 
-`actor_state.c` owns the current historical-long binding and private identity
+`actor_state.c` owns the fixed-width cells and their private identity
 table. `actor_metadata.c` supplies portable update/observation rules using the
 CON reference kinds. Neither source infers identity from address ranges or the
 current sprite picture. A scalar whose value happens to equal a script address
 remains scalar. Each raw LDV snapshot checks every declared actor reference
 against the actual value; invalid metadata fails export with a precise cell.
-Unclassified/address-expression cells are reported while raw bytes remain
-available, and their semantic observations refuse canonical interpretation.
-
-The old raw save reader has no type information. Its actual read count now
-marks every touched cell unclassified, including a partly overwritten cell.
-Failed/empty reads leave identity alone. Copies/updates of unknown data retain
-that status; an explicit known store can replace it. No pointer-range scan or
-new importer attempts to repair a legacy save. This keeps the existing x86
-path's behavior without claiming portable or DOS-save support. Remove this
-restore hook together with the raw save path at the agreed native-save gate.
+Address-expression cells are reported while raw bytes remain available, and
+their semantic observations refuse canonical interpretation. The untyped raw
+save restore and its unclassified kind are retired with the raw save path;
+native saves carry each cell's tag explicitly.
 
 This remains value provenance, not a verifier for arbitrary C/CON arithmetic
 or a complete canonical snapshot. Reference use in numeric roles still needs
 the operand audit described above. The native save schema must retain cell
 identity explicitly, and content identity must precede reference reconstruction.
-Retire the long-lvalue/address binding when actor runtime storage migrates;
-keep the explicit store/copy/update semantics, without parallel runtime modes.
-CON runtime references and full canonical export remain subsequent gates before
-the complete x64 game. Animation and text reference storage have migrated below.
+The long-lvalue binding is retired: cells are `int32_t` with the same explicit
+store/copy/update semantics and no parallel runtime mode. Full canonical
+export remains a subsequent gate before the complete x64 game. Animation and text reference storage have migrated below.
 
 ### Animation world references: retired pointer storage
 
@@ -195,11 +188,9 @@ index. Neither the runtime nor a future save needs a pointer into these tables.
 
 Raw LDV0001 snapshots preserve the 176-byte player rows and original pointer
 words for music and chat. The observer reports invalid IDs instead of guessing
-addresses. Transitional saves still have their old layout. Their writer zeros
-the music word in the saved copy, and their reader clears every music slot it
-touches, including a partially read word. Playback was never restarted by
-this load path, so the next authored song selection establishes the ID.
-The transitional read/write handling retires with the raw save path.
+addresses. Native saves store the song and chat IDs directly; the
+transitional raw-save handling is retired. A restored song ID starts new
+device playback from the beginning.
 
 ### CON actor roots and interpreter cursor
 
@@ -227,37 +218,104 @@ back into the old reference word. The cache allocation order and size, emitted
 scalars and reference targets, alias identity, and unused tail are preserved.
 
 LDV0001 projects the original `actorscrptr`, `insptr`, `parsing_actor` and
-`scriptptr` pointer words at observation time. The reference-valued bytecode
-words and raw actor cells still need migration. Branch validation checks the
-bytecode bits against their provenance. Remove that address consistency check
-and the compiler's address projection once bytecode stores IDs directly.
+`scriptptr` words at observation time through `ld_con_reference_bits()`.
 
-Migrate bytecode values and actor action/move cells together. The constructor
-copies, action/move opcodes, identity comparisons, renderer and actor motion
-must agree on the value representation. Current dereferences in
-`game/gamedef.c` and `game/game.c` consume reference-valued actor cells,
-while many sector effects use the same cells as numbers. Audit the operand
-roles before changing either side. Keep scalar values independent of
-reference identity and report address expressions at the consuming operand.
+### CON bytecode words and actor cells: fixed-width storage
 
-An instrumented replay audit covered the bytecode reads through
-`instruction_word` and 274 direct actor-cell reads in the five gameplay
-units. All 83 recordings completed with the same schedules as the regular
-optimized build. The only observed reference-valued reads were the action
-and move presence checks, dereferences and comparisons listed below.
+`script[6144]` and `hittype[4096][5]` are `int32_t`. Every word and cell holds
+its historical 32-bit value. A scalar holds its exact bits. A reference to
+script word `k` holds `ld_con_reference_bits(k)`, which is
+`LD_CON_HISTORICAL_SCRIPT_BASE + 4*k`. The base is `0x0026B6C8`, the linear
+address of `script[]` in the original D3D.EXE under its calibrated DOS/4GW
+layout. All 84 DOS captures in the corpus confirm it: their `scriptptr`,
+actor roots and action/move cells are this base plus a word offset.
+`ld_con_reference_base()` in `game/con_ref.c` is the only source of the
+projection. No process address remains in either array.
 
-| Reads consuming references | Representation required at cutover |
+Identity comes only from provenance. The compiler's word metadata and the
+actor-cell tags carry scalar, script-reference (word index) or
+address-expression kinds. No code classifies an integer by its range. The
+bytecode semantic version is 2.
+
+This is a deliberate refinement of the earlier plan to store raw word
+indices. Saves and canonical observations encode a reference as kind plus
+index. The runtime keeps the historical bits so that every numeric use of a
+reference reproduces the original executable's value, without a second
+projection step at each consumer. That covers retained compiler OR
+arithmetic, an address-like scalar compared with an action, and a sector
+effect reading a stale action cell as a number. The fixed base also makes
+mixed address expressions portable bits.
+
+| Operand role | Implemented rule |
 |---|---|
-| `CON_IFACTION`, `CON_IFMOVE` | Compare typed actor and script identities. Keep scalar zero distinct from any real script word. |
-| `move_actor`, `execute`, `animatesprites` | Resolve known references against the script array with the span needed by each action or move consumer. Keep the existing null behavior. |
-| Branches and state calls | The interpreter already resolves these from compiler provenance through a cursor ID. |
-| Numeric opcode and sector-effect operands | The corpus observed no reference-valued reads at these sites. Custom content and stale save cells outside the corpus still require explicit policies. |
+| Branches, else arms, state calls | Resolved from the compiler tag only. A missing or non-reference operand stops with a specific diagnostic. |
+| Numeric opcode operands | The signed 32-bit word. A reference or expression in a numeric position yields its deterministic historical value. |
+| `CON_ACTION`, `CON_MOVE`, actor constructors | Copy the source word's bits and tag into the cell (`ld_actor_from_script`, by word index). |
+| `CON_IFACTION`, `CON_IFMOVE` | Compare the 32-bit values. With one fixed base, this equals identity comparison for two references. It reproduces the DOS numeric result for mixed scalar/reference cases. Scalar zero never equals a real reference. |
+| `execute`, `animatesprites` (action, 5 words), `move_actor` (move, 2 words) | `ld_actor_script_span(row, cell, words)` resolves tagged references whose full span fits. Scalar zero is the historical null. |
+| Any other value at a dereference | An address-like scalar, an address expression, or a reference without its span behaves as null. The first occurrence emits a diagnostic, and a counter tracks the rest. The original would read arbitrary memory there (see R11). The corpus never reaches this rule. |
+| Sector effects and other numeric cell uses | Unchanged numeric arithmetic on the stored bits. Compound updates of a reference cell become address expressions. |
 
-The audit hooks ran in a test-only executable and returned the original
-values. The probe script is `obj/lameduke/audit_con_roles.py`. The raw logs,
-generated sources and schedules are retained under
-`obj/lameduke/con-role-audit/`. Replay coverage alone cannot prove that
-unrecorded maps or arbitrary CON scripts avoid unsupported mixed roles.
+Free and reused rows keep their tags until historical code writes them. The
+lexical write audit now rejects any raw bulk read into the cells. The raw
+save restore hook and the unclassified kind are retired with the raw save
+path. That kind's former tag value is still rejected at observation and
+import. The branch address-consistency check now compares tags with the
+fixed projection rather than with process addresses.
+
+An earlier instrumented replay audit (`obj/lameduke/con-role-audit/`)
+covered the bytecode reads and 274 direct actor-cell reads across all 83
+recordings. It observed reference-valued reads only at the action and move
+presence checks, dereferences and comparisons. The rules above are explicit
+policies for content outside that coverage.
+
+### Native save format v1
+
+The raw `saveplayer`/`loadplayer` record dump is removed. Slots 1–8 now
+write `SAVE___n.LDS` in the user profile through a sibling temporary file,
+then replace the slot. A file contains:
+
+* the `LDSAVE` magic, format version 1, the CON semantic version and the
+  payload size;
+* FNV-1a 64-bit content identities of the compiled CON image and of the
+  resolved board source. The CON identity covers every word value and tag,
+  the actor roots and the song tables;
+* a little-endian payload of at most 1 MiB, followed by a CRC-32.
+
+The payload uses the `engine/v5_io.c` record codecs for the full world
+backing and both sprite-list families. It also stores:
+
+* player rows, with song and chat IDs;
+* actor cells as bits plus tags;
+* animwall, msx and msy;
+* active animations, as stable world references in slot order;
+* both RNG states and `randomstash`;
+* the logical clocks and command state;
+* CON runtime globals and near-tag results;
+* pause and camera state;
+* pending lava, mirror and water effects. The lava drop schedule changes
+  the number of libc RNG draws.
+
+Loading validates the whole file into temporary state first. That covers
+counts, list topology and acyclicity, and every script, world, player, song
+and chat reference. Only then does it replace the live session and restart
+live pacing from the restored clocks. Truncated, oversized, corrupt,
+wrong-version and wrong-content files are rejected with a message, and the
+live session is left untouched. Old `.SAV` files are left in place and
+reported as unsupported; DOS save import remains deferred.
+
+There are three known v1 limits:
+
+* A save while sound 32 is active is refused. Its completion affects
+  sector-effector passengers, and that needs device-independent logical
+  completion state.
+* The board identity is recomputed at save time instead of being captured
+  at level load.
+* Authored sprite sector −1 is rejected. No original board uses it.
+
+`tools/lameduke/test_native_save.py` saves and then continues 40 ticks.
+A fresh process loads the save and replays the same 40 ticks; both must be
+byte-identical in debug and release. It also runs 12 rejection controls.
 
 ### Remaining state/reference work
 
@@ -269,9 +327,9 @@ Do not turn it into save relocation or widen it to arbitrary words.
 
 | Storage | Actual meaning and required native representation |
 |---|---|
-| `script[]` | Mixed opcodes, numeric operands, action/move data, labels and branch/state references. `script[0]` is the compiled end pointer. Track scalar/reference identity when the compiler emits or copies a value; preserve it through label aliases, includes, overwritten scratch words and branch fixups. Encode references as script-word indices with an explicit bytecode version. Never infer them from the integer's address range. |
+| `script[]` | Implemented: `int32_t` historical values plus compiler tags, bytecode semantic version 2. References are projected at the fixed original base; canonical form is kind + word index. |
 | `labelcode`, compiler text/cache pointers | Compiler scratch, freed/popped after `loadefs`; not a live-world save schema. Compilation must produce the reference metadata needed after that storage disappears. |
-| `hittype[][1]` and `[4]` | Action/move references for CON actors, but also sector numbers, counters, shades, coordinates and `msx` indices for other effects. Reused/free rows may retain old values. A current sprite type alone does not prove every retained cell's origin. Reference kind must follow assignments/copies and resets; scalar writes must clear that kind. Preserve numeric values even if equal to a valid process address. |
+| `hittype[][1]` and `[4]` | Implemented: `int32_t` cells with tags following assignments, copies and updates; dereferences resolve tags only; native saves store bits plus tags. Numeric effect uses are unchanged. |
 | `actorscrptr`, `insptr`, `parsing_actor` | Implemented nullable script IDs with checked spans. Raw validation retains the legacy words. |
 | `scriptptr` | Implemented as a checked compiler emission ID, including the final cursor and one-past end semantics. Raw validation projects the legacy word. |
 | Animation targets (formerly `animateptr`) | Implemented world kind, record index and field ID, with allocated-capacity and allowed-field checks. Runtime pointer storage is retired; inactive slots remain observed through validation-only legacy projection. Full canonical wire export remains pending. |

@@ -41,11 +41,13 @@ is removed. The Windows file resolver remains scheduled for the VFS cutover.
 | Duplicate engine/game v5 records and raw-struct board I/O | Retired; one fixed-width historical world definition and explicit production wire codecs. |
 | Animation pointer list and pointer-taking registration API | Retired; stable world kind/index/field identities own targets. Only the existing raw regression observer synthesizes legacy pointer words. |
 | Player song and HUD chat pointers | Retired. Song IDs identify table entries and the chat source ID selects the shared typing buffer. Legacy raw validation projects their historical addresses. |
-| CON actor roots, interpreter cursor and compiler write pointers | Retired. Actor roots, compiler destinations and fixups, and the interpreter cursor use checked script IDs. Compiler label scratch stores IDs for references. Bytecode address words and actor cells still have their historical representation. |
+| CON actor roots, interpreter cursor and compiler write pointers | Retired. Actor roots, compiler destinations and fixups, and the interpreter cursor use checked script IDs. Compiler label scratch stores IDs for references. |
+| Process-address CON bytecode words and actor cells | Retired. `int32_t` words/cells hold historical values projected at the fixed original script base `0x0026B6C8`; identity is the provenance tag; dereferences resolve tags only. |
 | `paths_win32.c`, CRT asset macros and map alias | Remain until production VFS/content/level-request integration; remove together after byte/precedence/write-isolation checks. |
 | Pointer-bearing records and trace export | Remain until canonical state/reference migration proves semantic equality, then full Windows x64 and Linux replay gates. |
-| Actor historical-long binding and untyped-restore hook | Identity tracking is implemented; retire the long binding at typed actor storage and the restore hook with the raw save path. Keep explicit store/copy/update semantics; no inferred-reference fallback. |
-| Packed legacy settings and raw native saves | Remain until single-owner settings and versioned native state replace them; no second persistent format. |
+| Actor historical-long binding and untyped-restore hook | Retired with typed actor storage and the raw save path. Explicit store/copy/update semantics remain; no inferred-reference fallback. |
+| Raw native saves | Retired. Versioned native save v1 (`.LDS`, content identities, CRC, transactional load) is the only save path; DOS import remains deferred. |
+| Packed legacy settings | Remain until a single-owner settings model replaces them; no second persistent format. |
 | Historical key/mouse polling ownership | The host is shared now; MACT/action translation replaces game-side polling only after settings/replay contracts are ready. |
 
 The SDL service harness runs on Windows x86/x64, including hidden native-window
@@ -72,11 +74,12 @@ migration. This does not complete the x64 or native-save milestone.
 
 Actor-cell provenance is now attached to actual stores, copies and updates
 through the original constructors, interpreter and effects. Free/reused rows
-retain it until the historical code writes them. Untyped legacy restores are
-explicitly unclassified; they are not reconstructed by scanning integers.
-The full canonical exporter and the remaining live-reference families still
-gate pointer-width changes. The long-cell binding and raw restore hook have
-explicit retirement gates in [PORTABLE_STATE.md](PORTABLE_STATE.md).
+retain it until the historical code writes them. Bytecode words and actor
+cells are now `int32_t` historical values with tag identity, and the raw
+save path is replaced by native save v1 (see
+[PORTABLE_STATE.md](PORTABLE_STATE.md)). The full canonical exporter and the
+remaining pointer-bearing records (renderer resources, platform handles)
+still gate the full x64 game.
 
 Animation targets have now crossed their storage gate: fixed-width identities
 replace the runtime pointer array, including retained inactive entries and the
