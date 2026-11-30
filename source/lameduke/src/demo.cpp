@@ -119,12 +119,34 @@ static bool captureFrame(const char *path)
     return fclose(file) == 0 && ok;
 }
 
+static bool captureIndexedFrame(FILE *output)
+{
+    uint8_t palette[256 * 3];
+    for (unsigned i = 0; i < 256; ++i)
+    {
+        palette[3*i] = curpalettefaded[i].r;
+        palette[3*i+1] = curpalettefaded[i].g;
+        palette[3*i+2] = curpalettefaded[i].b;
+    }
+
+    videoBeginDrawing();
+    bool ok = frameplace && bytesperline >= LD_CLASSIC_WIDTH && fputc(0, output) != EOF &&
+              fwrite(palette, 1, sizeof(palette), output) == sizeof(palette);
+    for (int y = 0; ok && y < LD_CLASSIC_HEIGHT; ++y)
+    {
+        auto const *row = reinterpret_cast<const uint8_t *>(frameplace + ylookup[y]);
+        ok = fwrite(row, 1, LD_CLASSIC_WIDTH, output) == LD_CLASSIC_WIDTH;
+    }
+    videoEndDrawing();
+    return ok;
+}
+
 int runHeadlessReplay(int argc, const char *const *argv)
 {
     const char *assets = ".", *userdir = "obj/lameduke/gameport-user";
     const char *demoPath = nullptr, *canonical = nullptr, *schedulePath = nullptr;
     const char *capturePath = nullptr;
-    const char *presentationPath = nullptr;
+    const char *presentationPath = nullptr, *framebufferPath = nullptr;
     uint32_t limit = UINT32_MAX;
     uint32_t captureCursor = 0;
     int width = 0, height = 0;
@@ -132,7 +154,7 @@ int runHeadlessReplay(int argc, const char *const *argv)
     for (int i = 1; i < argc; ++i)
     {
         auto const *arg = argv[i];
-        if (!strcmp(arg, "--headless"))
+        if (!strcmp(arg, "--headless") || !strcmp(arg, "--classic"))
             continue;
         if (!strcmp(arg, "--polymost"))
         {
@@ -183,6 +205,8 @@ int runHeadlessReplay(int argc, const char *const *argv)
         }
         else if (!strcmp(arg, "--presentation-out"))
             presentationPath = value;
+        else if (!strcmp(arg, "--framebuffer-out"))
+            framebufferPath = value;
         else if (!strcmp(arg, "--steps"))
         {
             char *end;
@@ -202,7 +226,12 @@ int runHeadlessReplay(int argc, const char *const *argv)
     {
         fprintf(stderr, "Use --headless --demo FILE [--assets DIR] [--userdir DIR] "
                         "[--canonical-out FILE] [--schedule-out FILE] [--presentation-out FILE] "
-                        "[--steps COUNT] [--debug] [--polymost]\n");
+                        "[--steps COUNT] [--debug] [--polymost | --classic --framebuffer-out FILE]\n");
+        return 2;
+    }
+    if (framebufferPath && (polymost || (width && (width != LD_CLASSIC_WIDTH || height != LD_CLASSIC_HEIGHT))))
+    {
+        fprintf(stderr, "--framebuffer-out requires a 320x200 classic replay.\n");
         return 2;
     }
 
@@ -224,8 +253,9 @@ int runHeadlessReplay(int argc, const char *const *argv)
         ld_fatal("Cannot initialize replay assets");
     if (!width)
     {
-        width = presentationPath && !polymost ? 320 : 640;
-        height = presentationPath && !polymost ? 200 : 480;
+        bool const indexed = !polymost && (presentationPath || framebufferPath);
+        width = indexed ? LD_CLASSIC_WIDTH : 640;
+        height = indexed ? LD_CLASSIC_HEIGHT : 480;
     }
     if (!initializeHeadlessFrontend(assets, userdir, width, height, polymost))
         ld_fatal("Cannot initialize headless Build frontend");
@@ -235,7 +265,7 @@ int runHeadlessReplay(int argc, const char *const *argv)
     if (debug)
         ud.debug = 1;
     ld_game_start_demo(header[0], header[1], header[2], count);
-    if (capturePath || polymost)
+    if (capturePath || framebufferPath || polymost)
         videoSetPalette(0, 0, 0);
 
     FILE *schedule = nullptr;
@@ -250,6 +280,13 @@ int runHeadlessReplay(int argc, const char *const *argv)
         ld_fatal("Cannot open canonical output");
     if (presentationPath && !presentation_open(presentationPath))
         ld_fatal("Cannot open presentation output");
+    FILE *framebuffer = nullptr;
+    if (framebufferPath)
+    {
+        framebuffer = fopen(framebufferPath, "wb");
+        if (!framebuffer || fwrite("LDFB0002", 1, 8, framebuffer) != 8)
+            ld_fatal("Cannot open framebuffer output");
+    }
 
     uint32_t cursor = 0, frames = 0, ticks = 0;
     bool captured = false;
@@ -277,7 +314,7 @@ int runHeadlessReplay(int argc, const char *const *argv)
         {
             if (presentationPath)
                 renderPresentationTap = presentation_write;
-            else if (capturePath)
+            else if (capturePath || framebuffer)
                 renderPresentationTap = discardPresentation;
             RP_WRITE(renderPresentationTap, RP_FRAME, int32_t(frames + 1), int32_t(cursor), totalclock);
             ld_game_render_frame();
@@ -285,6 +322,8 @@ int runHeadlessReplay(int argc, const char *const *argv)
                      palfadergb.r, palfadergb.g, palfadergb.b, uint8_t(palfadedelta));
             RP_WRITE(renderPresentationTap, RP_END);
             renderPresentationTap = nullptr;
+            if (framebuffer && !captureIndexedFrame(framebuffer))
+                ld_fatal("Cannot write framebuffer output");
             ++frames;
             if (capturePath && cursor >= captureCursor)
             {
@@ -307,6 +346,8 @@ int runHeadlessReplay(int argc, const char *const *argv)
     if (capturePath && !captured)
         ok = false;
     if (!presentation_close())
+        ok = false;
+    if (framebuffer && fclose(framebuffer))
         ok = false;
     if (schedule && fclose(schedule))
         ok = false;

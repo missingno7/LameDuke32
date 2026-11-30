@@ -1437,6 +1437,7 @@ static void draw_view_frame(ld_view_window window, int verify)
     ld_render_pass(main, 0, verify);
     if (view_frame.water || (!ld_render_classic_projection() && ld_render_present_tile_used(572)))
         draw_water_distortion();
+    ld_capture_frame_before_overlay();
     ld_render_draw_overlay(view_frame.overlay, view_frame.overlay_count);
 }
 

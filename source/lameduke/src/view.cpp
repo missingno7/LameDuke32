@@ -1,6 +1,7 @@
 #include "game_engine.h"
 #include "lameduke.h"
 #include "cache1d.h"
+#include "colmatch.h"
 #include "osd.h"
 #include "render_presentation.h"
 #include "screenshot.h"
@@ -19,6 +20,7 @@ ld_view_window viewWindow = {0, 0, 319, 199};
 int32_t viewPalette;
 bool presenting;
 bool logicalTarget;
+bool mapPresentation;
 bool screenshotRequested;
 ld_ui_anchor uiAnchor;
 ld_overlay_draw *overlay;
@@ -183,6 +185,11 @@ void drawOverlay(ld_overlay_draw const &draw, bool cameraTarget)
                  draw.palette, orientation, bounds.left, bounds.top, bounds.right, bounds.bottom, draw.anchor);
     }
 
+    // The camera logo targets the game surface, which the planar map replaces.
+    constexpr int cameraLogo = 481;
+    if (!cameraTarget && draw.tile == cameraLogo && mapPresentation)
+        return;
+
     int const oldAspect = yxaspect;
     bool const originalCanvas = cameraTarget || (xdim == LD_UI_WIDTH && ydim == LD_UI_HEIGHT);
     if (originalCanvas)
@@ -346,7 +353,12 @@ void ld_render_read_art(short tile, void *pixels)
     if (waloff[tile])
         memcpy(pixels, reinterpret_cast<const void *>(waloff[tile]), tilesiz[tile].x * tilesiz[tile].y);
 }
-void ld_render_use_logical_target(int enabled) { logicalTarget = enabled; }
+void ld_render_use_logical_target(int enabled)
+{
+    logicalTarget = enabled;
+    if (enabled)
+        mapPresentation = false;
+}
 void ld_render_set_presenting(int enabled) { presenting = enabled; }
 ld_view_window ld_render_get_window() { return viewWindow; }
 void ld_render_set_window(ld_view_window window) { viewWindow = window; }
@@ -407,14 +419,81 @@ void draw2dscreen(int32_t x, int32_t y, int32_t angle, int32_t zoom, int32_t)
     RP_WRITE(renderPresentationTap, RP_MAP, x, y, angle, zoom);
     if (!ld_render_presentation_enabled())
         return;
+    mapPresentation = true;
     videoClearScreen(0);
     videoSetViewableArea(0, 0, xdim - 1, ydim - 1);
-    char previous[sizeof(show2dsector)];
-    memcpy(previous, show2dsector, sizeof(previous));
-    for (int i = 0; i < numsectors; ++i)
-        bitmap_set(show2dsector, i);
-    renderDrawMapView(x, y, zoom, angle);
-    memcpy(show2dsector, previous, sizeof(previous));
+
+    // Keep the v5 map north-up and honor its separate wall and sprite visibility.
+    constexpr int mapHeight = 350;
+    constexpr int mapCenterY = 200;
+    auto color = [](uint8_t r, uint8_t g, uint8_t b) {
+        return palette_t{r, g, b, uint8_t(paletteGetClosestColor(r, g, b))};
+    };
+    auto const solid = color(170, 170, 170);
+    auto const portal = color(170, 0, 0);
+    auto const blocking = color(170, 0, 170);
+    auto const hitscanBlocking = color(255, 85, 255);
+    auto const actor = color(0, 170, 170);
+    auto const player = color(255, 255, 255);
+    int const xScale = xdim == LD_CLASSIC_WIDTH && ydim == LD_CLASSIC_HEIGHT
+        ? 4096 / 2 : scale(ydim, 4096, mapHeight);
+    auto line = [&](vec2_t a, vec2_t b, palette_t ink) {
+        drawlinergb(xdim * 2048 + a.x * xScale,
+                    scale(a.y + mapCenterY, ydim * 4096, mapHeight),
+                    xdim * 2048 + b.x * xScale,
+                    scale(b.y + mapCenterY, ydim * 4096, mapHeight), ink);
+    };
+    auto point = [&](int32_t wx, int32_t wy) -> vec2_t {
+        return {mulscale14(wx - x, zoom), mulscale14(wy - y, zoom)};
+    };
+    auto direction = [&](int32_t yaw) -> vec2_t {
+        auto const &sine = engineGetSineTable();
+        return {mulscale11(sine[(yaw + 512) & 2047], zoom) / 768,
+                mulscale11(sine[yaw & 2047], zoom) / 768};
+    };
+
+    videoBeginDrawing();
+    for (int i = 0; i < numwalls; ++i)
+    {
+        if (!bitmap_test(show2dwall, i))
+            continue;
+        auto const &w = wall[i];
+        int const mate = w.nextwall;
+        if (mate >= 0 && mate < i && bitmap_test(show2dwall, mate))
+            continue;
+        auto const a = point(w.x, w.y);
+        auto const b = point(wall[w.point2].x, wall[w.point2].y);
+        if (mate >= 0 && (w.cstat & 64))
+        {
+            for (auto const offset : {vec2_t{-1, 0}, vec2_t{1, 0}, vec2_t{0, -1}, vec2_t{0, 1}})
+                line({a.x + offset.x, a.y + offset.y}, {b.x + offset.x, b.y + offset.y}, blocking);
+            line(a, b, hitscanBlocking);
+        }
+        else
+            line(a, b, mate < 0 ? solid : (w.cstat & 1) ? blocking : portal);
+    }
+
+    for (int s = 0; s < numsectors; ++s)
+        for (int i = headspritesect[s]; i >= 0; i = nextspritesect[i])
+        {
+            if (!bitmap_test(show2dsprite, i))
+                continue;
+            auto const &spr = sprite[i];
+            auto const a = point(spr.x, spr.y);
+            auto const d = direction(spr.ang);
+            auto const ink = (spr.cstat & 1) ? blocking : actor;
+            line({a.x - 2, a.y - 2}, {a.x + 2, a.y - 2}, ink);
+            line({a.x + 2, a.y - 2}, {a.x + 2, a.y + 2}, ink);
+            line({a.x + 2, a.y + 2}, {a.x - 2, a.y + 2}, ink);
+            line({a.x - 2, a.y + 2}, {a.x - 2, a.y - 2}, ink);
+            line(a, {a.x + d.x, a.y + d.y}, ink);
+        }
+
+    auto const d = direction(angle);
+    line(d, {-d.x, -d.y}, player);
+    line(d, {d.y, -d.x}, player);
+    line(d, {-d.y, d.x}, player);
+    videoEndDrawing();
 }
 void overwritesprite(int32_t x, int32_t y, int32_t tile, int32_t shade, int32_t flags, int32_t pal)
 {

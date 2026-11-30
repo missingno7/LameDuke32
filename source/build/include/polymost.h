@@ -40,9 +40,6 @@ void polymost_fillpolygon(int32_t npoints);
 void polymost_initosdfuncs(void);
 void polymost_drawrooms(void);
 void polymost_applyWaterReflection(void);
-// TODO(cp3-merge): These declarations belong to build.h.
-extern int16_t sectorheightmaptile[MAXSECTORS];
-void renderApplyWaterReflection(void);
 void polymost_prepareMirror(int32_t dax, int32_t day, int32_t daz, fix16_t daang, fix16_t dahoriz, int16_t mirrorWall);
 void polymost_completeMirror();
 void polymost_startBufferedDrawing(int nn);

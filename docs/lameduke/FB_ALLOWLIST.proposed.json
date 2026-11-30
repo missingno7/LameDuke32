@@ -1,0 +1,74 @@
+[
+  {
+    "recording": "MYDEMO_0",
+    "class": "palette-only",
+    "frames": [1, 1],
+    "rect": [0, 0, 320, 200],
+    "max_pixels": 7089,
+    "reason": "The captured 256-color palettes satisfy reference = floor(module * 255 / 252) in all 768 channels. Equal indices differ by at most three RGB levels because the reference expands the 6-bit DAC to 0–255 and Build shifts it to 0–252."
+  },
+  {
+    "recording": "MYDEMO_0",
+    "class": "walls-floors",
+    "frames": [1, 1],
+    "rect": [120, 110, 320, 150],
+    "max_pixels": 4716,
+    "reason": "The crate and floor keep the same material, grid, silhouettes and draw order. The shared column and span rasterizers round texture addresses and distance shade differently in this crop."
+  },
+  {
+    "recording": "MYDEMO_1",
+    "class": "sprites",
+    "frames": [149, 149],
+    "rect": [151, 84, 169, 104],
+    "max_pixels": 142,
+    "reason": "Sprite 23 selects action tile 1540 with the same palette and orientation in the ordered draw stream. Shared face-sprite projection and shade produce small raster differences around the turning actor. All RGB channels in the crop differ by at most 64 levels."
+  },
+  {
+    "recording": "MYDEMO_6",
+    "class": "sky",
+    "frames": [1, 1],
+    "rect": [0, 0, 320, 55],
+    "max_pixels": 2258,
+    "reason": "The same sunset sky material shows thin band shifts from shared type-0 column stepping and shading. The band order and horizon are preserved and each RGB channel in the crop differs by at most 64 levels."
+  },
+  {
+    "recording": "MYDEMO_0",
+    "class": "hud-overlay",
+    "frames": [85, 85],
+    "rect": [268, 156, 320, 200],
+    "max_pixels": 1729,
+    "reason": "The camera logo has the same tile, lower-right anchor and blend request. Its translucent pixels blend over different floor samples and use the shared rotatesprite rasterizer. This count is screened by the reference overlay mask."
+  },
+  {
+    "recording": "MYDEMO_5",
+    "class": "hud-overlay",
+    "frames": [1290, 1290],
+    "rect": [0, 0, 320, 200],
+    "max_pixels": 3532,
+    "reason": "The north-up automap retains wall, sprite and heading cues. Its shared line renderer uses the active game palette on the native 320x200 target, while the reference samples a VGA-palette 640x350 map."
+  },
+  {
+    "recording": "MYDEMO_0",
+    "class": "walls-floors",
+    "frames": [426, 426],
+    "rect": [0, 96, 79, 127],
+    "max_pixels": 2426,
+    "reason": "Every changed pixel in this crop is clear in the module and retains the exact previous-frame index in the reference. Clearing the unrepainted strip avoids carrying old room pixels through the sector transition."
+  },
+  {
+    "recording": "certL4-JELLYFISH-2",
+    "class": "hud-overlay",
+    "frames": [1, 1],
+    "rect": [168, 48, 246, 85],
+    "max_pixels": 2234,
+    "reason": "The reference retains the startup Entering caption in a part of the framebuffer uncovered by the first replay projection. The module clears that surface before rendering the first frame. The rule covers the caption crop at cursor zero."
+  },
+  {
+    "recording": "certflight-O1",
+    "class": "walls-floors",
+    "frames": [312, 312],
+    "rect": [0, 70, 38, 139],
+    "max_pixels": 2603,
+    "reason": "The 570 mirror view uses a cleared private 96x96 scratch surface. A reference control using private scratch reproduced 2561 of the 2603 differing indices in this margin. Both private-scratch renders leave 61 nonzero pixels in the crop."
+  }
+]

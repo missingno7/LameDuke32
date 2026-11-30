@@ -239,11 +239,6 @@ static GLint polymost1ColorCorrectionLoc = -1;
 vec4f_t g_glColorCorrection = { 1.f, 1.f, 1.f, 0.f };
 
 // TODO(cp3-merge): Remove the local sidecar definition and viewer fixture driver.
-#ifdef _MSC_VER
-__declspec(selectany) int16_t sectorheightmaptile[MAXSECTORS] = {};
-#else
-int16_t sectorheightmaptile[MAXSECTORS] __attribute__((weak));
-#endif
 
 static bool waterStencilReady, waterMarked;
 static GLint waterStencilBits = -1;
@@ -5477,6 +5472,9 @@ static bool polymost_legacySky()
            gl.currentShaderProgramID == polymost1CurrentShaderProgramID;
 }
 
+static int presentationSkySector, presentationSkyKind;
+static void export_polymost_plane(int kind, int sectnum);
+
 static void polymost_drawLegacySky(float x0, float y0, float x1, float y1, bool floor,
                                    int32_t yscale, int32_t skybits, int32_t yoffs, int32_t tileyscale,
                                    int8_t const *skyoff)
@@ -5529,6 +5527,7 @@ static void polymost_drawLegacySky(float x0, float y0, float x1, float y1, bool 
                     center / size.y, parallaxtype);
         skyclamphack = clampPanels && !xpanning;
         float const yl = y0 + (left - x0) * slope, yr = y0 + (right - x0) * slope;
+        export_polymost_plane(presentationSkyKind, presentationSkySector);
         if (floor)
             polymost_domost(left, yl, right, yr);
         else
@@ -5539,8 +5538,6 @@ static void polymost_drawLegacySky(float x0, float y0, float x1, float y1, bool 
     glUniform4f(legacySkyLoc, 0.f, 0.f, 0.f, 0.f);
     globalpicnum = basepic;
 }
-
-static int presentationSkySector, presentationSkyKind;
 
 static void export_polymost_plane(int kind, int sectnum)
 {
@@ -7558,6 +7555,7 @@ static void polymost_drawHeightmaps()
         }
         glUniform1i(heightmapLoc, 1);
         glMatrixMode(GL_MODELVIEW);
+        export_polymost_plane(RP_FLOOR, s);
         for (auto const &region : regions)
             polymost_drawHeightmapRegion(model, region, sec->floorz);
         polymost_resetVertexPointers();
@@ -8230,7 +8228,6 @@ void Polymost_prepare_loadboard(void)
     {
         polymost_freeHeightmaps();
         heightmapFootprints.clear();
-        Bmemset(sectorheightmaptile, -1, sizeof(sectorheightmaptile)); // TODO(cp3-merge): Local sidecar reset.
     }
 }
 

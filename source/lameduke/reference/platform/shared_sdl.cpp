@@ -235,14 +235,78 @@ void ld_platform_shutdown(void)
     target.rows = nullptr;
     reset_input();
 }
+static const unsigned char *screenshot_pixels(size_t &pitch)
+{
+    const bool game = width == target.width && height == target.height;
+    pitch = game ? target.pitch : width;
+    return game ? target.pixels : softsurface_getBuffer();
+}
+
+static bool capture_overlay, overlay_baseline_valid;
+static unsigned char overlay_baseline[LD_CLASSIC_WIDTH * LD_CLASSIC_HEIGHT];
+
+void ld_capture_frame_begin(int enabled)
+{
+    capture_overlay = enabled;
+    overlay_baseline_valid = false;
+}
+
+void ld_capture_frame_before_overlay()
+{
+    if (!capture_overlay || target.width != LD_CLASSIC_WIDTH || target.height != LD_CLASSIC_HEIGHT)
+        return;
+    for (unsigned y = 0; y < LD_CLASSIC_HEIGHT; ++y)
+        std::memcpy(overlay_baseline + y * LD_CLASSIC_WIDTH, target.pixels + y * target.pitch, LD_CLASSIC_WIDTH);
+    overlay_baseline_valid = true;
+}
+
+int ld_write_indexed_frame(FILE *file)
+{
+    const bool planar = width != LD_CLASSIC_WIDTH || height != LD_CLASSIC_HEIGHT;
+    if (std::fputc(planar, file) == EOF)
+        return -1;
+    unsigned char rgb[256 * 3];
+    for (unsigned i = 0; i < 256; ++i)
+        std::memcpy(rgb + 3*i, palette[i], 3);
+    if (std::fwrite(rgb, 1, sizeof(rgb), file) != sizeof(rgb))
+        return -1;
+    size_t pitch;
+    auto const *pixels = screenshot_pixels(pitch);
+    unsigned char overlay_mask[sizeof(overlay_baseline) / 8] = {};
+    for (unsigned y = 0; y < LD_CLASSIC_HEIGHT; ++y)
+    {
+        auto const *row = pixels + (y * height / LD_CLASSIC_HEIGHT) * pitch;
+        if (planar)
+        {
+            // The legacy automap presents a 640x350 planar surface. Sample
+            // the actual presented image into the comparison dimensions.
+            unsigned char sampled[LD_CLASSIC_WIDTH];
+            for (unsigned x = 0; x < LD_CLASSIC_WIDTH; ++x)
+                sampled[x] = row[x * width / LD_CLASSIC_WIDTH];
+            if (std::fwrite(sampled, 1, sizeof(sampled), file) != sizeof(sampled))
+                return -1;
+            continue;
+        }
+        if (std::fwrite(row, 1, LD_CLASSIC_WIDTH, file) != LD_CLASSIC_WIDTH)
+            return -1;
+        if (overlay_baseline_valid)
+            for (unsigned x = 0; x < LD_CLASSIC_WIDTH; ++x)
+            {
+                unsigned const i = y * LD_CLASSIC_WIDTH + x;
+                if (row[x] != overlay_baseline[i])
+                    overlay_mask[i >> 3] |= 1u << (i & 7);
+            }
+    }
+    return std::fwrite(overlay_mask, 1, sizeof(overlay_mask), file) == sizeof(overlay_mask) ? 0 : -1;
+}
+
 int ld_save_screenshot(char const *path)
 {
     FILE *file = ld_fopen(path, "wb");
     if (!file) return -1;
     std::fprintf(file, "P6\n%u %u\n255\n", width, height);
-    const bool game = width == target.width && height == target.height;
-    const unsigned char *pixels = game ? target.pixels : softsurface_getBuffer();
-    const size_t pitch = game ? target.pitch : width;
+    size_t pitch;
+    const unsigned char *pixels = screenshot_pixels(pitch);
     for (unsigned y = 0; y < height; ++y)
         for (unsigned x = 0; x < width; ++x)
             if (std::fwrite(palette[pixels[y * pitch + x]], 1, 3, file) != 3) {

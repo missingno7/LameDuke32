@@ -40,8 +40,6 @@
 # endif
 # include "polymost.h"
 
-// The Polymost lane replaces this fallback with its compositor.
-void __attribute__((weak)) polymost_applyWaterReflection(void) {}
 #endif
 
 //////////

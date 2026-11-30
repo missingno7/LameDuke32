@@ -122,6 +122,7 @@ static void usage(void)
          "  --provenance-out FILE  Export CON and actor tags alongside --state-out\n"
          "  --schedule-out FILE    Export controlled frame/clock cadence\n"
          "  --presentation-out FILE Export semantic draw records for headless replay\n"
+         "  --framebuffer-out FILE Export every 320x200 headless demo framebuffer and palette\n"
          "  --verify-render-replay Replay each headless demo frame's effects without drawing\n"
          "  --verify-render-purity Check two presentations per headless demo frame\n"
          "  --verify-visibility   Compare logical and classic visibility at the reference window\n"
@@ -149,6 +150,7 @@ int main(int argc, char **argv)
     const char *data = ".", *userdir = "obj/lameduke/user", *demo_path = NULL;
     const char *state_path = NULL, *map = NULL, *screenshot = NULL, *schedule_path = NULL;
     const char *canonical_path = NULL, *provenance_path = NULL, *presentation_path = NULL;
+    const char *framebuffer_path = NULL;
     int headless = 0, validate_map = 0, debug = 0, trace = 0, result = 0;
     unsigned render_proofs = 0, present_extra = 0, present_skip = 1;
     ld_view_window present_window;
@@ -161,7 +163,7 @@ int main(int argc, char **argv)
     uint32_t limit = UINT32_MAX, cursor = 0, frames = 0, ticks = 0;
     unsigned char *demo = NULL; uint32_t count = 0;
     uint8_t map_episode = 0, map_level = 0;
-    FILE *schedule = NULL;
+    FILE *schedule = NULL, *framebuffer = NULL;
     SetUnhandledExceptionFilter(crash_report);
     setvbuf(stdout, NULL, _IONBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
@@ -187,6 +189,7 @@ int main(int argc, char **argv)
         else if (!strcmp(arg, "--provenance-out")) provenance_path = argv[++i];
         else if (!strcmp(arg, "--schedule-out")) schedule_path = argv[++i];
         else if (!strcmp(arg, "--presentation-out")) presentation_path = argv[++i];
+        else if (!strcmp(arg, "--framebuffer-out")) framebuffer_path = argv[++i];
         else if (!strcmp(arg, "--screenshot")) screenshot = argv[++i];
         else if (!strcmp(arg, "--resolution")) {
             if (!parse_resolution(argv[++i], &render_width, &render_height)) {
@@ -240,11 +243,11 @@ int main(int argc, char **argv)
         fprintf(stderr, "--screenshot-at requires --demo with every frame presented.\n");
         return 2;
     }
-    if (presentation_path && (!headless || !demo_path || render_proofs || present_extra ||
-                              present_skip != 1 || has_present_window ||
-                              render_width != LD_CLASSIC_WIDTH || render_height != LD_CLASSIC_HEIGHT ||
-                              fov != 90.0)) {
-        fprintf(stderr, "--presentation-out requires a default headless demo presentation.\n");
+    if ((presentation_path || framebuffer_path) &&
+        (!headless || !demo_path || (presentation_path && render_proofs) || present_extra ||
+         present_skip != 1 || has_present_window || fov != 90.0 ||
+         render_width != LD_CLASSIC_WIDTH || render_height != LD_CLASSIC_HEIGHT)) {
+        fprintf(stderr, "Capture exports require a default classic headless demo presentation.\n");
         return 2;
     }
     if ((render_proofs & LDV_RENDER_VISIBILITY) &&
@@ -326,6 +329,11 @@ int main(int argc, char **argv)
         if (!schedule) ld_fatal("cannot open schedule output");
         fprintf(schedule, "frame\tcursor\ttotalclock\tlockclock\tirq_requests\tirq_entries\n");
     }
+    if (framebuffer_path) {
+        framebuffer = fopen(framebuffer_path, "wb");
+        if (!framebuffer || fwrite("LDFB0002", 1, 8, framebuffer) != 8)
+            ld_fatal("cannot open framebuffer output");
+    }
     if (validate_map) ld_game_render_frame();
     else if (demo) {
         uint64_t playback_frequency = timerGetPerformanceFrequency();
@@ -354,6 +362,7 @@ int main(int argc, char **argv)
             if (cursor >= limit) break;
             if (totalclock <= lockclock) {
                 if (trace) fprintf(stderr, "render %u clock %ld/%ld\n", cursor, totalclock, lockclock);
+                if (framebuffer) ld_capture_frame_begin(1);
                 if (render_proofs) {
                     if (!ldv_render_proof_frame(ld_game_render_frame, cursor))
                         ld_fatal("render effects proof failed");
@@ -367,6 +376,8 @@ int main(int argc, char **argv)
                     RP_WRITE(renderPresentationTap, RP_END);
                     renderPresentationTap = NULL;
                 }
+                if (framebuffer && ld_write_indexed_frame(framebuffer))
+                    ld_fatal("cannot write framebuffer output");
                 if (cursor_screenshot && !cursor_saved && cursor >= screenshot_cursor) {
                     if (ld_save_screenshot(cursor_screenshot))
                         ld_fatal("cannot write cursor screenshot");
@@ -413,6 +424,7 @@ int main(int argc, char **argv)
     if (!presentation_close()) result = 3;
     if (render_proofs) ldv_render_proof_close();
     if (schedule && fclose(schedule)) result = 3;
+    if (framebuffer && fclose(framebuffer)) result = 3;
     if (cursor_screenshot && !cursor_saved) {
         fprintf(stderr, "Playback did not present the requested screenshot cursor.\n");
         result = 3;
