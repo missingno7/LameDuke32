@@ -125,3 +125,38 @@ present; a headless timing check is not an audible audio check. Earlier
 original-startup timing receipts with `--headless --sound` only proved clock
 behavior with that command-line flag. Their audio-coverage claim is corrected
 in `VALIDATION.md`.
+
+## Logical voices (milestone 5b)
+
+The DOS game initialized MultiVoc with four voices at a requested 11,000 Hz mix rate. Each game request used pitch zero, priority 255 for sound 32 and priority zero for every other sound. `MV_AllocVoice` took a free slot or, when full, killed the first active voice with the lowest priority if the incoming priority was at least as high. `MV_PlayVOC` appended the new voice to the active list, so a tie selected the oldest. The source evidence is the reconstructed `src/game/game.c` and `src/game/sounds.c` and `MV_AllocVoice`, `MV_PlayVOC`, `MV_ServiceVoc` and `MV_Kill` in `src/audiolib/multivoc.c`.
+
+`sound_voices[id].num` is the game's guarded count of successful starts minus completions for one sound ID. A successful `xyzsound` or `spritesound` updates the latest handle and emitter and increments the count. A count of three rejects another request before allocation. Natural completion, a steal and an explicit stop each cause the guarded callback decrement. `stopsound` targets the latest handle and performs its own guarded decrement after the stop. For example, starting three copies then stopping the latest leaves two mixer voices and a count of one. Stopping that same stale handle again leaves two voices and a count of zero. Keep the actual four-slot pool as well as the historical per-ID counts. Panning continues to follow the latest handle and emitter for each nonzero count. Passing source `-1` uses player 0's sprite. Preserve the original assignment of Z to the latest row's Y field.
+
+The S key controls `ud.SoundToggle`. Zero rejects requests before allocation. Switching it off stops all current voices. The native `--sound` flag controls device output. Output volume zero, an unavailable or restarting device, and headless native gameplay can all have the same logical voices as audible play. The explicit headless DOS replay profile suppresses allocation while retaining the recorded `ud.SoundToggle` byte. The archived `effects` traces record that byte as 1 even though the silent startup opened no device and could never start a voice. Forcing the byte to zero first diverged at cursor 0, `ud` byte offset 3, on `MYDEMO_0.DMO`.
+
+## Sample timing and the subway
+
+The shipped assets contain 36 of the 39 named VOCs. `XOPTOR`, `BODYBLOA` and `BODYBLOR` are absent. There are no shipped WAVs. The extra `COPTER.VOC` is outside the sound table. Each shipped effect uses unsigned 8-bit mono data. Most are 8,000 Hz. The exceptions are the rates encoded by the VOC type-1 time constant, using integer `1000000 / (256 - time_constant)` at pitch zero.
+
+| VOC | File bytes | PCM frames | Rate in Hz | Tics for one pass |
+| --- | ---: | ---: | ---: | ---: |
+| ELEV1 | 8,533 | 8,500 | 8,000 | 128 |
+| RUNNING | 1,498 | 1,465 | 8,000 | 22 |
+| WATERFAL | 32,245 | 32,202 | 7,042 | 549 |
+| ONBOARD | 4,994 | 4,951 | 6,024 | 99 |
+| FTA_R | 11,605 | 11,572 | 10,000 | 139 |
+| LITEFLCK | 2,924 | 2,891 | 13,157 | 27 |
+| SUBWAY | 12,622 | 12,579 | 8,000 | 189 |
+| RPG | 10,182 | 8,192 + 1,950 | 10,989 | 111 |
+
+The logical clock uses the simulation's `lockclock` delta at 120 tics per second. Before the simulation moves actors or sector effectors, advance existing voices by that update's `synctics`. No time elapses for a zero-tic input. A new voice starts with its full duration and ages on subsequent advances. One update can cross the deadlines of several voices. Complete them in oldest-first order.
+
+For each supported VOC data block, add `floor(frames * 120 * 2^32 / rate)` to a 32.32 tic accumulator. Continuations inherit the previous data rate and frame width. The finite duration is the ceiling of the complete sum in tics. RPG's continuation contributes to the same rounded result. The data spans of finite repeats count once plus the encoded repeat count. The DOS and shared libraries skip VOC silence and metadata blocks. Missing or unsupported samples do not allocate a voice.
+
+DOOR2, DRIPPING, ELEV2, JETPAKI, ONBOARD, REACTOR, SUBWAY and WATERFAL contain a `0xffff` repeat. SUBWAY starts with a two-byte repeat-begin payload, then a type-1 block of 12,581 bytes including its format bytes, then a repeat end. Both DOS and shared MultiVoc honor this authored infinite repeat. The 189 tics describe a single loop, so sound 32 remains active until stopped or the level changes. A request at speed 256 can set the passenger movement flag `d` to 1 even when the locator distance was zero. In the fixture that first call subtracts 1,024 from passenger Z. The second zero-distance call keeps Z when sound 32 is active and subtracts another 1,024 when the toggle is disabled.
+
+## Device output and saves
+
+Logical allocations, steals and completions publish the existing render-effects sound events. The SDL mixer handles only playback of the current logical voices. A device completion clears its adapter record. The legacy `TestCallBack` entry point has no effect on native gameplay. A restart or load rebuilds the mirrors from the active voices and may replay their sample attacks. Logical countdowns continue from the saved or current tic budget. Native panning and the 44.1 kHz PCM mix policy are unchanged.
+
+Native save version 2 records the logical S-key setting, last issued handle, latest per-ID rows, and the active slots in allocation order with their remaining tics and start-pan parameters. The wire format uses fixed-width fields and carries no device handles. Load validates the audio block before replacing game state. Version 1 omitted all live voices, latest handles and counts. Excluding active sound 32 still left other possible voices and stale counts at the checkpoint, which affect later allocation. Version 2 rejects v1 with `Unsupported native save version 1` because those states cannot be reconstructed reliably.

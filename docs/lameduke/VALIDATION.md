@@ -3,6 +3,62 @@
 This is a measured checkpoint for the historical game/renderer baseline.
 Shared NBlood/Rednukem service integration is progressing incrementally.
 
+## Presentation-independent gameplay (milestone 5b)
+
+Render effects now take their visibility from a logical traversal-only
+pass at the historical projection. Presentation draws captured snapshots
+and can run any number of times at any window. ART residency for the
+lava, mirror and 572 gates is a logical latch. Sound voices are logical
+and advance on the simulation clock. See section 6 of
+[RENDER_EFFECTS.md](RENDER_EFFECTS.md) and [AUDIO.md](AUDIO.md).
+
+| Gate | Debug | Release |
+|---|---|---|
+| x86 vs the preceding `effects` build, existing pointer normalization, no cosmetic mask | 83/83 | 83/83 |
+| Exact input and frame/clock schedules | 83/83 | 83/83 |
+| LDV0001 + tags converted to LDC0001 == native LDC0001 | 83/83 | 83/83 |
+| x86 vs x64 canonical traces and schedules | 83/83 | 83/83 |
+| Shipped DOS: strict / cosmetic | 1 / 7 | 1 / 7 |
+| Additional DOS: strict / cosmetic / documented UB | 52 / 18 / 5 | 52 / 18 / 5 |
+| 29-map sweep (release) | — | 29/29 |
+
+The following ran on all four builds (x86 and x64, debug and release):
+
+* **Presentation invariance.** All 83 recordings ran normally and with
+  six presentation-only variants: one or three extra presentations,
+  presenting every 2nd or every 5th logical frame, and two different
+  output windows. Canonical traces and schedules were identical in every
+  case. Each build checked 44,459 logical frames and 39,419 classic 3D
+  views. The 5a probe had found divergence in 40 of 72 such runs.
+* **Visibility equivalence.** On every frame, the logical visibility
+  record equals the classic draw's record at the reference window.
+* **5a proofs.** Event replay and raster purity pass: 83/83 recordings, with 44,459 replayed frames and 88,918 suppressed draws per build.
+* **Framebuffers.** Classic framebuffers are identical to `effects`:
+  148/148 pairs.
+* **Logical audio.** The sound-32 passenger fixture and `MYDEMO_0.DMO`
+  give identical canonical state and voice traces with real WASAPI
+  output, muted output, headless mode, device failure and a mid-sound
+  restart. Voice-limit, stealing and priority cases pass, and saving and
+  loading with sound 32 active continues identically.
+* **Native save v2.** It stores the logical voices and rejects v1 saves,
+  which cannot be reconstructed exactly.
+* **Fixtures and harnesses.** All 13 render fixture groups match
+  `effects`. Every harness passes on i686 and x86_64 in both profiles.
+
+Receipts:
+
+* the checkpoint summary, `obj/checkpoints/visibility/summary.json`;
+* the proofs and framebuffers, `obj/checkpoints/visibility-{proofs,framebuffers}/`;
+* the invariance, audio, fixture and harness runs, `obj/gate5b/receipt.json`;
+* the build receipts, `obj/lameduke/build-visibility-{debug,release,x64-debug,x64-release}.json`.
+
+The archived executables have these SHA-256 hashes:
+
+- `lameduke32-visibility-debug.exe` `59a89f544876e50b58df4a3d51df074bfbf609467eabb64ba87ddedb426331fe`
+- `lameduke32-visibility-release.exe` `a3c606289a13490634c022a5abae79514e58db1253ad0271a5e1fb1db519d7f8`
+- `lameduke32-visibility-x64-debug.exe` `68ec53c4b3444a77cb0e744dbcbf110bb8e2dfeea3613868b3a43ed67bc7b05c`
+- `lameduke32-visibility-x64-release.exe` `b1dcce77369790b26ba048fb617b4f3c03eace32a2f5e97e5fcf36ac0c02842b`
+
 ## Render-effects boundary (milestone 5a)
 
 All authoritative writes made while drawing a view now go through

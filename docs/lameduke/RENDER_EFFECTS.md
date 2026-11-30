@@ -355,3 +355,86 @@ long tile-572 marker runs, UI, audio and the tile-use feeds. Each group
 records canonical state and a classic framebuffer hash. All 13 match
 between the pre-5a and post-5a builds.
 
+## 6. Implemented: milestone 5b presentation-independent gameplay
+
+### Logical visibility
+
+Render effects now get their visibility from a logical pass instead of
+from whatever the presentation draws. The pass:
+
+* runs the classic rooms and masks traversal at the historical 320x200
+  projection, using one shared traversal implementation with a no-pixel
+  mode rather than a second rasterizer;
+* takes its view window from the screen-size rectangle that `vscrn`
+  computes from gameplay state, never from the actual output window;
+* handles the mirror and camera views at their historical 96x96
+  windows and positions;
+* stops each leaf before sampling textures or writing pixels, while still
+  running the clipping that tile-use and automap decisions need.
+
+On the reference window its records equal the classic draw's records on
+every corpus frame.
+
+### Logical ART residency
+
+The lava (tile 49), mirror (570) and reflection-marker (572) effects used
+to require the tile to be resident in the physical ART cache. An
+instrumented run of the whole corpus measured this:
+
+| Tile | Loads before the first frame | Eligible checks | Checks resident | Evictions after load |
+|---|---:|---:|---:|---:|
+| 49, lava | 81 | 4,356 | 4,356 | 0 |
+| 570, mirror | 6 | 151 | 151 | 0 |
+| 572, reflective markers | 12 | 101 | 101 | 0 |
+
+The gate is now a logical latch. Level precache or an authoritative
+tile-use event sets it, and only an ART cache initialization clears it.
+Raster loads and ring evictions no longer affect gameplay. Lava and the
+first mirror still consult the previous frame's tile-use feed, and the
+572 decision still applies the historical `0xeb` clear.
+
+### Split frame
+
+`displayrooms` is now two steps:
+
+1. `ld_view_logical_frame` applies every effect once, fed by logical
+   visibility. HUD, weapon, caption, chat and pause effects are included,
+   and the frame captures ordered draw commands for them. Lava advances
+   its drop list and wave field logically.
+2. `ld_view_present` draws captured snapshots at the actual window. It
+   can run any number of times and never writes authoritative state.
+
+Live play runs one logical frame per four-tic update. Demo, attract and
+map-return paths keep their historical logical placement.
+
+Three CLI test modes change only the presentation: `--present-extra N`,
+`--present-skip K` and `--present-window x1,y1,x2,y2`.
+
+### Logical audio
+
+Sound voices follow the original MultiVoc rules. There are four voices.
+Sound 32 has priority 255 and every other sound has priority 0. When all
+four are busy, the first active voice with the lowest priority is stolen,
+so ties steal the oldest.
+
+Completion runs on the simulation clock: before actors and effectors
+move, voices age by that update's tics. Each sample's duration is the
+ceiling of its VOC data length divided by its encoded rate, converted to
+120 Hz tics and accumulated in 32.32 fixed point. Authored infinite
+repeats loop until stopped. SUBWAY, sound 32, is one of them.
+
+The audio device only mirrors the logical voices, so device completion,
+muting, absence and restarts no longer reach gameplay.
+
+The DOS reference captures ran without a sound device, so no voice was
+ever allocated. Headless DOS replay therefore uses an explicit silent
+reference profile that keeps the recorded `ud.SoundToggle` byte.
+[AUDIO.md](AUDIO.md) has the evidence and details.
+
+### Remaining presentation history (not gameplay)
+
+The framebuffer, the raster ART cache and the camera textures are
+presentation history. A skipped draw can leave an older camera texture
+or different background pixels for a later compositor. This never
+reaches the canonical state.
+

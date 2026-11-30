@@ -86,12 +86,15 @@ save format with content identities and transactional loading. An address-free
 canonical trace (LDC0001) proves x86/x64 equivalence on all 83 recordings
 in both profiles; the full game builds and runs as Windows x64. Linux LP64
 still needs fixed-width replacements for the legacy engine's `long`
-arithmetic. Render-time game effects are now separated from presentation
-(milestone 5a). Every write made while drawing goes through one effect
-module at its historical point, and replay/purity proofs cover the full
-corpus. The [render-effects document](docs/lameduke/RENDER_EFFECTS.md)
-plans resolution- and framerate-independent gameplay (5b), then
-widescreen, higher resolution and Polymost.
+arithmetic. Gameplay no longer depends on presentation (milestones 5a and 5b).
+Render-time effects go through one effect module and are driven by a
+logical visibility pass at the historical projection. Presentation draws
+captured snapshots any number of times at any window. Sound voices are
+logical and advance on the simulation clock. All 83 recordings give
+identical state with extra, skipped or resized presentation. The
+[render-effects document](docs/lameduke/RENDER_EFFECTS.md) plans the next
+step, the modern software renderer (widescreen, higher resolution), then
+interpolation and Polymost.
 The recorded corpus does not cover every renderer path: an original reflective
 water invalid read is documented as R6 in the reconstruction feedback and remains
 deferred to the renderer audit.

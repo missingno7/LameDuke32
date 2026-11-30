@@ -38,8 +38,8 @@ def option(command, flag):
     return Path(command[command.index(flag) + 1])
 
 
-def corpus(baseline):
-    shipped_receipt, additional_receipt = baseline_receipts(baseline, "portable", "debug")
+def corpus(baseline, label="portable"):
+    shipped_receipt, additional_receipt = baseline_receipts(baseline, label, "debug")
     shipped = json.loads(shipped_receipt.read_text(encoding="utf-8"))
     additional = json.loads(additional_receipt.read_text(encoding="utf-8"))
     recordings = []
@@ -125,6 +125,8 @@ def main():
     parser.add_argument("--assets", type=Path, default=DEFAULT_ASSETS)
     parser.add_argument("--baseline-root", type=Path, required=True,
                         help="portable executables and capture receipts in checkpoint layout")
+    parser.add_argument("--baseline-label", default="portable",
+                        help="label of the preceding archived executables and receipts")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--timeout", type=int, default=120)
@@ -139,7 +141,7 @@ def main():
     if output.exists() and any(output.iterdir()):
         parser.error("--output must be fresh or empty")
 
-    recordings = corpus(baseline)
+    recordings = corpus(baseline, args.baseline_label)
     products = {profile: getattr(args, profile.replace("-", "_") + "_exe").resolve()
                 for profile in PROFILES}
     if args.framebuffers_only:
@@ -153,7 +155,7 @@ def main():
         target = output / profile / name
         try:
             if args.framebuffers_only:
-                portable = baseline / f"lameduke32-portable-{profile}.exe"
+                portable = baseline / f"lameduke32-{args.baseline_label}-{profile}.exe"
                 outcome = verify_framebuffer(products[profile], portable, assets, target,
                                              cases[name], args.timeout)
             else:

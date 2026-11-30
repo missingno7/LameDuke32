@@ -357,9 +357,10 @@ requirement to assign separate teams or maintain half-integrated backends.
    full Windows x64 game, with x86/x64 semantic equivalence across the full
    recorded corpus. No renderer behavior changes are introduced before this.
    *Completed 2026-11-30* (see the canonical/x64 section of
-   [VALIDATION.md](VALIDATION.md)). 5a (render-effects boundary) is also
-   complete; 5b is next, starting from the presentation-dependence baseline
-   in [RENDER_EFFECTS.md](RENDER_EFFECTS.md) section 5.
+   [VALIDATION.md](VALIDATION.md)). 5a (render-effects boundary) and 5b
+   (presentation-independent gameplay: logical visibility, split frame,
+   logical audio) are also complete; 5c, the modern software renderer, is
+   next.
 2. **Then the rendering progression, in this order:** 5a separate
    simulation-affecting render operations from presentation; 5b
    resolution- and framerate-independent gameplay; 5c modern software
