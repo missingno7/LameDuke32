@@ -20,6 +20,12 @@ Ken Silverman's official web site: http://www.advsys.net/ken
 #include "colmatch.h"
 #include "texcache.h"
 #include "hash.h"
+#ifndef POLYMER
+# define LIBTESS2_IMPLEMENTATION
+#endif
+#include "libtess2.h"
+
+#include <vector>
 
 #ifdef POLYMOST2
 int32_t r_enablepolymost2 = 0;
@@ -231,6 +237,22 @@ static float polymost1ShadeInterpolate = 1.f;
 static GLint polymost1ColorCorrectionLoc = -1;
 vec4f_t g_glColorCorrection = { 1.f, 1.f, 1.f, 0.f };
 
+// TODO(cp3-merge): Remove the local sidecar definition and viewer fixture driver.
+#ifdef _MSC_VER
+__declspec(selectany) int16_t sectorheightmaptile[MAXSECTORS] = {};
+#else
+int16_t sectorheightmaptile[MAXSECTORS] __attribute__((weak));
+#endif
+
+static bool waterStencilReady, waterMarked;
+static GLint waterStencilBits = -1;
+static GLuint waterProgram, waterTextures[3];
+static vec2_t waterSize;
+static GLint legacySkyLoc = -1;
+static GLint heightmapLoc = -1;
+
+static void polymost_freeHeightmaps();
+
 static inline float float_trans(uint32_t maskprops, uint8_t blend)
 {
     switch (maskprops)
@@ -280,12 +302,19 @@ static inline int32_t gltexmayhavealpha(int32_t dapicnum, int32_t dapalnum)
 }
 #endif
 
+static bool polymost_isLameDukeDynamicTile(int tile)
+{
+    return enginecompatibilitymode == ENGINE_19941230 && (tile == 49 || tile == 570 || tile == 1408);
+}
+
 void gltexinvalidate(int32_t dapicnum, int32_t dapalnum, int32_t dameth)
 {
     const int32_t pic = (dapicnum&(GLTEXCACHEADSIZ-1));
 
     for (pthtyp *pth=texcache.list[pic]; pth; pth=pth->next)
-        if (pth->picnum == dapicnum && pth->palnum == dapalnum &&
+        if (pth->picnum == dapicnum &&
+            (pth->palnum == dapalnum ||
+             ((pth->flags & PTH_INDEXED) && polymost_isLameDukeDynamicTile(dapicnum))) &&
             (pth->flags & PTH_CLAMPED) == TO_PTH_CLAMPED(dameth))
         {
             pth->flags |= PTH_INVALIDATED;
@@ -299,6 +328,9 @@ void gltexinvalidate(int32_t dapicnum, int32_t dapalnum, int32_t dameth)
 //Use this for palette effects ... but not ones that change every frame!
 void gltexinvalidatetype(int32_t type)
 {
+    if (enginecompatibilitymode == ENGINE_19941230)
+        polymost_freeHeightmaps();
+
     for (bssize_t j=0; j<=GLTEXCACHEADSIZ-1; j++)
     {
         for (pthtyp *pth=texcache.list[j]; pth; pth=pth->next)
@@ -495,6 +527,21 @@ static GLuint polymost2_compileShader(GLenum shaderType, const char* const sourc
 
 void polymost_glreset()
 {
+    if (!nogl)
+    {
+        polymost_freeHeightmaps();
+        if (waterProgram)
+        {
+            glDeleteProgram(waterProgram);
+            glDeleteTextures(ARRAY_SIZE(waterTextures), waterTextures);
+        }
+    }
+    waterProgram = 0;
+    Bmemset(waterTextures, 0, sizeof(waterTextures));
+    waterSize = {};
+    waterStencilReady = waterMarked = false;
+    waterStencilBits = -1;
+
     buildgl_resetStateAccounting();
     if (!nogl)
         buildgl_activeTexture(GL_TEXTURE0);
@@ -661,6 +708,8 @@ static void polymost_setCurrentShaderProgram(uint32_t programID)
     polymost1RotMatrixLoc = glGetUniformLocation(polymost1CurrentShaderProgramID, "u_rotMatrix");
     polymost1ShadeInterpolateLoc = glGetUniformLocation(polymost1CurrentShaderProgramID, "u_shadeInterpolate");
     polymost1ColorCorrectionLoc = glGetUniformLocation(polymost1CurrentShaderProgramID, "u_colorCorrection");
+    legacySkyLoc = glGetUniformLocation(polymost1CurrentShaderProgramID, "u_legacySky");
+    heightmapLoc = glGetUniformLocation(polymost1CurrentShaderProgramID, "u_heightmap");
 
     //set the uniforms to the current values
     glUniform4f(polymost1TexturePosSizeLoc, polymost1TexturePosSize.x, polymost1TexturePosSize.y, polymost1TexturePosSize.z, polymost1TexturePosSize.w);
@@ -2134,17 +2183,20 @@ void gloadtile_art(int32_t dapic, int32_t dapal, int32_t tintpalnum, int32_t das
     char hasalpha = 0, hasfullbright = 0;
     char npoty = 0;
 
+    bool const dynamic = polymost_isLameDukeDynamicTile(dapic);
     texcacheheader cachead;
     char texcacheid[BMAX_PATH];
+    if (!dynamic)
     {
         // Absolutely disgusting.
         uint32_t firstint = 0;
         if (waloff[dapic])
             Bmemcpy(&firstint, (void *)waloff[dapic], min(4, picdim));
         sprintf(texcacheid, "%08x", firstint);
+        texcache_calcid(texcacheid, texcacheid, picdim | ((unsigned)dapal<<24u),
+                        DAMETH_NARROW_MASKPROPS(dameth) | ((unsigned)dapic<<8u) | ((unsigned)dashade<<24u), tintpalnum);
     }
-    texcache_calcid(texcacheid, texcacheid, picdim | ((unsigned)dapal<<24u), DAMETH_NARROW_MASKPROPS(dameth) | ((unsigned)dapic<<8u) | ((unsigned)dashade<<24u), tintpalnum);
-    int32_t gotcache = texcache_readtexheader(texcacheid, &cachead, 0);
+    int32_t gotcache = !dynamic && texcache_readtexheader(texcacheid, &cachead, 0);
 
     if (gotcache && !texcache_loadtile(&cachead, &doalloc, pth))
     {
@@ -2290,7 +2342,7 @@ void gloadtile_art(int32_t dapic, int32_t dapal, int32_t tintpalnum, int32_t das
         }
         uploadtexture(doalloc, siz, GL_BGRA, pic, tsiz,
                       dameth | DAMETH_ARTIMMUNITY |
-                      ((dapic >= MAXUSERTILES) * (DAMETH_NOTEXCOMPRESS|DAMETH_NODOWNSIZE)) | /* never process these short-lived tiles */
+                      ((dynamic || dapic >= MAXUSERTILES) * (DAMETH_NOTEXCOMPRESS|DAMETH_NODOWNSIZE)) |
                       (hasfullbright * DAMETH_HASFULLBRIGHT) |
                       (npoty * DAMETH_NPOTWALL) |
                       (hasalpha * (DAMETH_HASALPHA|DAMETH_ONEBITALPHA)));
@@ -2309,7 +2361,7 @@ void gloadtile_art(int32_t dapic, int32_t dapal, int32_t tintpalnum, int32_t das
     pth->siz = tsiz;
 
 #if defined USE_GLEXT && !defined EDUKE32_GLES
-    if (!gotcache && glinfo.texcompr && glusetexcache && glusetexcompr == 2 && dapic < MAXUSERTILES)
+    if (!dynamic && !gotcache && glinfo.texcompr && glusetexcache && glusetexcompr == 2 && dapic < MAXUSERTILES)
     {
         cachead.quality = 0;
         cachead.xdim = tsiz.x;
@@ -2334,9 +2386,15 @@ void gloadtile_art(int32_t dapic, int32_t dapal, int32_t tintpalnum, int32_t das
 
         pth->flags |= PTH_HASFULLBRIGHT;
 
-        gloadtile_art(dapic, dapal, -1, 0, (dameth & ~DAMETH_MASKPROPS) | DAMETH_MASK, pth->ofb, 1);
+        gloadtile_art(dapic, dapal, -1, 0, (dameth & ~DAMETH_MASKPROPS) | DAMETH_MASK, pth->ofb,
+                      !dynamic || !pth->ofb->glpic);
 
         fullbrightloadingpass = 0;
+    }
+    else if (dynamic && pth->ofb)
+    {
+        glDeleteTextures(1, &pth->ofb->glpic);
+        DO_FREE_AND_NULL(pth->ofb);
     }
 }
 
@@ -3172,6 +3230,205 @@ static void polymost_polyeditorfunc(vec2f_t const * const dpxy, int n)
 
 static void polymost_flatskyrender(vec2f_t const* const dpxy, int32_t const n, int32_t method);
 
+static void polymost_beginWaterMask()
+{
+    waterStencilReady = waterMarked = false;
+    if (enginecompatibilitymode != ENGINE_19941230 || videoGetRenderMode() != REND_POLYMOST)
+        return;
+
+    if (waterStencilBits < 0)
+        glGetIntegerv(GL_STENCIL_BITS, &waterStencilBits);
+    if (!waterStencilBits)
+        return;
+
+    waterStencilReady = true;
+    glClearStencil(0);
+    glStencilMask(1);
+    glClear(GL_STENCIL_BUFFER_BIT);
+}
+
+static bool polymost_initWaterProgram()
+{
+    static char const vertexShader[] = R"GLSL(#version 120
+void main() { gl_Position = gl_Vertex; }
+)GLSL";
+    static char const fragmentShader[] = R"GLSL(#version 120
+uniform sampler2D s_scene, s_mask, s_index, s_palette;
+uniform vec2 u_origin, u_size;
+uniform float u_rowsPerPixel;
+uniform bool u_writeMask;
+
+void main()
+{
+    if (u_writeMask)
+    {
+        gl_FragColor = vec4(1.0);
+        return;
+    }
+
+    vec2 pixel = gl_FragCoord.xy - u_origin;
+    vec2 uv = pixel / u_size;
+    if (texture2D(s_mask, uv).r < 0.5)
+    {
+        gl_FragColor = texture2D(s_scene, uv);
+        return;
+    }
+
+    // GL rows run bottom to top. Search towards the top of this column only.
+    float index = 96.0;
+    for (float run = 1.0; (run - 1.0) * u_rowsPerPixel < 63.0; ++run)
+    {
+        float edge = pixel.y + run;
+        if (edge >= u_size.y)
+            break;
+        if (texture2D(s_mask, vec2(uv.x, edge / u_size.y)).r < 0.5)
+        {
+            float sourceRow = edge + run - 1.0;
+            if (sourceRow < u_size.y)
+            {
+                vec3 rgb = texture2D(s_scene, vec2(uv.x, sourceRow / u_size.y)).rgb;
+                vec3 cube = floor(min(rgb * 32.0, vec3(31.0)));
+                vec2 lookup = vec2((cube.r * 32.0 + cube.g + 0.5) / 1024.0, (cube.b + 0.5) / 32.0);
+                float sourceIndex = floor(texture2D(s_index, lookup).r * 255.0 + 0.5);
+                float distance = 1.0 + floor((run - 1.0) * u_rowsPerPixel);
+                index += max(0.0, mod(sourceIndex, 32.0) - floor(distance * 0.5));
+            }
+            break;
+        }
+    }
+    gl_FragColor = vec4(texture2D(s_palette, vec2((index + 0.5) / 256.0, 0.5)).rgb, 1.0);
+}
+)GLSL";
+
+    GLuint const vert = polymost2_compileShader(GL_VERTEX_SHADER, vertexShader);
+    GLuint const frag = polymost2_compileShader(GL_FRAGMENT_SHADER, fragmentShader);
+    waterProgram = glCreateProgram();
+    glAttachShader(waterProgram, vert);
+    glAttachShader(waterProgram, frag);
+    glLinkProgram(waterProgram);
+    glDeleteShader(vert);
+    glDeleteShader(frag);
+    GLint linked = GL_FALSE;
+    glGetProgramiv(waterProgram, GL_LINK_STATUS, &linked);
+    if (!linked)
+    {
+        glDeleteProgram(waterProgram);
+        waterProgram = 0;
+        return false;
+    }
+
+    glUseProgram(waterProgram);
+    glUniform1i(glGetUniformLocation(waterProgram, "s_scene"), 0);
+    glUniform1i(glGetUniformLocation(waterProgram, "s_mask"), 1);
+    glUniform1i(glGetUniformLocation(waterProgram, "s_index"), 2);
+    glUniform1i(glGetUniformLocation(waterProgram, "s_palette"), 3);
+
+    glGenTextures(ARRAY_SIZE(waterTextures), waterTextures);
+    for (auto texture : waterTextures)
+    {
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+
+    // Map the rendered RGB scene back to the low five bits of the ART palette.
+    uint8_t lookup[32 * 32 * 32];
+    for (int b = 0; b < 32; ++b)
+        for (int r = 0; r < 32; ++r)
+            for (int g = 0; g < 32; ++g)
+                lookup[(b * 32 + r) * 32 + g] = paletteGetClosestColorUpToIndexNoCache(r * 8 + 4, g * 8 + 4, b * 8 + 4, 254);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 1024, 32, 0, GL_RED, GL_UNSIGNED_BYTE, lookup);
+    return true;
+}
+
+static void polymost_waterFullscreen()
+{
+    glBegin(GL_TRIANGLES);
+    glVertex2f(-1.f, -1.f);
+    glVertex2f(3.f, -1.f);
+    glVertex2f(-1.f, 3.f);
+    glEnd();
+}
+
+void polymost_applyWaterReflection()
+{
+    if (enginecompatibilitymode != ENGINE_19941230 || videoGetRenderMode() != REND_POLYMOST ||
+        !waterStencilReady)
+        return;
+
+    waterStencilReady = false;
+    glStencilMask(~0u);
+    if (!waterMarked)
+        return;
+
+    vec2_t const origin = { windowxy1.x, ydim - 1 - windowxy2.y };
+    vec2_t const size = { xdimen, ydimen };
+    if (size.x > glinfo.maxTextureSize || size.y > glinfo.maxTextureSize)
+        return;
+    glPushAttrib(GL_ENABLE_BIT | GL_STENCIL_BUFFER_BIT | GL_COLOR_BUFFER_BIT | GL_VIEWPORT_BIT | GL_TEXTURE_BIT | GL_SCISSOR_BIT);
+    glActiveTexture(GL_TEXTURE0);
+    if (waterProgram || polymost_initWaterProgram())
+    {
+        glUseProgram(waterProgram);
+        if (glinfo.samplerobjects)
+            for (int unit = 0; unit < 4; ++unit)
+                glBindSampler(unit, 0);
+        glUniform2f(glGetUniformLocation(waterProgram, "u_origin"), origin.x, origin.y);
+        glUniform2f(glGetUniformLocation(waterProgram, "u_size"), size.x, size.y);
+        glUniform1f(glGetUniformLocation(waterProgram, "u_rowsPerPixel"), 200.f / ydim);
+        GLint const writeMask = glGetUniformLocation(waterProgram, "u_writeMask");
+
+        glBindTexture(GL_TEXTURE_2D, waterTextures[0]);
+        if (size.x != waterSize.x || size.y != waterSize.y)
+        {
+            glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, origin.x, origin.y, size.x, size.y, 0);
+            glBindTexture(GL_TEXTURE_2D, waterTextures[1]);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, size.x, size.y, 0, GL_RGB, GL_UNSIGNED_BYTE, nullptr);
+            waterSize = size;
+        }
+        else
+            glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, origin.x, origin.y, size.x, size.y);
+
+        glViewport(origin.x, origin.y, size.x, size.y);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(origin.x, origin.y, size.x, size.y);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_ALPHA_TEST);
+        glDisable(GL_BLEND);
+        glDisable(GL_CULL_FACE);
+
+        glClearColor(0.f, 0.f, 0.f, 1.f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glEnable(GL_STENCIL_TEST);
+        glStencilFunc(GL_EQUAL, 1, 1);
+        glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+        glUniform1i(writeMask, 1);
+        polymost_waterFullscreen();
+
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, waterTextures[0]);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, waterTextures[1]);
+        glCopyTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, origin.x, origin.y, size.x, size.y);
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, waterTextures[2]);
+        glActiveTexture(GL_TEXTURE3);
+        glBindTexture(GL_TEXTURE_2D, paletteTextureIDs[curbasepal]);
+        glDisable(GL_STENCIL_TEST);
+        glUniform1i(writeMask, 0);
+        polymost_waterFullscreen();
+    }
+    glPopAttrib();
+    if (glinfo.samplerobjects)
+        for (int unit = 0; unit < 4; ++unit)
+            glBindSampler(unit, samplerObjectIDs[gl.currentBoundSampler[unit]]);
+    glActiveTexture(gl.currentActiveTexture ? gl.currentActiveTexture : GL_TEXTURE0);
+    glUseProgram(gl.currentShaderProgramID);
+}
+
 void polymost_startBufferedDrawing(int nn)
 {
     if (nn * 5 + drawpolyVertsOffset > (drawpolyVertsSubBufferIndex + 1) * drawpolyVertsBufferLength)
@@ -3528,6 +3785,26 @@ static void polymost_drawpoly(vec2f_t const* const dpxy, int32_t const n, int32_
 
     glColor4f(pc[0], pc[1], pc[2], pc[3]);
 
+    // The original opaque 572 ART tile consists entirely of index 255.
+    // Subsequent depth/alpha-tested world draws erase coverage where they occlude it.
+    bool const markWater = waterStencilReady && globalpicnum == 572 && !pth->hicr &&
+                           !(method & DAMETH_MASKPROPS) && !skyzbufferhack_pass;
+    bool const trackWater = (markWater || (waterStencilReady && waterMarked)) &&
+                            !polymost2d && !skyzbufferhack_pass;
+    GLint savedDepthFunc = GL_LEQUAL;
+    if (markWater)
+    {
+        glGetIntegerv(GL_DEPTH_FUNC, &savedDepthFunc);
+        buildgl_setDepthFunc(GL_LEQUAL);
+    }
+    if (trackWater)
+    {
+        buildgl_setEnabled(GL_STENCIL_TEST);
+        glStencilFunc(GL_ALWAYS, markWater, 1);
+        glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+        waterMarked |= markWater;
+    }
+
     //POGOTODO: remove this, replace it with a shader implementation
     //Hack for walls&masked walls which use textures that are not a power of 2
     if ((pow2xsplit) && (tsiz.x != tsiz2.x))
@@ -3664,6 +3941,11 @@ static void polymost_drawpoly(vec2f_t const* const dpxy, int32_t const n, int32_
         polymost_finishBufferedDrawing(GL_TRIANGLE_FAN);
 
     }
+
+    if (trackWater)
+        buildgl_setDisabled(GL_STENCIL_TEST);
+    if (markWater)
+        buildgl_setDepthFunc(savedDepthFunc);
 
     if (videoGetRenderMode() != REND_POLYMOST)
     {
@@ -5188,6 +5470,75 @@ void fgetzsofslope(usectorptr_t sec, float dax, float day, float* ceilz, float *
         *florz += (sec->floorheinum*j)/i;
 }
 
+static bool polymost_legacySky()
+{
+    return enginecompatibilitymode == ENGINE_19941230 && (parallaxtype == 1 || parallaxtype == 2) &&
+           gl.currentShaderProgramID == polymost1CurrentShaderProgramID;
+}
+
+static void polymost_drawLegacySky(float x0, float y0, float x1, float y1, bool floor,
+                                   int32_t yscale, int32_t skybits, int32_t yoffs, int32_t tileyscale,
+                                   int8_t const *skyoff)
+{
+    int const basepic = globalpicnum;
+    int const panelAngle = 2048 >> skybits;
+    int const panelWidth = 1 << (picsiz[basepic] & 15);
+    float const radiansPerAngle = fPI / 1024.f;
+    float const focal = ghalfx * 65536.f / fviewingrange;
+    float const viewAngle = fix16_to_float(qglobalang);
+    float const dd = fxdimen * .0000001f;
+    float const skyScale = float(xdimscale) * fviewingrange / (tileyscale * 65536.f);
+    float const skyHorizon = r_yshearing ? ghalfy + (fix16_to_float(qglobalhoriz) - ghalfy) *
+                                                         (yscale - 65536.f) / 65536.f : ghoriz;
+    float const slope = (y1 - y0) / (x1 - x0);
+    int const xpanning = r_parallaxskypanning ? global_cf_xpanning : 0;
+    int const ypanning = r_parallaxskypanning ? global_cf_ypanning : 0;
+    bool const clampPanels = skyclamphack;
+    pow2xsplit = 0;
+    xtex.d = ytex.d = xtex.v = ytex.u = 0;
+    otex.d = dd;
+    ytex.v = dd * skyScale;
+
+    // Same perspective ray angle as the classic radarang table, evaluated continuously.
+    // Split at exact panel boundaries so each domost span binds the correct ART tile.
+    float const firstAngle = viewAngle + atanf((x0 - ghalfx) / focal) / radiansPerAngle;
+    float const lastAngle = viewAngle + atanf((x1 - ghalfx) / focal) / radiansPerAngle;
+    int const firstPanel = int(floorf(firstAngle / panelAngle));
+    int const lastPanel = int(floorf(lastAngle / panelAngle));
+    float left = x0;
+    for (int panel = firstPanel; panel <= lastPanel; ++panel)
+    {
+        float const right = panel == lastPanel ? x1 :
+            clamp(ghalfx + focal * tanf(((panel + 1) * panelAngle - viewAngle) * radiansPerAngle), left, x1);
+        if (right <= left)
+            continue;
+
+        globalpicnum = basepic + skyoff[panel & ((1 << skybits) - 1)];
+        if (unsigned(globalpicnum) >= MAXTILES || tilesiz[globalpicnum].x <= 0 || tilesiz[globalpicnum].y <= 0)
+            globalpicnum = basepic;
+        auto const size = tilesiz[globalpicnum];
+        if (size.x <= 0 || size.y <= 0)
+            break;
+        float const center = (tilesiz[basepic].y >> 1) + yoffs + ypanning * size.y / 256.f;
+        xtex.u = dd * size.x / focal;
+        otex.u = -xtex.u * ghalfx;
+        otex.v = dd * (center - skyScale * skyHorizon);
+        glUniform4f(legacySkyLoc, panelWidth / (panelAngle * radiansPerAngle * size.x),
+                    ((viewAngle - panel * panelAngle) * panelWidth / panelAngle + xpanning) / size.x,
+                    center / size.y, parallaxtype);
+        skyclamphack = clampPanels && !xpanning;
+        float const yl = y0 + (left - x0) * slope, yr = y0 + (right - x0) * slope;
+        if (floor)
+            polymost_domost(left, yl, right, yr);
+        else
+            polymost_domost(right, yr, left, yl);
+        left = right;
+    }
+
+    glUniform4f(legacySkyLoc, 0.f, 0.f, 0.f, 0.f);
+    globalpicnum = basepic;
+}
+
 static void polymost_flatskyrender(vec2f_t const* const dpxy, int32_t const n, int32_t method)
 {
     flatskyrender = 0;
@@ -5584,7 +5935,9 @@ static void polymost_drawalls(int32_t const bunch)
             if (!usehightile || !hicfindskybox(globalpicnum, globalpal))
             {
                 float const ghorizbak = ghoriz;
-                if (r_flatsky && ! r_yshearing)
+                if (polymost_legacySky())
+                    polymost_drawLegacySky(x0, fy0, x1, fy1, true, dapyscale, dapskybits, dapyoffs, daptileyscale, dapskyoff);
+                else if (r_flatsky && ! r_yshearing)
                 {
                     pow2xsplit = 0;
                     skyclamphack = 0;
@@ -6013,7 +6366,9 @@ static void polymost_drawalls(int32_t const bunch)
             if (!usehightile || !hicfindskybox(globalpicnum, globalpal))
             {
                 float const ghorizbak = ghoriz;
-                if (r_flatsky && ! r_yshearing)
+                if (polymost_legacySky())
+                    polymost_drawLegacySky(x0, cy0, x1, cy1, false, dapyscale, dapskybits, dapyoffs, daptileyscale, dapskyoff);
+                else if (r_flatsky && ! r_yshearing)
                 {
                     pow2xsplit = 0;
                     skyclamphack = 0;
@@ -6892,6 +7247,285 @@ static void polymost_initmosts(const float * px, const float * py, int const n)
 #endif
 }
 
+struct heightmapmodel_t
+{
+    int heightTile, floorTile, pal, shade;
+    voxmodel_t *model;
+};
+
+struct heightmapregion_t
+{
+    vec2f_t contour[6];
+    int count;
+    vec2f_t lo, hi;
+};
+
+struct heightmapfootprint_t
+{
+    std::vector<vec3_t> walls; // x, y, next point relative to the first wall
+    std::vector<heightmapregion_t> regions;
+};
+
+static std::vector<heightmapmodel_t> heightmapModels;
+static std::vector<heightmapfootprint_t> heightmapFootprints;
+
+static void polymost_freeHeightmaps()
+{
+    for (auto const &entry : heightmapModels)
+    {
+        glDeleteTextures(1, &entry.model->texid8bit);
+        glDeleteTextures(MAXPALOOKUPS, entry.model->texid);
+        voxfree(entry.model);
+    }
+    heightmapModels.clear();
+}
+
+static voxmodel_t *polymost_heightmapModel(int heightTile, int floorTile, int pal, int shade)
+{
+    for (auto const &entry : heightmapModels)
+        if (entry.heightTile == heightTile && entry.floorTile == floorTile && entry.pal == pal && entry.shade == shade)
+            return entry.model;
+
+    if (tilesiz[heightTile].x != 64 || tilesiz[heightTile].y != 64 ||
+        tilesiz[floorTile].x <= 0 || tilesiz[floorTile].y <= 0)
+        return nullptr;
+
+    tileLoad(heightTile);
+    tileLoad(floorTile);
+    if (!waloff[heightTile] || !waloff[floorTile])
+        return nullptr;
+
+    uint8_t colors[64 * 64];
+    auto const *const pixels = reinterpret_cast<uint8_t const *>(waloff[floorTile]);
+    auto const size = tilesiz[floorTile];
+    for (int x = 0; x < 64; ++x)
+        for (int y = 0; y < 64; ++y)
+            colors[x * 64 + y] = pixels[(x % size.x) * size.y + y % size.y];
+    auto *const model = voxloadheightmap(reinterpret_cast<uint8_t const *>(waloff[heightTile]), colors);
+    voxvboalloc(model);
+    heightmapModels.push_back({ heightTile, floorTile, pal, shade, model });
+    return model;
+}
+
+static void polymost_updateHeightmapFootprint(usectorptr_t sec, heightmapfootprint_t &footprint)
+{
+    bool changed = footprint.walls.size() != unsigned(sec->wallnum);
+    footprint.walls.resize(sec->wallnum);
+    for (int i = 0; i < sec->wallnum; ++i)
+    {
+        auto const &w = wall[sec->wallptr + i];
+        auto &old = footprint.walls[i];
+        int const next = w.point2 - sec->wallptr;
+        changed |= old.x != w.x || old.y != w.y || old.z != next;
+        old = { w.x, w.y, next };
+    }
+    if (!changed)
+        return;
+
+    auto *const tess = tessNewTess(nullptr);
+    footprint.regions.clear();
+    if (!tess)
+        return;
+
+    std::vector<uint8_t> visited(sec->wallnum);
+    std::vector<vec2f_t> contour;
+    for (int i = 0; i < sec->wallnum; ++i)
+    {
+        contour.clear();
+        int point = i;
+        while (unsigned(point) < unsigned(sec->wallnum) && !visited[point])
+        {
+            auto const w = footprint.walls[point];
+            contour.push_back({ float(w.x), float(w.y) });
+            visited[point] = true;
+            point = w.z;
+        }
+        if (point == i && contour.size() >= 3)
+            tessAddContour(tess, 2, contour.data(), sizeof(vec2f_t), int(contour.size()));
+    }
+
+    // Tessellate the footprint, including holes, into convex prisms that fit the six GL clip planes.
+    constexpr int maxSides = 6;
+    if (tessTesselate(tess, TESS_WINDING_ODD, TESS_POLYGONS, maxSides, 2, nullptr))
+    {
+        auto const *const vertices = tessGetVertices(tess);
+        auto const *const indices = tessGetElements(tess);
+        for (int i = 0; i < tessGetElementCount(tess); ++i)
+        {
+            heightmapregion_t region = {};
+            for (int j = 0; j < maxSides && indices[i * maxSides + j] != TESS_UNDEF; ++j)
+            {
+                auto const *const pos = &vertices[2 * indices[i * maxSides + j]];
+                region.contour[region.count++] = { pos[0], pos[1] };
+            }
+            if (region.count < 3)
+                continue;
+            region.lo = region.hi = region.contour[0];
+            double area = 0.;
+            for (int j = 0; j < region.count; ++j)
+            {
+                auto const v = region.contour[j];
+                auto const next = region.contour[(j + 1) % region.count];
+                area += double(v.x) * next.y - double(v.y) * next.x;
+                region.lo = { min(region.lo.x, v.x), min(region.lo.y, v.y) };
+                region.hi = { max(region.hi.x, v.x), max(region.hi.y, v.y) };
+            }
+            if (area < 0.)
+                for (int a = 0, b = region.count - 1; a < b; ++a, --b)
+                    std::swap(region.contour[a], region.contour[b]);
+            footprint.regions.push_back(region);
+        }
+    }
+    tessDeleteTess(tess);
+}
+
+static void polymost_drawHeightmapRegion(voxmodel_t const *model, heightmapregion_t const &region, int floorz)
+{
+    constexpr int period = 16 * 64;
+    float const scaleXY = 1.f / (gyxscale * gxyaspect * 1024.f);
+    float const scaleZ = -1.f / (gxyaspect * 1024.f * ghalfx);
+    float const mirror = grhalfxdown10x < 0 ? -1.f : 1.f;
+    float const z = (float(floorz) - globalposz - model->piv.z * 256.f) * scaleZ;
+    // Generous horizontal bounds from the far plane, including true pitch and tilt.
+    float const radius = 32.f * 16.f / (scaleXY * min(gvrcorrection, 1.f));
+    int const x0 = int(floorf(max(region.lo.x, globalposx - radius) / period));
+    int const y0 = int(floorf(max(region.lo.y, globalposy - radius) / period));
+    int const x1 = int(ceilf(min(region.hi.x, globalposx + radius) / period));
+    int const y1 = int(ceilf(min(region.hi.y, globalposy + radius) / period));
+    float matrix[16] =
+    {
+        -gsinang * scaleXY * 16.f * mirror, 0.f, gcosang2 * scaleXY * 16.f, 0.f,
+         gcosang * scaleXY * 16.f * mirror, 0.f, gsinang2 * scaleXY * 16.f, 0.f,
+         0.f, scaleZ * 256.f, 0.f, 0.f,
+         0.f, z, 0.f, 1.f,
+    };
+
+    for (int x = x0; x < x1; ++x)
+        for (int y = y0; y < y1; ++y)
+        {
+            double planes[6][4];
+            int clipCount = 0;
+            bool outside = false;
+            for (int i = 0; i < region.count; ++i)
+            {
+                auto const a = region.contour[i];
+                auto const b = region.contour[(i + 1) % region.count];
+                double const dx = a.y - b.y, dy = b.x - a.x;
+                double const offset = (x * double(period) - a.x) * dx + (y * double(period) - a.y) * dy;
+                if (offset + period * (max(dx, 0.) + max(dy, 0.)) <= 0.)
+                {
+                    outside = true;
+                    break;
+                }
+                if (offset + period * (min(dx, 0.) + min(dy, 0.)) < 0.)
+                {
+                    auto &plane = planes[clipCount++];
+                    plane[0] = 16. * dx;
+                    plane[1] = 16. * dy;
+                    plane[2] = 0.;
+                    plane[3] = offset;
+                }
+            }
+            if (outside)
+                continue;
+
+            glLoadIdentity();
+            for (int i = 0; i < clipCount; ++i)
+            {
+                glClipPlane(GL_CLIP_PLANE0 + i, planes[i]);
+                glEnable(GL_CLIP_PLANE0 + i);
+            }
+            float const dx = float(x * double(period) - globalposx);
+            float const dy = float(y * double(period) - globalposy);
+            matrix[12] = (dy * gcosang - dx * gsinang) * scaleXY * mirror;
+            matrix[14] = (dx * gcosang2 + dy * gsinang2) * scaleXY;
+            glLoadMatrixf(matrix);
+            polymost_drawVoxelMesh(model);
+            for (int i = 0; i < clipCount; ++i)
+                glDisable(GL_CLIP_PLANE0 + i);
+        }
+}
+
+static void polymost_drawHeightmaps()
+{
+    if (enginecompatibilitymode != ENGINE_19941230 || gl.currentShaderProgramID != polymost1CurrentShaderProgramID)
+        return;
+
+    if (heightmapFootprints.size() != unsigned(numsectors))
+        heightmapFootprints.resize(numsectors);
+
+    for (int s = 0; s < numsectors; ++s)
+    {
+        int const heightTile = sectorheightmaptile[s];
+        if (unsigned(heightTile) >= MAXTILES || !bitmap_test(gotsector, s))
+            continue;
+
+        auto const sec = (usectorptr_t)&sector[s];
+        globalpicnum = sec->floorpicnum;
+        tileUpdatePicnum(&globalpicnum, s);
+        globalpal = palookup[sec->floorpal] ? sec->floorpal : 0;
+        globalshade = sec->floorshade;
+        if (unsigned(globalpicnum) >= MAXTILES)
+            continue;
+        auto *const model = polymost_heightmapModel(heightTile, globalpicnum, globalpal, globalshade);
+        if (!model)
+            continue;
+
+        auto &footprint = heightmapFootprints[s];
+        polymost_updateHeightmapFootprint(sec, footprint);
+        auto const &regions = footprint.regions;
+        if (regions.empty())
+            continue;
+
+        buildgl_setDisabled(GL_BLEND);
+        buildgl_setDisabled(GL_ALPHA_TEST);
+        buildgl_activeTexture(GL_TEXTURE0);
+        bool const indexed = polymost_useindexedtextures();
+        polymost_bindVoxelSkin(model, indexed);
+        polymost_usePaletteIndexing(indexed);
+        polymost_setTexturePosSize({ 0.f, 0.f, 1.f, 1.f });
+        polymost_setHalfTexelSize({ 0.f, 0.f });
+        char const oldClamp = polymost_getClamp();
+        polymost_setClamp(3);
+
+        if (indexed)
+        {
+            polymost_setFogEnabled(false);
+            polymost_updatePalette();
+            globvis2 = sec->visibility ? mulscale4(globalcisibility2, uint8_t(sec->visibility + 16)) : globalcisibility2;
+            polymost_setVisibility(globvis2);
+            glColor4f(1.f, 1.f, 1.f, 1.f);
+        }
+        else
+        {
+            calc_and_apply_fog(fogshade(globalshade, globalpal), sec->visibility, get_floor_fogpal(sec));
+            float const shade = 1.f - clamp(globalshade * shadescale / numshades, 0.f, 1.f);
+            glColor4f(shade, shade, shade, 1.f);
+        }
+
+        bool const trackWater = waterStencilReady && waterMarked;
+        if (trackWater)
+        {
+            buildgl_setEnabled(GL_STENCIL_TEST);
+            glStencilFunc(GL_ALWAYS, 0, 1);
+            glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+        }
+        glUniform1i(heightmapLoc, 1);
+        glMatrixMode(GL_MODELVIEW);
+        for (auto const &region : regions)
+            polymost_drawHeightmapRegion(model, region, sec->floorz);
+        polymost_resetVertexPointers();
+        glLoadIdentity();
+        glUniform1i(heightmapLoc, 0);
+        if (trackWater)
+            buildgl_setDisabled(GL_STENCIL_TEST);
+        polymost_setClamp(oldClamp);
+        polymost_usePaletteIndexing(true);
+        if (!nofog)
+            polymost_setFogEnabled(true);
+    }
+}
+
 void polymost_drawrooms()
 {
     MICROPROFILE_SCOPEI("Engine", EDUKE32_FUNCTION, MP_AUTO);
@@ -6915,6 +7549,8 @@ void polymost_drawrooms()
     if (yax_polymostclearzbuffer)
 #endif
     glClear(GL_DEPTH_BUFFER_BIT);
+
+    polymost_beginWaterMask();
 
     buildgl_setDisabled(GL_BLEND);
     buildgl_setDisabled(GL_ALPHA_TEST);
@@ -7223,6 +7859,7 @@ void polymost_drawrooms()
     }
 
     buildgl_setDepthFunc(GL_LEQUAL); //NEVER,LESS,(,L)EQUAL,GREATER,(NOT,G)EQUAL,ALWAYS
+    polymost_drawHeightmaps();
 //        glDepthRange(0.0, 1.0); //<- this is more widely supported than glPolygonOffset
     polymost_identityrotmat();
 
@@ -7538,7 +8175,16 @@ void polymost_completeMirror()
 wallspriteinfo_t ornament[MAXSPRITES];
 
 void polymost_clearOrnamentSprites(void) { Bmemset(ornament, 0, sizeof(ornament)); }
-void Polymost_prepare_loadboard(void) { polymost_clearOrnamentSprites(); }
+void Polymost_prepare_loadboard(void)
+{
+    polymost_clearOrnamentSprites();
+    if (enginecompatibilitymode == ENGINE_19941230)
+    {
+        polymost_freeHeightmaps();
+        heightmapFootprints.clear();
+        Bmemset(sectorheightmaptile, -1, sizeof(sectorheightmaptile)); // TODO(cp3-merge): Local sidecar reset.
+    }
+}
 
 int32_t polymost_findintersectingwall(tspritetype const &tspr)
 {

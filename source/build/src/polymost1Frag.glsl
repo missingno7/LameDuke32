@@ -34,6 +34,7 @@ uniform float u_usePalette;
 uniform vec4 u_npotEmulation;
 uniform float u_brightness;
 uniform float u_shadeInterpolate;
+uniform vec4 u_legacySky; // period in tile widths, panel offset, vertical center, parallax type
 
 #ifdef POLYMOST1_EXTENDED
 uniform float u_useDetailMapping;
@@ -62,10 +63,21 @@ void main()
     float modCoordYnpotEmulationFactor = mod(coord.y,u_npotEmulation.y);
     coord.xy = vec2(floor(modCoordYnpotEmulationFactor)*u_npotEmulation.x+coord.x, floor(coord.y*u_npotEmulation.w)+modCoordYnpotEmulationFactor);
     vec2 newCoord = mix(gl_TexCoord[0].xy,mix(coord.xy,coord.yx,u_usePalette),u_npotEmulation.z);
+    vec2 sampleCoord = gl_TexCoord[0].xy;
+    if (u_legacySky.w > 0.0)
+    {
+        vec2 sky = mix(newCoord.xy, newCoord.yx, u_usePalette);
+        float ray = sky.x;
+        sky.x = atan(ray) * u_legacySky.x + u_legacySky.y;
+        if (u_legacySky.w > 1.0)
+            sky.y = u_legacySky.z + (sky.y - u_legacySky.z) * inversesqrt(1.0 + ray * ray);
+        newCoord = mix(sky.xy, sky.yx, u_usePalette);
+        sampleCoord = newCoord;
+    }
 #ifdef GL_ARB_shader_texture_lod
     vec2 texCoord = mix(fract(newCoord.xy), clamp(newCoord.xy, c_zero, c_one), u_clamp);
     texCoord = clamp(u_texturePosSize.zw*texCoord, u_halfTexelSize, u_texturePosSize.zw-u_halfTexelSize);
-    vec4 color = texture2DGradARB(s_texture, u_texturePosSize.xy+texCoord, dFdx(gl_TexCoord[0].xy), dFdy(gl_TexCoord[0].xy));
+    vec4 color = texture2DGradARB(s_texture, u_texturePosSize.xy+texCoord, dFdx(sampleCoord), dFdy(sampleCoord));
 #else
     vec2 transitionBlend = fwidth(floor(newCoord.xy));
     transitionBlend = fwidth(transitionBlend)+transitionBlend;

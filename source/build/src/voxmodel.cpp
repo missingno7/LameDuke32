@@ -1148,6 +1148,87 @@ voxmodel_t *loadkvxfrombuf(const char *kvxbuffer, int32_t length)
     return vm;
 }
 
+// Convert one world-aligned 64x64 period. The last voxel supports the zero-height cells.
+voxmodel_t *voxloadheightmap(const uint8_t *heights, const uint8_t *colors)
+{
+    int height = 0;
+    for (int i = 0; i < 64 * 64; ++i)
+        height = max(height, int(heights[i]));
+
+    voxsiz = { 64, 64, height + 1 };
+    alloc_vbit();
+    vcolhashsizm1 = 16384 - 1;
+    alloc_vcolhashead();
+    for (int x = 0; x < 64; ++x)
+        for (int y = 0; y < 64; ++y)
+        {
+            int const column = x * 64 + y;
+            int const start = height - heights[column];
+            int const base = column * voxsiz.z;
+            setzrange1(vbit, base + start, base + voxsiz.z);
+            int const color = int(uint32_t(colors[column]) << 24);
+            int low = 0;
+            if (x > 0 && x < 63 && y > 0 && y < 63)
+                low = min(min(heights[column - 64], heights[column + 64]),
+                          min(heights[column - 1], heights[column + 1]));
+            for (int z = start + 1; z < height - low; ++z)
+                putvox(x, y, z, color);
+            putvox(x, y, start, color);
+            if (start != height)
+                putvox(x, y, height, color);
+        }
+
+    auto *const model = vox2poly();
+    model->mdnum = 1;
+    model->scale = model->bscale = 1.f;
+    model->siz = voxsiz;
+    model->piv = { 0.f, 0.f, float(height) };
+    model->is8bit = 1;
+    model->texid = (uint32_t *)Xcalloc(MAXPALOOKUPS, sizeof(uint32_t));
+
+    DO_FREE_AND_NULL(shcntmal);
+    DO_FREE_AND_NULL(vbit);
+    DO_FREE_AND_NULL(vcol);
+    DO_FREE_AND_NULL(vcolhashead);
+    vnum = vmax = 0;
+    return model;
+}
+
+void polymost_bindVoxelSkin(voxmodel_t *m, bool indexed)
+{
+    if (indexed)
+    {
+        if (!m->texid8bit)
+            m->texid8bit = gloadtex_indexed(m->mytex, m->mytexx, m->mytexy);
+        else
+            buildgl_bindTexture(GL_TEXTURE_2D, m->texid8bit);
+        buildgl_bindSamplerObject(0, PTH_INDEXED);
+    }
+    else
+    {
+        if (!m->texid[globalpal])
+            m->texid[globalpal] = gloadtex(m->mytex, m->mytexx, m->mytexy, m->is8bit, globalpal);
+        else
+            buildgl_bindTexture(GL_TEXTURE_2D, m->texid[globalpal]);
+        buildgl_bindSamplerObject(0, PTH_CLAMPED);
+    }
+}
+
+void polymost_drawVoxelMesh(voxmodel_t const *m)
+{
+    buildgl_bindBuffer(GL_ELEMENT_ARRAY_BUFFER, m->vboindex);
+    buildgl_bindBuffer(GL_ARRAY_BUFFER, m->vbo);
+    glVertexPointer(3, GL_FLOAT, 5*sizeof(float), 0);
+
+    glClientActiveTexture(GL_TEXTURE0);
+    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
+    glTexCoordPointer(2, GL_FLOAT, 5*sizeof(float), (GLvoid*) (3*sizeof(float)));
+    glDrawElements(GL_TRIANGLES, m->qcnt*2*3, GL_UNSIGNED_INT, 0);
+
+    buildgl_bindBuffer(GL_ARRAY_BUFFER, 0);
+    buildgl_bindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+}
+
 //Draw voxel model as perfect cubes
 int32_t polymost_voxdraw(voxmodel_t *m, tspriteptr_t const tspr)
 {
@@ -1285,15 +1366,10 @@ int32_t polymost_voxdraw(voxmodel_t *m, tspriteptr_t const tspr)
     polymost_setClamp(0);
     polymost_setFogEnabled(false);
 
-    if (m->is8bit && polymost_useindexedtextures())
+    bool const indexed = m->is8bit && polymost_useindexedtextures();
+    polymost_bindVoxelSkin(m, indexed);
+    if (indexed)
     {
-        if (!m->texid8bit)
-            m->texid8bit = gloadtex_indexed(m->mytex, m->mytexx, m->mytexy);
-        else
-            buildgl_bindTexture(GL_TEXTURE_2D, m->texid8bit);
-
-        buildgl_bindSamplerObject(0, PTH_INDEXED);
-        
         float yp = (tspr->x-globalposx)*gcosang2+(tspr->y-globalposy)*gsinang2;
         int visShade = int(fabsf(yp*float(globvis2)*float(xdimscale)*(1.f/(256.f*128.f*65536.f))));
 
@@ -1310,31 +1386,12 @@ int32_t polymost_voxdraw(voxmodel_t *m, tspriteptr_t const tspr)
     }
     else
     {
-        if (!m->texid[globalpal])
-            m->texid[globalpal] = gloadtex(m->mytex, m->mytexx, m->mytexy, m->is8bit, globalpal);
-        else
-            buildgl_bindTexture(GL_TEXTURE_2D, m->texid[globalpal]);
-
-        buildgl_bindSamplerObject(0, PTH_CLAMPED);
-
         polymost_usePaletteIndexing(false);
         polymost_setTexturePosSize({ 0.f, 0.f, 1.f, 1.f });
     }
 
     glColor4f(pc[0], pc[1], pc[2], pc[3]);
-    buildgl_bindBuffer(GL_ELEMENT_ARRAY_BUFFER, m->vboindex);
-    buildgl_bindBuffer(GL_ARRAY_BUFFER, m->vbo);
-
-    glVertexPointer(3, GL_FLOAT, 5*sizeof(float), 0);
-
-    glClientActiveTexture(GL_TEXTURE0);
-    glEnableClientState(GL_TEXTURE_COORD_ARRAY);
-    glTexCoordPointer(2, GL_FLOAT, 5*sizeof(float), (GLvoid*) (3*sizeof(float)));
-
-    glDrawElements(GL_TRIANGLES, m->qcnt*2*3, GL_UNSIGNED_INT, 0);
-
-    buildgl_bindBuffer(GL_ARRAY_BUFFER, 0);
-    buildgl_bindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    polymost_drawVoxelMesh(m);
 
     polymost_setClamp(prevClamp);
     polymost_usePaletteIndexing(true);

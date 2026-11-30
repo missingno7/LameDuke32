@@ -208,6 +208,7 @@ int tessGetElementCount(TESStesselator const *tess);
 // tessGetElements() - Returns pointer to the first element.
 const TESSindex* tessGetElements(TESStesselator const *tess);
 
+#ifdef LIBTESS2_IMPLEMENTATION
 struct BucketAlloc *createBucketAlloc(TESSalloc* alloc,
 									  unsigned int itemSize, unsigned int bucketSize);
 static void *bucketAlloc(struct BucketAlloc *ba);
@@ -553,7 +554,6 @@ static void pqDelete(PriorityQ *pq, PQhandle handle);
 static PQkey pqMinimum(PriorityQ *pq);
 static inline int pqIsEmpty(PriorityQ const *pq);
 
-#ifdef LIBTESS2_IMPLEMENTATION
 //typedef struct TESStesselator TESStesselator;
 
 struct TESStesselator {
@@ -1625,11 +1625,11 @@ int tessTesselate(TESStesselator *tess, int windingRule, int elementType,
 	return 1;
 }
 
-inline int tessGetVertexCount(TESStesselator const *tess) { return tess->vertexCount; }
-inline const GLfloat *tessGetVertices(TESStesselator const *tess) { return tess->vertices; }
-inline const TESSindex *tessGetVertexIndices(TESStesselator const *tess) { return tess->vertexIndices; }
-inline int tessGetElementCount(TESStesselator const *tess) { return tess->elementCount; }
-inline const int *tessGetElements(TESStesselator const *tess) { return tess->elements; }
+int tessGetVertexCount(TESStesselator const *tess) { return tess->vertexCount; }
+const GLfloat *tessGetVertices(TESStesselator const *tess) { return tess->vertices; }
+const TESSindex *tessGetVertexIndices(TESStesselator const *tess) { return tess->vertexIndices; }
+int tessGetElementCount(TESStesselator const *tess) { return tess->elementCount; }
+const TESSindex *tessGetElements(TESStesselator const *tess) { return tess->elements; }
 
 //#define CHECK_BOUNDS
 

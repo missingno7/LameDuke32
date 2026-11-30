@@ -7,6 +7,7 @@ varying float v_distance;
 uniform vec4 u_texturePosSize;
 uniform float u_usePalette;
 uniform mat4 u_rotMatrix;
+uniform bool u_heightmap;
 
 const float c_zero = 0.0;
 const float c_one  = 1.0;
@@ -16,6 +17,17 @@ void main()
    vec4 vertex = u_rotMatrix * gl_Vertex;
    vec4 eyeCoordPosition = gl_ModelViewMatrix * vertex;
    gl_Position = gl_ModelViewProjectionMatrix * vertex;
+   v_distance = gl_Vertex.z;
+   if (u_heightmap)
+   {
+       vec4 unrotated = gl_ModelViewMatrix * gl_Vertex;
+       eyeCoordPosition = u_rotMatrix * unrotated;
+       gl_Position = gl_ProjectionMatrix * eyeCoordPosition;
+       gl_ClipVertex = gl_Vertex;
+       v_distance = unrotated.z;
+   }
+   else
+       gl_ClipVertex = eyeCoordPosition;
 
    eyeCoordPosition.xyz /= eyeCoordPosition.w;
 
@@ -29,5 +41,4 @@ void main()
    //gl_FogFragCoord = clamp((gl_Fog.end-abs(eyeCoordPosition.z))*gl_Fog.scale, c_zero, c_one);
 
    v_color = gl_Color;
-   v_distance = gl_Vertex.z;
 }
