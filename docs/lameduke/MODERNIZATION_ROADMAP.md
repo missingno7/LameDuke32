@@ -419,6 +419,21 @@ path to upstream integration. Validation of shared changes is
 proportionate to their scope and risk: build the affected ports, and
 smoke-test only where shared behavior changes.
 
+Many modern features should come almost for free once LameDuke is
+integrated at the right level. The launcher, video settings, fullscreen,
+renderer and texture infrastructure, console, CVARs, input bindings and
+controller support are mature in NBlood and Rednukem. The work is to add
+LameDuke support to these systems, not to implement equivalents.
+
+Integrating one shared component should unlock several of these
+capabilities with minimal LameDuke-specific code. If a standard feature
+needs substantial new code, first check whether we are integrating at the
+right architectural level. For the frontend, the preferred level is for
+LameDuke's Build-derived v5 engine to expose the classic engine surface
+that `sdlayer`/`baselayer`, OSD, MACT, menus, startwin and `glsurface`
+already consume. Changing those components comes second. Engineering
+effort should go mainly to what makes LameDuke genuinely different.
+
 Existing LameDuke code to retire gradually in favor of the shared
 implementation, subject to the reuse audit:
 
