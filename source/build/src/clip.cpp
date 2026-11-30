@@ -591,6 +591,15 @@ int clipinsideboxline(int x, int y, int x1, int y1, int x2, int y2, int walldist
     x2 -= x1;
     y2 -= y1;
 
+    if (enginecompatibilitymode == ENGINE_19941230)
+    {
+        vec2_t const edge = { x2, y2 };
+        bool const side = cross_19941230(edge, { -x1, -y1 }) <= 0;
+        return side != (cross_19941230(edge, { -x1, r - y1 }) <= 0) ||
+               side != (cross_19941230(edge, { r - x1, -y1 }) <= 0) ||
+               side != (cross_19941230(edge, { r - x1, r - y1 }) <= 0);
+    }
+
     if (x2 * (walldist - y1) >= y2 * (walldist - x1))  // Front
     {
         x2 *= ((x2 > 0) ? (0 - y1) : (r - y1));
@@ -609,6 +618,9 @@ int clipinsideboxline(int x, int y, int x1, int y1, int x2, int y2, int walldist
 //
 int clipinsidebox(vec2_t const vect, int const wallnum, int const walldist)
 {
+    if (enginecompatibilitymode == ENGINE_19941230 && (unsigned)wallnum >= (unsigned)numwalls)
+        return 0;
+
     auto const wal1 = (uwallptr_t)&wall[wallnum];
     auto const wal2 = (uwallptr_t)&wall[wal1->point2];
     return clipinsideboxline(vect.x, vect.y, wal1->x, wal1->y, wal2->x, wal2->y, walldist);
@@ -626,6 +638,12 @@ static inline void addclipsect(int const sectnum)
     }
     else
         clipmove_warned |= 1;
+}
+
+static inline void addclipsect_19941230(int sectnum)
+{
+    if ((unsigned)sectnum < (unsigned)numsectors && !bitmap_test(clipsectormap, sectnum))
+        addclipsect(sectnum);
 }
 
 #ifdef HAVE_CLIPSHAPE_FEATURE
@@ -859,8 +877,8 @@ static int cliptestsector(int const dasect, int const nextsect, int32_t const fl
                 posz <= dacz2+(ceildist-1) &&
                 dacz2 > dacz+CLIPCURBHEIGHT));  // ceilings check the same conditions ^^^^^
     }
-    case ENGINE_19941230:
     case ENGINE_19950829:
+    case ENGINE_19941230:  // pushmove uses the existing early policy
     {
         int32_t daz = getflorzofslope_19950829(dasect, pos.x, pos.y);
         int32_t daz2 = getflorzofslope_19950829(nextsect, pos.x, pos.y);
@@ -957,6 +975,47 @@ static inline int32_t cliptrace(vec2_t const pos, vec2_t * const goal)
         }
     }
 
+    return hitwall;
+}
+
+static int cliptrace_19941230(vec2_t pos, vec2_t *goal)
+{
+    int hitwall = -1;
+    vec2_t const end = *goal;
+    vec2_t const motion = end - pos;
+    for (int i = 0; i < clipnum; ++i)
+    {
+        auto const &line = clipit[i];
+        vec2_t const edge = line.p2 - line.p1;
+        int32_t side = cross_19941230(edge, pos - line.p1);
+        if (side < 0 || cross_19941230(edge, end - line.p1) >= 0 ||
+            cross_19941230(motion, line.p1 - pos) > 0 || cross_19941230(motion, line.p2 - pos) <= 0)
+            continue;
+
+        int32_t const denominator = cross_19941230(motion, edge);
+        if (denominator == 0)
+            continue;
+
+        vec2_t hit;
+        int remaining = 256;
+        do
+        {
+            hit = { pos.x + scale(motion.x, side, denominator), pos.y + scale(motion.y, side, denominator) };
+            if (--remaining < 0)
+            {
+                *goal = pos;
+                return i;
+            }
+            --side;
+        }
+        while (cross_19941230(edge, hit - line.p1) <= 0);
+
+        if (manhattan_19941230(pos, hit) < manhattan_19941230(pos, *goal))
+        {
+            *goal = hit;
+            hitwall = i;
+        }
+    }
     return hitwall;
 }
 
@@ -1121,8 +1180,14 @@ void clipmove_compat(vec3_t* const pos, int16_t*sectnum)
         }
     }
 
-    int32_t tempint2, tempint1 = INT32_MAX;
     *sectnum = -1;
+    if (enginecompatibilitymode == ENGINE_19941230)
+    {
+        updatesector(pos->x, pos->y, sectnum);
+        return;
+    }
+
+    int32_t tempint2, tempint1 = INT32_MAX;
     for (native_t j=numsectors-1; j>=0; j--)
     {
         if (inside(pos->x, pos->y, j) == 1)
@@ -1479,9 +1544,227 @@ void clipmove_errorlogger(vec3_t* const pos, int32_t xvect, int32_t yvect)
 //
 // clipmove
 //
+static uint32_t clipmask_19941230(ClipType19941230 type)
+{
+    return type == ClipType19941230::Projectile ? 0x00010040 : CLIPMASK0;
+}
+
+static bool clipportal_19941230(int sectnum, int32_t z, int32_t ceilingDist, int32_t floorDist, bool avoidDrop)
+{
+    if (editstatus)
+        return false;
+
+    auto const &sec = sector[sectnum];
+    return (!(sec.ceilingstat & 1) && z <= int64_t(sec.ceilingz) + ceilingDist) ||
+           (!(sec.floorstat & 1) &&
+            (z >= int64_t(sec.floorz) - floorDist || (avoidDrop && int64_t(z) + (64 << 8) < sec.floorz)));
+}
+
+static bool wallinsquare_19941230(vec2_t a, vec2_t b, vec2_t center, int32_t radius)
+{
+    vec2_t const lo = { center.x - radius, center.y - radius };
+    vec2_t const hi = { center.x + radius, center.y + radius };
+    if (max(a.x, b.x) < lo.x || min(a.x, b.x) > hi.x ||
+        max(a.y, b.y) < lo.y || min(a.y, b.y) > hi.y)
+        return false;
+
+    vec2_t const edge = b - a;
+    vec2_t const corner = { edge.y > 0 ? hi.x : lo.x, edge.x > 0 ? lo.y : hi.y };
+    return cross_19941230(edge, corner - a) < 0;
+}
+
+static linetype wallspriteedge_19941230(uspriteptr_t spr)
+{
+    linetype line;
+    line.p1 = spr->xy;
+    get_wallspr_points(spr, &line.x1, &line.x2, &line.y1, &line.y2, true);
+    return line;
+}
+
+static void floorspritecorners_19941230(uspriteptr_t spr, vec2_t (&p)[4])
+{
+    p[0] = spr->xy;
+    get_floorspr_points(spr, 0, 0, &p[0].x, &p[1].x, &p[2].x, &p[3].x,
+                                   &p[0].y, &p[1].y, &p[2].y, &p[3].y, 0, true);
+}
+
+static void addclipboxes_19941230(vec2_t a, vec2_t b, int hitA, int hitB, vec2_t motion, int dist, bool single = false)
+{
+    int const dx = motion.x < 0 ? -dist : dist;
+    int const dy = motion.y < 0 ? -dist : dist;
+    addclipline(a.x - dx, a.y - dx, a.x - dx, a.y + dx, hitA);
+    if (!single)
+        addclipline(b.x - dx, b.y - dx, b.x - dx, b.y + dx, hitB);
+    addclipline(a.x + dy, a.y - dy, a.x - dy, a.y - dy, hitA);
+    if (!single)
+        addclipline(b.x + dy, b.y - dy, b.x - dy, b.y - dy, hitB);
+}
+
+static void addclipedge_19941230(vec2_t a, vec2_t b, int hit, int dist)
+{
+    int const dx = b.y > a.y ? -dist : dist;
+    int const dy = b.x < a.x ? -dist : dist;
+    addclipline(a.x + dx, a.y + dy, b.x + dx, b.y + dy, hit);
+}
+
+static void clipsprites_19941230(int sectnum, vec3_t pos, vec2_t center, vec2_t motion, int radius,
+                                int walldist, int ceildist, int flordist, uint32_t spriteMask)
+{
+    for (int i = headspritesect_19941230(sectnum); i >= 0; i = nextspritesect[i])
+    {
+        auto const spr = (uspriteptr_t)&sprite[i];
+        if (!(spr->cstat & spriteMask))
+            continue;
+
+        int const alignment = spr->cstat & CSTAT_SPRITE_ALIGNMENT;
+        int const height = alignment == CSTAT_SPRITE_ALIGNMENT_FLOOR ? 0 : 4 * tilesiz[spr->picnum].y * spr->yrepeat;
+        if (pos.z > spr->z + ceildist || pos.z < spr->z - flordist - height)
+            continue;
+
+        int const hit = i + 49152;
+        switch (alignment)
+        {
+        case CSTAT_SPRITE_ALIGNMENT_FACING:
+            if (klabs(spr->x - center.x) <= 2 * radius && klabs(spr->y - center.y) <= 2 * radius)
+                addclipboxes_19941230(spr->xy, spr->xy, hit, hit, motion, 2 * walldist, true);
+            break;
+        case CSTAT_SPRITE_ALIGNMENT_WALL:
+        {
+            auto line = wallspriteedge_19941230(spr);
+            if (!clipinsideboxline(center.x, center.y, line.x1, line.y1, line.x2, line.y2, radius))
+                break;
+
+            addclipboxes_19941230(line.p1, line.p2, hit, hit, motion, walldist);
+            if (!wallfaces_19941230(pos.xy, line.p1, line.p2))
+                std::swap(line.p1, line.p2);
+            addclipedge_19941230(line.p1, line.p2, hit, walldist);
+            break;
+        }
+        case CSTAT_SPRITE_ALIGNMENT_FLOOR:
+        {
+            vec2_t corners[4];
+            floorspritecorners_19941230(spr, corners);
+            for (int j = 0; j < 4; ++j)
+            {
+                vec2_t const a = corners[j], b = corners[(j + 1) & 3];
+                if (cross_19941230(b - a, pos.xy - a) >= 0 ||
+                    !clipinsideboxline(center.x, center.y, a.x, a.y, b.x, b.y, radius))
+                    continue;
+
+                addclipboxes_19941230(a, b, hit, hit, motion, walldist);
+                addclipedge_19941230(b, a, hit, walldist);
+            }
+            break;
+        }
+        }
+    }
+}
+
+static void getcliplines_19941230(vec3_t pos, vec2_t goal, int sectnum, int walldist, int ceildist, int flordist,
+                                 uint32_t clipmask, bool avoidDrop)
+{
+    vec2_t const motion = goal - pos.xy;
+    vec2_t const center = { (pos.x + goal.x) >> 1, (pos.y + goal.y) >> 1 };
+    int const radius = ksqrt((uint32_t)motion.x * motion.x + (uint32_t)motion.y * motion.y) + 2 * walldist + 8;
+    clipsectnum = clipnum = clipmove_warned = 0;
+    Bmemset(clipsectormap, 0, bitmap_size(numsectors));
+    addclipsect_19941230(sectnum);
+
+    for (int i = 0; i < clipsectnum; ++i)
+    {
+        auto const &sec = sector[clipsectorlist[i]];
+        for (int j = sec.wallptr, end = j + sec.wallnum; j < end; ++j)
+        {
+            auto const &w = wall[j];
+            vec2_t const a = w.xy, b = wall[w.point2].xy;
+            if (!wallfaces_19941230(pos.xy, a, b) || !wallinsquare_19941230(a, b, center, radius))
+                continue;
+
+            int const next = w.nextsector;
+            if ((unsigned)next >= (unsigned)numsectors || (w.cstat & (clipmask & 65535)) ||
+                clipportal_19941230(next, pos.z, ceildist - 1, flordist - 1, avoidDrop))
+            {
+                addclipboxes_19941230(a, b, j + 32768, w.point2 + 32768, motion, walldist);
+                addclipedge_19941230(a, b, j + 32768, walldist);
+            }
+            else
+                addclipsect_19941230(next);
+        }
+    }
+    for (int i = 0; i < clipsectnum; ++i)
+        clipsprites_19941230(clipsectorlist[i], pos, center, motion, radius, walldist, ceildist, flordist, clipmask >> 16);
+    if (sectnum == -1)
+        clipsprites_19941230(-1, pos, center, motion, radius, walldist, ceildist, flordist, clipmask >> 16);
+}
+
+static int32_t clipmove_19941230(vec3_t *pos, int16_t *sectnum, int32_t xvect, int32_t yvect,
+                                 int walldist, int ceildist, int flordist, uint32_t clipmask, bool avoidDrop)
+{
+    if ((xvect | yvect) == 0 || *sectnum < -1 || *sectnum >= numsectors)
+        return 0;
+
+    vec2_t move = { xvect, yvect };
+    vec2_t const original = { xvect >> 6, yvect >> 6 };
+    vec2_t goal = { pos->x + (xvect >> 14), pos->y + (yvect >> 14) };
+    getcliplines_19941230(*pos, goal, *sectnum, walldist, ceildist, flordist, clipmask, avoidDrop);
+
+    int hitObject = 0;
+    int32_t previous[3];
+    int const attempts = min(max(clipmoveboxtracenum, 1), 3);
+    for (int i = 0; i < attempts && (move.x | move.y); ++i)
+    {
+        vec2_t hit = { pos->x + (move.x >> 14), pos->y + (move.y >> 14) };
+        int const line = cliptrace_19941230(pos->xy, &hit);
+        if (line < 0)
+        {
+            pos->xy = hit;
+            break;
+        }
+
+        vec2_t const edge = clipit[line].p2 - clipit[line].p1;
+        int32_t const lengthSq = (uint32_t)edge.x * edge.x + (uint32_t)edge.y * edge.y;
+        if (lengthSq > 0)
+        {
+            vec2_t const rest = goal - hit;
+            int32_t const along = int32_t((uint32_t)rest.x * edge.x + (uint32_t)rest.y * edge.y);
+            int32_t const fraction = divscale20(along, lengthSq);
+            move = { mulscale6(edge.x, fraction), mulscale6(edge.y, fraction) };
+        }
+
+        int32_t const side = (uint32_t)edge.x * original.x + (uint32_t)edge.y * original.y;
+        for (int j = 0; j < i; ++j)
+            if ((side < 0) != (previous[j] < 0))
+                return hitObject;
+        previous[i] = side;
+
+        goal = { hit.x + (move.x >> 14), hit.y + (move.y >> 14) };
+        keepaway(&goal.x, &goal.y, line);
+        move = { int32_t(uint32_t(goal.x - hit.x) << 14), int32_t(uint32_t(goal.y - hit.y) << 14) };
+        if (i == 0)
+            hitObject = (uint16_t)clipobjectval[line];
+        pos->xy = hit;
+    }
+
+    clipmove_compat(pos, sectnum);
+    return hitObject;
+}
+
+int32_t clipmove(vec3_t *pos, int16_t *sectnum, int32_t xvect, int32_t yvect, int32_t walldist,
+                 int32_t ceildist, int32_t flordist, ClipType19941230 cliptype)
+{
+    uint32_t const mask = clipmask_19941230(cliptype);
+    if (enginecompatibilitymode == ENGINE_19941230)
+        return clipmove_19941230(pos, sectnum, xvect, yvect, walldist, ceildist, flordist, mask,
+                                 cliptype == ClipType19941230::AvoidDrop);
+    return clipmove(pos, sectnum, xvect, yvect, walldist, ceildist, flordist, mask);
+}
+
 int32_t clipmove(vec3_t * const pos, int16_t * const sectnum, int32_t xvect, int32_t yvect,
                  int32_t const walldist, int32_t const ceildist, int32_t const flordist, uint32_t const cliptype)
 {
+    if (enginecompatibilitymode == ENGINE_19941230)
+        return clipmove_19941230(pos, sectnum, xvect, yvect, walldist, ceildist, flordist, cliptype, false);
+
     if ((xvect|yvect) == 0 || *sectnum < 0)
         return 0;
 
@@ -1989,11 +2272,137 @@ int pushmove(vec3_t *const vect, int16_t *const sectnum,
 //
 // getzrange
 //
+static void getzrange_19941230(vec3_t pos, int16_t sectnum, int32_t *ceilz, int32_t *ceilhit,
+                              int32_t *florz, int32_t *florhit, int walldist, uint32_t clipmask, bool avoidDrop)
+{
+    if (sectnum < -1 || sectnum >= numsectors)
+    {
+        *ceilz = INT32_MIN; *ceilhit = -1;
+        *florz = INT32_MAX; *florhit = -1;
+        return;
+    }
+
+    // Detached geometry is empty and has zero base planes.
+    *ceilz = sectnum == -1 ? 0 : sector[sectnum].ceilingz;
+    *florz = sectnum == -1 ? 0 : sector[sectnum].floorz;
+    *ceilhit = *florhit = sectnum + 16384;
+
+    int const outer = 2 * walldist + 1, inner = walldist + 1;
+    clipsectnum = clipmove_warned = 0;
+    Bmemset(clipsectormap, 0, bitmap_size(numsectors));
+    addclipsect_19941230(sectnum);
+    for (int i = 0; i < clipsectnum; ++i)
+    {
+        auto const &sec = sector[clipsectorlist[i]];
+        for (int j = sec.wallptr, end = j + sec.wallnum; j < end; ++j)
+        {
+            auto const &w = wall[j];
+            int const next = w.nextsector;
+            if ((unsigned)next >= (unsigned)numsectors || (w.cstat & (clipmask & 65535)) ||
+                bitmap_test(clipsectormap, next))
+                continue;
+
+            vec2_t const a = w.xy, b = wall[w.point2].xy;
+            if (!wallfaces_19941230(pos.xy, a, b) || !wallinsquare_19941230(a, b, pos.xy, outer) ||
+                clipportal_19941230(next, pos.z, 3 << 8, 3 << 8, avoidDrop))
+                continue;
+
+            addclipsect(next);
+            if (!wallinsquare_19941230(a, b, pos.xy, inner))
+                continue;
+            if (sector[next].ceilingz > *ceilz)
+            {
+                *ceilz = sector[next].ceilingz;
+                *ceilhit = next + 16384;
+            }
+            if (sector[next].floorz < *florz)
+            {
+                *florz = sector[next].floorz;
+                *florhit = next + 16384;
+            }
+        }
+    }
+
+    for (int i = sectnum == -1 ? -1 : 0; i < clipsectnum; ++i)
+    {
+        for (int j = headspritesect_19941230(i < 0 ? -1 : clipsectorlist[i]); j >= 0; j = nextspritesect[j])
+        {
+            auto const spr = (uspriteptr_t)&sprite[j];
+            if (!(spr->cstat & (clipmask >> 16)))
+                continue;
+
+            int32_t height = 4 * tilesiz[spr->picnum].y * spr->yrepeat;
+            switch (spr->cstat & CSTAT_SPRITE_ALIGNMENT)
+            {
+            case CSTAT_SPRITE_ALIGNMENT_FACING:
+                if (klabs(spr->x - pos.x) > outer || klabs(spr->y - pos.y) > outer)
+                    continue;
+                break;
+            case CSTAT_SPRITE_ALIGNMENT_WALL:
+            {
+                auto const line = wallspriteedge_19941230(spr);
+                if (!clipinsideboxline(pos.x, pos.y, line.x1, line.y1, line.x2, line.y2, inner))
+                    continue;
+                break;
+            }
+            case CSTAT_SPRITE_ALIGNMENT_FLOOR:
+            {
+                vec2_t corners[4];
+                floorspritecorners_19941230(spr, corners);
+                bool touches = false, inside = true;
+                for (int k = 0; k < 4; ++k)
+                {
+                    vec2_t const a = corners[k], b = corners[(k + 1) & 3];
+                    touches |= clipinsideboxline(pos.x, pos.y, a.x, a.y, b.x, b.y, inner);
+                    inside &= cross_19941230(b - a, pos.xy - a) >= 0;
+                }
+                if (!touches && !inside)
+                    continue;
+                height = 0;
+                break;
+            }
+            default:
+                continue;
+            }
+
+            int32_t const bottom = spr->z + 1024;
+            int32_t const top = spr->z - 1024 - height;
+            if (pos.z > bottom && bottom > *ceilz)
+            {
+                *ceilz = bottom;
+                *ceilhit = j + 49152;
+            }
+            if (pos.z < top && top < *florz)
+            {
+                *florz = top;
+                *florhit = j + 49152;
+            }
+        }
+    }
+}
+
+void getzrange(const vec3_t *pos, int16_t sectnum, int32_t *ceilz, int32_t *ceilhit, int32_t *florz,
+               int32_t *florhit, int32_t walldist, ClipType19941230 cliptype)
+{
+    uint32_t const mask = clipmask_19941230(cliptype);
+    if (enginecompatibilitymode == ENGINE_19941230)
+        getzrange_19941230(*pos, sectnum, ceilz, ceilhit, florz, florhit, walldist, mask,
+                          cliptype == ClipType19941230::AvoidDrop);
+    else
+        getzrange(pos, sectnum, ceilz, ceilhit, florz, florhit, walldist, mask);
+}
+
 void getzrange(const vec3_t *pos, int16_t sectnum,
                int32_t *ceilz, int32_t *ceilhit, int32_t *florz, int32_t *florhit,
                int32_t walldist, uint32_t cliptype)
 {
     MICROPROFILE_SCOPEI("Engine", EDUKE32_FUNCTION, MP_AUTO);
+
+    if (enginecompatibilitymode == ENGINE_19941230)
+    {
+        getzrange_19941230(*pos, sectnum, ceilz, ceilhit, florz, florhit, walldist, cliptype, false);
+        return;
+    }
 
     if (sectnum < 0)
     {
@@ -2834,9 +3243,87 @@ static inline void hitscan_addclipsect(int const sectnum, int16_t* tempshortnum)
 //
 // hitscan
 //
+static int32_t hitscan_19941230(vec3_t from, int16_t sectnum, vec3_t dir, hitdata_t *hit)
+{
+    hit->sect = hit->wall = hit->sprite = -1;
+    hit->xyz = from;
+    if ((unsigned)sectnum >= (unsigned)numsectors)
+        return -1;
+
+    auto const closer = [&](vec2_t point)
+    {
+        return hit->sect == -1 || manhattan_19941230(from.xy, point) < manhattan_19941230(from.xy, hit->xy);
+    };
+
+    vec3_t const to = { from.x + dir.x, from.y + dir.y, from.z + dir.z };
+    clipsectnum = clipmove_warned = 0;
+    Bmemset(clipsectormap, 0, bitmap_size(numsectors));
+    addclipsect_19941230(sectnum);
+    for (int i = 0; i < clipsectnum; ++i)
+    {
+        int const current = clipsectorlist[i];
+        auto const &sec = sector[current];
+        for (int j = sec.wallptr, end = j + sec.wallnum; j < end; ++j)
+        {
+            auto const &w = wall[j];
+            vec2_t const a = w.xy, b = wall[w.point2].xy;
+            vec3_t p;
+            if (!wallfaces_19941230(from.xy, a, b) || !lintersect_19941230(from, to, a, b, &p, true))
+                continue;
+
+            if (dir.z && !betweenplanes_19941230(p.z, current) && closer(p.xy))
+            {
+                hit->sect = current;
+                hit->wall = hit->sprite = -1;
+                int32_t const z = dir.z > 0 ? sec.floorz : sec.ceilingz;
+                int32_t const dz = z - from.z;
+                // Plane hits use 32-bit products, unlike segment interpolation.
+                hit->xyz = { from.x + int32_t(int64_t(int32_t((uint32_t)dir.x * dz)) / dir.z),
+                             from.y + int32_t(int64_t(int32_t((uint32_t)dir.y * dz)) / dir.z), z };
+                continue;
+            }
+
+            int const next = w.nextsector;
+            if ((unsigned)next >= (unsigned)numsectors || (w.cstat & 64))
+            {
+                if (!closer(p.xy))
+                    continue;
+            }
+            else if (betweenplanes_19941230(p.z, next) || !closer(p.xy))
+            {
+                addclipsect_19941230(next);
+                continue;
+            }
+
+            hit->sect = current;
+            hit->wall = j;
+            hit->sprite = -1;
+            hit->xyz = p;
+        }
+
+        for (int j = headspritesect[current]; j >= 0; j = nextspritesect[j])
+        {
+            auto const spr = (uspriteptr_t)&sprite[j];
+            vec3_t p;
+            if (!(spr->cstat & 1) || (spr->cstat & CSTAT_SPRITE_ALIGNMENT) == CSTAT_SPRITE_ALIGNMENT_FLOOR ||
+                !intersectfacesprite_19941230(spr, from, dir, &p) || !closer(p.xy))
+                continue;
+
+            hit->sect = current;
+            hit->wall = -1;
+            hit->sprite = j;
+            hit->xyz = p;
+        }
+    }
+    return 0;
+}
+
 int32_t hitscan(const vec3_t *sv, int16_t sectnum, int32_t vx, int32_t vy, int32_t vz,
                 hitdata_t *hit, uint32_t cliptype)
 {
+    if (enginecompatibilitymode == ENGINE_19941230)
+        return hitscan_19941230(*sv, sectnum, { vx, vy, vz }, hit);
+
     int32_t x1, y1=0, z1=0, x2, y2, intx, inty, intz;
     int32_t i, daz;
     int16_t tempshortcnt, tempshortnum;

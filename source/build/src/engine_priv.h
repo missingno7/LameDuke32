@@ -374,17 +374,18 @@ struct wallsprite_dims
     int32_t xoff;      // (tile + sprite) xoffset
 };
 
-static inline wallsprite_dims get_wallspr_dims(uspriteptr_t spr)
+static inline wallsprite_dims get_wallspr_dims(uspriteptr_t spr, bool compatibility1994 = false)
 {
     const int32_t tilenum = spr->picnum, ang = spr->ang;
     const int32_t xrepeat = spr->xrepeat;
-    int32_t xoff = picanm[tilenum].xofs + spr->xoffset;
+    int32_t xoff = picanm[tilenum].xofs + (compatibility1994 ? 0 : spr->xoffset);
 
     if (spr->cstat&4)
         xoff = -xoff;
 
-    int32_t const dax = sintable[ang&2047]*xrepeat;
-    int32_t const day = sintable[(ang+1536)&2047]*xrepeat;
+    auto const &sine = compatibility1994 ? engineGetSineTable() : sintable;
+    int32_t const dax = sine[ang&2047]*xrepeat;
+    int32_t const day = sine[(ang+1536)&2047]*xrepeat;
 
     return {dax, day, tilesiz[tilenum].x, xoff};
 }
@@ -402,11 +403,12 @@ static inline vec2_t get_wallspr_center(void const *const ptr)
 
 // x1, y1: in/out
 // rest x/y: out
-static inline void get_wallspr_points(void const * const ptr, int32_t *x1, int32_t *x2, int32_t *y1, int32_t *y2)
+static inline void get_wallspr_points(void const * const ptr, int32_t *x1, int32_t *x2, int32_t *y1, int32_t *y2,
+                                     bool compatibility1994 = false)
 {
     //These lines get the 2 points of the rotated sprite
     //Given: (x1, y1) starts out as the center point
-    auto const dims = get_wallspr_dims((uspriteptr_t)ptr);
+    auto const dims = get_wallspr_dims((uspriteptr_t)ptr, compatibility1994);
 
     int32_t const dax = dims.dax;
     int32_t const day = dims.day;
@@ -426,18 +428,19 @@ struct floorsprite_dims
     vec2_t span, repeat, adjofs;
 };
 
-static inline floorsprite_dims get_floorspr_dims(uspriteptr_t spr, bool sloped)
+static inline floorsprite_dims get_floorspr_dims(uspriteptr_t spr, bool sloped, bool compatibility1994 = false)
 {
     const int32_t tilenum = spr->picnum;
-    const int32_t cosang = sintable[(spr->ang+512)&2047];
-    const int32_t sinang = sintable[spr->ang&2047];
+    auto const &sine = compatibility1994 ? engineGetSineTable() : sintable;
+    const int32_t cosang = sine[(spr->ang+512)&2047];
+    const int32_t sinang = sine[spr->ang&2047];
 
     vec2_t const span   = { tilesiz[tilenum].x, tilesiz[tilenum].y };
     vec2_t const repeat = { spr->xrepeat, spr->yrepeat };
 
     vec2_t adjofs = { picanm[tilenum].xofs, picanm[tilenum].yofs };
 
-    if (!sloped)
+    if (!sloped && !compatibility1994)
     {
         // For sloped sprites, '[xy]offset' encode the slope.
         adjofs.x += spr->xoffset;
@@ -473,13 +476,13 @@ static inline vec2_t get_floorspr_center(void const *const ptr, bool sloped)
 static inline void get_floorspr_points(void const * const ptr, int32_t px, int32_t py,
                                 int32_t *x1, int32_t *x2, int32_t *x3, int32_t *x4,
                                 int32_t *y1, int32_t *y2, int32_t *y3, int32_t *y4,
-                                int32_t const heinum)
+                                int32_t const heinum, bool compatibility1994 = false)
 {
-    auto const    dims   = get_floorspr_dims((uspriteptr_t)ptr, heinum != 0);
+    auto const    dims   = get_floorspr_dims((uspriteptr_t)ptr, heinum != 0, compatibility1994);
     int32_t const cosang = dims.cosang, sinang = dims.sinang;
     vec2_t const  span = dims.span, repeat = dims.repeat, adjofs = dims.adjofs;
 
-    int32_t const ratio = nsqrtasm(heinum*heinum+16777216);
+    int32_t const ratio = compatibility1994 ? 4096 : nsqrtasm(heinum*heinum+16777216);
 
     vec2_t const center = { ((span.x >> 1) + adjofs.x) * repeat.x, ((span.y >> 1) + adjofs.y) * repeat.y };
     vec2_t const rspan  = { span.x * repeat.x, span.y * repeat.y };
@@ -497,5 +500,54 @@ static inline void get_floorspr_points(void const * const ptr, int32_t px, int32
 }
 
 void getclosestpointonline(vec2_t const p, vec2_t w, vec2_t w2, vec2_t* const closest);
+
+// The 1994 geometry queries use signed 32-bit products before comparing them.
+static inline int32_t cross_19941230(vec2_t a, vec2_t b)
+{
+    return (uint32_t)a.x * b.y - (uint32_t)a.y * b.x;
+}
+
+static inline bool wallfaces_19941230(vec2_t pos, vec2_t a, vec2_t b)
+{
+    return int32_t((uint32_t)(a.x - pos.x) * (b.y - pos.y)) >=
+           int32_t((uint32_t)(b.x - pos.x) * (a.y - pos.y));
+}
+
+static inline int64_t manhattan_19941230(vec2_t a, vec2_t b)
+{
+    return std::abs(int64_t(a.x) - b.x) + std::abs(int64_t(a.y) - b.y);
+}
+
+static inline bool betweenplanes_19941230(int32_t z, int sectnum)
+{
+    return sector[sectnum].ceilingz < z && z < sector[sectnum].floorz;
+}
+
+bool lintersect_19941230(vec3_t from, vec3_t to, vec2_t a, vec2_t b, vec3_t *hit, bool ray = false);
+int16_t headspritesect_19941230(int16_t sectnum);
+
+static inline bool intersectfacesprite_19941230(uspriteptr_t spr, vec3_t from, vec3_t dir, vec3_t *hit)
+{
+    vec2_t const delta = spr->xy - from.xy;
+    int32_t const dot = (uint32_t)dir.x * delta.x + (uint32_t)dir.y * delta.y;
+    int32_t const lengthSq = (uint32_t)dir.x * dir.x + (uint32_t)dir.y * dir.y;
+    if (dot <= 0 || lengthSq == 0)
+        return false;
+
+    auto const size = tilesiz[spr->picnum];
+    int32_t const z = from.z + scale(dir.z, dot, lengthSq);
+    if (z > spr->z || z < spr->z - 4 * size.y * spr->yrepeat)
+        return false;
+
+    int32_t const cross = cross_19941230(dir.xy, delta);
+    int32_t const x = scale(dir.x, cross, lengthSq);
+    int32_t const y = scale(dir.y, cross, lengthSq);
+    int32_t const width = size.x * spr->xrepeat;
+    if (int32_t((uint32_t)x * x + (uint32_t)y * y) > (int32_t((uint32_t)width * width) >> 7))
+        return false;
+
+    *hit = { from.x + scale(dir.x, dot, lengthSq), from.y + scale(dir.y, dot, lengthSq), z };
+    return true;
+}
 
 #endif	/* ENGINE_PRIV_H */

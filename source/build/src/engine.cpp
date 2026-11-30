@@ -172,6 +172,9 @@ static int32_t qradarang[10240], *radarang2;
 const char ATTRIBUTE((used)) pow2char_[8] = {1,2,4,8,16,32,64,128};
 
 uint16_t ATTRIBUTE((used)) sqrtable[4096], ATTRIBUTE((used)) shlookup[4096+256], ATTRIBUTE((used)) sqrtable_old[2048];
+static uint16_t sqrtable_19941230[2048];
+static int16_t sintable_19941230[2048], radarang_19941230[320];
+static bool tablesInstalled_19941230;
 
 char britable[16][256]; // JBF 20040207: full 8bit precision
 
@@ -8524,6 +8527,7 @@ static inline void initksqrt(void)
             temp = root;
             root = (root+num/root)>>1;
         } while((temp-root+1) > 2);
+        sqrtable_19941230[i] = root;
         temp = root*root-num;
         while (klabs(int32_t(temp-2*root+1)) < klabs(temp))
         {
@@ -8723,6 +8727,21 @@ static int32_t engineLoadTables(void)
     return 0;
 }
 
+void engineSet19941230Tables(int16_t const (&sine)[2048], int16_t const (&angles)[320])
+{
+    if (enginecompatibilitymode != ENGINE_19941230)
+        return;
+
+    Bmemcpy(sintable_19941230, sine, sizeof(sintable_19941230));
+    Bmemcpy(radarang_19941230, angles, sizeof(radarang_19941230));
+    tablesInstalled_19941230 = true;
+}
+
+int16_t const (&engineGetSineTable())[2048]
+{
+    return enginecompatibilitymode == ENGINE_19941230 && tablesInstalled_19941230 ? sintable_19941230 : sintable;
+}
+
 
 ////////// SPRITE LIST MANIPULATION FUNCTIONS //////////
 
@@ -8734,16 +8753,32 @@ static int32_t engineLoadTables(void)
 
 ///// sector lists of sprites /////
 
+static int16_t detachedSpriteHead_19941230 = -1;
+
+static int spriteLimit()
+{
+    return enginecompatibilitymode == ENGINE_19941230 ? MAXSPRITESV7 : MAXSPRITES;
+}
+
+int16_t headspritesect_19941230(int16_t sectnum)
+{
+    if (sectnum == -1)
+        return detachedSpriteHead_19941230;
+    return (unsigned)sectnum < (unsigned)numsectors ? headspritesect[sectnum] : -1;
+}
+
 // insert sprite at the head of sector list, change .sectnum
 LISTFN_STATIC void do_insertsprite_at_headofsect(int16_t spritenum, int16_t sectnum)
 {
-    int16_t const ohead = headspritesect[sectnum];
+    auto &head = enginecompatibilitymode == ENGINE_19941230 && sectnum == -1
+                 ? detachedSpriteHead_19941230 : headspritesect[sectnum];
+    int16_t const ohead = head;
 
     prevspritesect[spritenum] = -1;
     nextspritesect[spritenum] = ohead;
     if (ohead >= 0)
         prevspritesect[ohead] = spritenum;
-    headspritesect[sectnum] = spritenum;
+    head = spritenum;
 
     sprite[spritenum].sectnum = sectnum;
 }
@@ -8755,8 +8790,10 @@ LISTFN_STATIC void do_deletespritesect(int16_t deleteme)
     int32_t const prev = prevspritesect[deleteme];
     int32_t const next = nextspritesect[deleteme];
 
-    if (headspritesect[sectnum] == deleteme)
-        headspritesect[sectnum] = next;
+    auto &head = enginecompatibilitymode == ENGINE_19941230 && sectnum == -1
+                 ? detachedSpriteHead_19941230 : headspritesect[sectnum];
+    if (head == deleteme)
+        head = next;
     if (prev >= 0)
         nextspritesect[prev] = next;
     if (next >= 0)
@@ -8824,6 +8861,22 @@ int32_t insertsprite(int16_t sectnum, int16_t statnum)
 {
     if (insertsprite_replace)
         return insertsprite_replace(sectnum, statnum);
+    if (enginecompatibilitymode == ENGINE_19941230)
+    {
+        auto &head = headspritesect[MAXSECTORS];
+        if (sectnum < -1 || sectnum >= MAXSECTORS || (unsigned)statnum >= MAXSTATUS ||
+            head < 0 || headspritestat[MAXSTATUS] < 0)
+            return -1;
+
+        insertspritestat(statnum);
+        int16_t const inserted = head;
+        head = nextspritesect[inserted];
+        if (head >= 0)
+            prevspritesect[head] = -1;
+        do_insertsprite_at_headofsect(inserted, sectnum);
+        ++Numsprites;
+        return inserted;
+    }
     // TODO: guard against bad sectnum?
     int32_t const newspritenum = insertspritestat(statnum);
 
@@ -8847,6 +8900,22 @@ int32_t deletesprite(int16_t spritenum)
 {
     if (deletesprite_replace)
         return deletesprite_replace(spritenum);
+    if (enginecompatibilitymode == ENGINE_19941230)
+    {
+        if ((unsigned)spritenum >= MAXSPRITESV7)
+            return -1;
+        if (sprite[spritenum].statnum != MAXSTATUS)
+        {
+            do_deletespritestat(spritenum);
+            do_insertsprite_at_headofstat(spritenum, MAXSTATUS);
+            --Numsprites;
+        }
+        if (sprite[spritenum].sectnum == MAXSECTORS)
+            return -1;
+        do_deletespritesect(spritenum);
+        do_insertsprite_at_headofsect(spritenum, MAXSECTORS);
+        return 0;
+    }
     Bassert((sprite[spritenum].statnum == MAXSTATUS)
             == (sprite[spritenum].sectnum == MAXSECTORS));
 
@@ -8888,12 +8957,14 @@ int32_t changespritesect(int16_t spritenum, int16_t newsectnum)
 {
     if (changespritesect_replace)
         return changespritesect_replace(spritenum, newsectnum);
+    if (enginecompatibilitymode == ENGINE_19941230 && (unsigned)spritenum >= MAXSPRITESV7)
+        return -1;
     // XXX: NOTE: MAXSECTORS is allowed
     if ((newsectnum < 0 || newsectnum > MAXSECTORS) || (sprite[spritenum].sectnum == MAXSECTORS))
         return -1;
 
     if (sprite[spritenum].sectnum == newsectnum)
-        return 0;
+        return enginecompatibilitymode == ENGINE_19941230 ? -1 : 0;
 
     do_deletespritesect(spritenum);
     do_insertsprite_at_headofsect(spritenum, newsectnum);
@@ -8909,15 +8980,19 @@ int32_t changespritestat(int16_t spritenum, int16_t newstatnum)
 {
     if (changespritestat_replace)
         return changespritestat_replace(spritenum, newstatnum);
+    if (enginecompatibilitymode == ENGINE_19941230 && (unsigned)spritenum >= MAXSPRITESV7)
+        return -1;
     // XXX: NOTE: MAXSTATUS is allowed
     if ((newstatnum < 0 || newstatnum > MAXSTATUS) || (sprite[spritenum].statnum == MAXSTATUS))
         return -1;  // can't set the statnum of a sprite not in the world
 
     if (sprite[spritenum].statnum == newstatnum)
-        return 0;  // sprite already has desired statnum
+        return enginecompatibilitymode == ENGINE_19941230 ? -1 : 0;
 
     do_deletespritestat(spritenum);
     do_insertsprite_at_headofstat(spritenum, newstatnum);
+    if (enginecompatibilitymode == ENGINE_19941230 && newstatnum == MAXSTATUS)
+        --Numsprites;
 
     return 0;
 }
@@ -8925,11 +9000,52 @@ int32_t changespritestat(int16_t spritenum, int16_t newstatnum)
 //
 // lintersect (internal)
 //
+bool lintersect_19941230(vec3_t from, vec3_t to, vec2_t a, vec2_t b, vec3_t *hit, bool ray)
+{
+    if (!ray && (max(from.x, to.x) < min(a.x, b.x) || min(from.x, to.x) > max(a.x, b.x) ||
+                 max(from.y, to.y) < min(a.y, b.y) || min(from.y, to.y) > max(a.y, b.y)))
+        return false;
+
+    vec2_t const dir = to.xy - from.xy;
+    vec2_t const edge = b - a;
+    int32_t const sideA = cross_19941230(a - from.xy, dir);
+    int32_t const sideB = cross_19941230(b - from.xy, dir);
+    if (sideA && sideB && (sideA < 0) == (sideB < 0))
+        return false;
+
+    int32_t const start = cross_19941230(from.xy - a, edge);
+    int32_t const end = cross_19941230(to.xy - a, edge);
+    if (start && end && (start < 0) == (end < 0) &&
+        (!ray || std::abs(int64_t(end)) >= std::abs(int64_t(start))))
+        return false;
+
+    int32_t const denominator = cross_19941230(edge, dir);
+    if (denominator == 0)
+        return false;
+
+    *hit = { from.x + scale(dir.x, start, denominator),
+             from.y + scale(dir.y, start, denominator),
+             from.z + scale(to.z - from.z, start, denominator) };
+    return true;
+}
+
 int32_t lintersect(const int32_t originX, const int32_t originY, const int32_t originZ,
                    const int32_t destX, const int32_t destY, const int32_t destZ,
                    const int32_t lineStartX, const int32_t lineStartY, const int32_t lineEndX, const int32_t lineEndY,
                    int32_t *intersectionX, int32_t *intersectionY, int32_t *intersectionZ)
 {
+    if (enginecompatibilitymode == ENGINE_19941230)
+    {
+        vec3_t hit;
+        if (!lintersect_19941230({ originX, originY, originZ }, { destX, destY, destZ },
+                                 { lineStartX, lineStartY }, { lineEndX, lineEndY }, &hit))
+            return 0;
+        *intersectionX = hit.x;
+        *intersectionY = hit.y;
+        *intersectionZ = hit.z;
+        return 1;
+    }
+
     const vec2_t ray = { destX-originX,
                          destY-originY };
     const vec2_t lineVec = { lineEndX-lineStartX,
@@ -9393,6 +9509,8 @@ void initspritelists(void)
         return;
     }
     int32_t i;
+    int const limit = spriteLimit();
+    detachedSpriteHead_19941230 = -1;
 
     // initial list state for statnum lists:
     //
@@ -9415,6 +9533,7 @@ void initspritelists(void)
         sprite[i].sectnum = MAXSECTORS;
     }
     prevspritesect[0] = -1;
+    nextspritesect[limit-1] = -1;
     nextspritesect[MAXSPRITES-1] = -1;
 
 
@@ -9429,9 +9548,10 @@ void initspritelists(void)
         sprite[i].statnum = MAXSTATUS;
     }
     prevspritestat[0] = -1;
+    nextspritestat[limit-1] = -1;
     nextspritestat[MAXSPRITES-1] = -1;
 
-    tailspritefree = MAXSPRITES-1;
+    tailspritefree = limit-1;
     Numsprites = 0;
 }
 
@@ -11265,7 +11385,7 @@ int32_t engineLoadBoard(const char *filename, char flags, vec3_t *dapos, int16_t
 
     if (kread_and_test(fil,&numsprites,2)) goto error;
     numsprites = B_LITTLE16(numsprites);
-    if ((unsigned)numsprites >= MYMAXSPRITES()+1) goto error;
+    if ((unsigned)numsprites >= MYMAXSPRITES()+1 || numsprites > spriteLimit()) goto error;
 
     if (kread_and_test(fil, sprite, sizeof(spritetype)*numsprites)) goto error;
 
@@ -11536,7 +11656,7 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
 
     numsprites = B_LITTLE16(numsprites);
 
-    if ((unsigned)numsprites > MAXSPRITES)
+    if ((unsigned)numsprites > (unsigned)spriteLimit())
         goto error;
 
     switch (mapversion)
@@ -12380,6 +12500,26 @@ void vox_undefine(int32_t const tile)
 //
 // See http://fabiensanglard.net/duke3d/build_engine_internals.php,
 // "Inside details" for the idea behind the algorithm.
+static int32_t inside_19941230(int32_t x, int32_t y, int16_t sectnum)
+{
+    if ((unsigned)sectnum >= (unsigned)numsectors)
+        return -1;
+
+    int parity = 0;
+    auto const &sec = sector[sectnum];
+    for (int i = sec.wallptr, end = i + sec.wallnum; i < end; ++i)
+    {
+        vec2_t low = wall[i].xy, high = wall[wall[i].point2].xy;
+        if (low.y > high.y)
+            std::swap(low, high);
+
+        if (low.y <= y && y < high.y && (x <= low.x || x <= high.x))
+            if ((coord_t)(low.x - x) * (high.y - y) + (coord_t)(high.x - x) * (y - low.y) >= 0)
+                parity ^= 1;
+    }
+    return parity;
+}
+
 static int32_t inside_19950829(int32_t x, int32_t y, int16_t sectnum)
 {
     if (sectnum >= 0 && sectnum < numsectors)
@@ -12500,6 +12640,7 @@ int32_t inside(int32_t x, int32_t y, int16_t sectnum)
         }
         return -1;
     case ENGINE_19941230:
+        return inside_19941230(x, y, sectnum);
     case ENGINE_19950829:
         return inside_19950829(x, y, sectnum);
     default:
@@ -12521,6 +12662,13 @@ int32_t __fastcall getangle(int32_t xvect, int32_t yvect)
         rv = 256 + ((xvect < 0) << 10);
     else if (xvect == -yvect)
         rv = 768 + ((xvect > 0) << 10);
+    else if (enginecompatibilitymode == ENGINE_19941230 && tablesInstalled_19941230)
+    {
+        if (klabs(xvect) > klabs(yvect))
+            rv = (radarang_19941230[160 + scale(160, yvect, xvect)] + ((xvect < 0) << 10)) & 2047;
+        else
+            rv = (radarang_19941230[160 - scale(160, xvect, yvect)] + 512 + ((yvect < 0) << 10)) & 2047;
+    }
     else if (klabs(xvect) > klabs(yvect))
         rv = ((radarang[640 + scale(160, yvect, xvect)] >> 6) + ((xvect < 0) << 10)) & 2047;
     else rv = ((radarang[640 - scale(160, xvect, yvect)] >> 6) + 512 + ((yvect < 0) << 10)) & 2047;
@@ -12579,6 +12727,17 @@ int32_t __fastcall ksqrtasm_old(uint32_t n)
 
 int32_t __fastcall ksqrt(uint32_t num)
 {
+    if (enginecompatibilitymode == ENGINE_19941230)
+    {
+        uint32_t value = (int32_t)num < 0 ? 0u - num : num;
+        unsigned shift = 0;
+        while (value >= ARRAY_SIZE(sqrtable_19941230))
+        {
+            value >>= 2;
+            ++shift;
+        }
+        return (uint32_t(sqrtable_19941230[value]) << shift) >> 10;
+    }
     if (engineUsesEarlyCompatibility())
         return ksqrtasm_old(num);
     return nsqrtasm(num);
@@ -12611,6 +12770,9 @@ int32_t spriteheightofsptr(uspriteptr_t spr, int32_t *height, int32_t alsotileyo
 //
 int32_t setsprite(int16_t spritenum, const vec3_t *newpos)
 {
+    if (enginecompatibilitymode == ENGINE_19941230 && (unsigned)spritenum >= MAXSPRITESV7)
+        return -1;
+
     int16_t tempsectnum = sprite[spritenum].sectnum;
 
     if ((void const *) newpos != (void *) &sprite[spritenum])
@@ -12761,9 +12923,49 @@ static int16_t yax_cansee_fixsector(int32_t x, int32_t y, int32_t z, int16_t sta
 }
 #endif
 
+static int32_t cansee_19941230(vec3_t from, int16_t sect1, vec3_t to, int16_t sect2)
+{
+    if (from.x == to.x && from.y == to.y)
+        return 1;
+    if (sect1 < -1 || sect2 < -1 || sect1 >= numsectors || sect2 >= numsectors)
+        return 0;
+
+    uint8_t seen[bitmap_size(MAXSECTORS)] = {};
+    int16_t count = 0;
+    // The detached endpoint has no walls. Traverse both valid endpoints.
+    if ((unsigned)sect1 < (unsigned)numsectors)
+        bfirst_search_try(clipsectorlist, seen, &count, sect1);
+    if ((unsigned)sect2 < (unsigned)numsectors)
+        bfirst_search_try(clipsectorlist, seen, &count, sect2);
+
+    for (int i = 0; i < count; ++i)
+    {
+        int const current = clipsectorlist[i];
+        auto const &sec = sector[current];
+        for (int j = sec.wallptr, end = j + sec.wallnum; j < end; ++j)
+        {
+            auto const &w = wall[j];
+            vec3_t hit;
+            if (!lintersect_19941230(from, to, w.xy, wall[w.point2].xy, &hit))
+                continue;
+
+            int const next = w.nextsector;
+            if ((unsigned)next >= (unsigned)numsectors ||
+                !betweenplanes_19941230(hit.z, current) || !betweenplanes_19941230(hit.z, next))
+                return 0;
+            if (count < MAXCLIPSECTORS)
+                bfirst_search_try(clipsectorlist, seen, &count, next);
+        }
+    }
+    return 1;
+}
+
 int32_t cansee(int32_t x1, int32_t y1, int32_t z1, int16_t orig_sect1, int32_t x2, int32_t y2, int32_t z2, int16_t orig_sect2, int32_t wallmask)
 {
     MICROPROFILE_SCOPEI("Engine", EDUKE32_FUNCTION, MP_AUTO);
+
+    if (enginecompatibilitymode == ENGINE_19941230)
+        return cansee_19941230({ x1, y1, z1 }, orig_sect1, { x2, y2, z2 }, orig_sect2);
 
     int16_t sect1 = orig_sect1;
     int16_t sect2 = orig_sect2;
@@ -12973,15 +13175,23 @@ void neartag(int32_t xs, int32_t ys, int32_t zs, int16_t sectnum, int16_t ange,
 {
     int16_t tempshortcnt, tempshortnum;
 
-    const int32_t vx = mulscale14(sintable[(ange+2560)&2047],neartagrange);
-    const int32_t vy = mulscale14(sintable[(ange+2048)&2047],neartagrange);
-    vec3_t hitv = { xs+vx, ys+vy, 0 };
+    bool const compatibility1994 = enginecompatibilitymode == ENGINE_19941230;
+    auto const &sine = compatibility1994 ? engineGetSineTable() : sintable;
+    int32_t const cosang = sine[(ange+512)&2047], sinang = sine[ange&2047];
+    const int32_t vx = mulscale14(cosang, neartagrange);
+    const int32_t vy = mulscale14(sinang, neartagrange);
+    vec3_t hitv = { xs+vx, ys+vy, compatibility1994 ? zs : 0 };
     const vec3_t sv = { xs, ys, zs };
+    auto const tagdistance = [&](int32_t x, int32_t y)
+    {
+        return compatibility1994 ? mulscale14(x-xs, cosang) + mulscale14(y-ys, sinang)
+                                 : dmulscale14(x-xs, cosang, y-ys, sinang);
+    };
 
     *neartagsector = -1; *neartagwall = -1; *neartagsprite = -1;
     *neartaghitdist = 0;
 
-    if (sectnum < 0 || (tagsearch & 3) == 0)
+    if (sectnum < 0 || (compatibility1994 && sectnum >= numsectors) || (tagsearch & 3) == 0)
         return;
 
     clipsectorlist[0] = sectnum;
@@ -13014,7 +13224,8 @@ void neartag(int32_t xs, int32_t ys, int32_t zs, int16_t sectnum, int16_t ange,
             if ((tagsearch&2) && wal->hitag) good |= 2;
 
             if ((good == 0) && (nextsector < 0)) continue;
-            if ((coord_t)(x1-xs)*(y2-ys) < (coord_t)(x2-xs)*(y1-ys)) continue;
+            if (compatibility1994 ? !wallfaces_19941230(sv.xy, { x1, y1 }, { x2, y2 })
+                                  : (coord_t)(x1-xs)*(y2-ys) < (coord_t)(x2-xs)*(y1-ys)) continue;
 
             if (lintersect(xs,ys,zs,hitv.x,hitv.y,hitv.z,x1,y1,x2,y2,&intx,&inty,&intz) == 1)
             {
@@ -13022,7 +13233,7 @@ void neartag(int32_t xs, int32_t ys, int32_t zs, int16_t sectnum, int16_t ange,
                 {
                     if (good&1) *neartagsector = nextsector;
                     if (good&2) *neartagwall = z;
-                    *neartaghitdist = dmulscale14(intx-xs,sintable[(ange+2560)&2047],inty-ys,sintable[(ange+2048)&2047]);
+                    *neartaghitdist = tagdistance(intx, inty);
                     hitv.x = intx; hitv.y = inty; hitv.z = intz;
                 }
 
@@ -13031,7 +13242,8 @@ void neartag(int32_t xs, int32_t ys, int32_t zs, int16_t sectnum, int16_t ange,
                     int32_t zz;
                     for (zz=tempshortnum-1; zz>=0; zz--)
                         if (clipsectorlist[zz] == nextsector) break;
-                    if (zz < 0) clipsectorlist[tempshortnum++] = nextsector;
+                    if (zz < 0 && (!compatibility1994 || tempshortnum < MAXCLIPSECTORS))
+                        clipsectorlist[tempshortnum++] = nextsector;
                 }
             }
         }
@@ -13050,11 +13262,20 @@ void neartag(int32_t xs, int32_t ys, int32_t zs, int16_t sectnum, int16_t ange,
 
             if (((tagsearch&1) && spr->lotag) || ((tagsearch&2) && spr->hitag))
             {
-                if (try_facespr_intersect(spr, sv, vx, vy, 0, &hitv, 1))
+                if (compatibility1994)
+                {
+                    vec3_t hit;
+                    if (!intersectfacesprite_19941230(spr, sv, { vx, vy, 0 }, &hit) ||
+                        manhattan_19941230(sv.xy, hit.xy) >= manhattan_19941230(sv.xy, hitv.xy))
+                        continue;
+                    hitv = hit;
+                    *neartagsprite = z;
+                    *neartaghitdist = tagdistance(hitv.x, hitv.y);
+                }
+                else if (try_facespr_intersect(spr, sv, vx, vy, 0, &hitv, 1))
                 {
                     *neartagsprite = z;
-                    *neartaghitdist = dmulscale14(hitv.x-xs, sintable[(ange+2560)&2047],
-                                                  hitv.y-ys, sintable[(ange+2048)&2047]);
+                    *neartaghitdist = tagdistance(hitv.x, hitv.y);
                 }
             }
         }
@@ -13344,7 +13565,13 @@ void updatesector_compat(int32_t const x, int32_t const y, int16_t* const sectnu
 
     // we need to support passing in a sectnum of -1, unfortunately
 
-    for (int i = numsectors - 1; i >= 0; --i)
+    if (enginecompatibilitymode == ENGINE_19941230)
+    {
+        for (int i = 0; i < numsectors; ++i)
+            if (inside_p(x, y, i))
+                SET_AND_RETURN(*sectnum, i);
+    }
+    else for (int i = numsectors - 1; i >= 0; --i)
         if (inside_p(x, y, i))
             SET_AND_RETURN(*sectnum, i);
 
@@ -13674,8 +13901,9 @@ restart:
 //
 void rotatepoint(vec2_t const pivot, vec2_t p, int16_t const daang, vec2_t * const p2)
 {
-    int const dacos = sintable[(daang+2560)&2047];
-    int const dasin = sintable[(daang+2048)&2047];
+    auto const &sine = engineGetSineTable();
+    int const dacos = sine[(daang+2560)&2047];
+    int const dasin = sine[(daang+2048)&2047];
     p.x -= pivot.x;
     p.y -= pivot.y;
     *p2 = { dmulscale14(p.x, dacos, -p.y, dasin) + pivot.x, dmulscale14(p.y, dacos, p.x, dasin) + pivot.y };
@@ -13746,15 +13974,14 @@ int32_t krd_print(const char *filename)
 //
 int32_t krand(void)
 {
-//    randomseed = (randomseed*27584621)+1;
-    randomseed = (randomseed * 1664525ul) + 221297ul;
+    int32_t const result = engineKrand();
     if (krd_enabled)
         if (krd_numcalls < KRD_MAXCALLS)
         {
             backtrace(krd_fromwhere[krd_numcalls], KRD_DEPTH);
             krd_numcalls++;
         }
-    return ((uint32_t)randomseed)>>16;
+    return result;
 }
 #endif
 

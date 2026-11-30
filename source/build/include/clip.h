@@ -87,6 +87,14 @@ int pushmove(vec3_t *const vect, int16_t *const sectnum, int32_t const walldist,
 
 #ifdef __cplusplus
 }
+
+// The original type 2 has type 0's collision bits and a ledge refusal rule.
+enum class ClipType19941230 { Movement, Projectile, AvoidDrop };
+
+int32_t clipmove(vec3_t *pos, int16_t *sectnum, int32_t xvect, int32_t yvect, int32_t walldist,
+                 int32_t ceildist, int32_t flordist, ClipType19941230 cliptype);
+void getzrange(const vec3_t *pos, int16_t sectnum, int32_t *ceilz, int32_t *ceilhit, int32_t *florz,
+               int32_t *florhit, int32_t walldist, ClipType19941230 cliptype);
 #endif
 
 #endif
