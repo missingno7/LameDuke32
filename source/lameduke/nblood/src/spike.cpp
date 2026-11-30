@@ -195,15 +195,21 @@ bool loadTables()
     if (file == buildvfs_kfd_invalid)
         return false;
 
-    // The early tangent, 320-entry radar-angle, fonts and brightness tables
-    // use the historical projection and display. Only the sine layout is shared.
     constexpr int kTableBytes = 2 * 4096 + 320 * 2 + 3 * 1024;
+    int16_t sine[2048], angles[320];
     bool const valid = kfilelength(file) == kTableBytes &&
-                       !kread_and_test(file, sintable, sizeof(sintable));
+                       !kread_and_test(file, sine, sizeof(sine)) &&
+                       !klseek_and_test(file, 4096, SEEK_CUR) &&
+                       !kread_and_test(file, angles, sizeof(angles));
     kclose(file);
     if (valid)
-        for (auto &value : sintable)
+    {
+        for (auto &value : sine)
             value = B_LITTLE16(value);
+        for (auto &value : angles)
+            value = B_LITTLE16(value);
+        engineSet19941230Tables(sine, angles);
+    }
     return valid;
 }
 
@@ -276,8 +282,9 @@ void moveCamera(Camera &camera, const ControlInfo &input, unsigned elapsed)
     int const rise = keyGetState(sc_E) - keyGetState(sc_Q);
     auto next = camera.position;
     int const distance = 4 * (int)elapsed;
-    auto const dx = sintable[(camera.angle + 512) & 2047];
-    auto const dy = sintable[camera.angle];
+    auto const &sine = engineGetSineTable();
+    auto const dx = sine[(camera.angle + 512) & 2047];
+    auto const dy = sine[camera.angle];
     next.x += mulscale14(distance, forward * dx - strafe * dy);
     next.y += mulscale14(distance, forward * dy + strafe * dx);
     next.z -= rise * distance * 16;

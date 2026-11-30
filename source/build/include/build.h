@@ -1110,6 +1110,23 @@ static FORCE_INLINE bool engineUsesEarlyCompatibility()
     return enginecompatibilitymode == ENGINE_19941230 || enginecompatibilitymode == ENGINE_19950829;
 }
 
+static FORCE_INLINE int32_t engineKrand()
+{
+    if (enginecompatibilitymode == ENGINE_19941230)
+        return randomseed = ((uint32_t)randomseed * 21 + 1) & 65535;
+    return seed_krand(&randomseed);
+}
+
+#if KRANDDEBUG
+int32_t krand(void);
+#else
+static FORCE_INLINE int32_t krand(void) { return engineKrand(); }
+#endif
+
+// Install host-endian gameplay tables without replacing the renderer's generated tables.
+void engineSet19941230Tables(int16_t const (&sine)[2048], int16_t const (&angles)[320]);
+int16_t const (&engineGetSineTable())[2048];
+
 EXTERN int32_t crctab16[256];
 
 EXTERN int32_t duke64;

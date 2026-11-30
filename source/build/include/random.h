@@ -23,16 +23,6 @@ extern int32_t randomseed;
 extern uint32_t wrandomseed;
 #endif
 
-#if !KRANDDEBUG
-static FORCE_INLINE int32_t krand(void)
-{
-    randomseed = (randomseed * 1664525ul) + 221297ul;
-    return ((uint32_t) randomseed)>>16;
-}
-#else
-int32_t    krand(void);
-#endif
-
 static FORCE_INLINE int32_t seed_krand(int32_t* seed)
 {
     *seed = (*seed * 1664525ul) + 221297ul;
