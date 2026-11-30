@@ -23,7 +23,7 @@ int app_main(int argc, char const *const *argv)
         if (!strcmp(argv[i], "--map-view") || !strcmp(argv[i], "--capture") || argv[i][0] != '-')
             return lameduke::runMapViewer(argc, argv);
         if (!strcmp(argv[i], "--assets") || !strcmp(argv[i], "--data") ||
-            !strcmp(argv[i], "--userdir") || !strcmp(argv[i], "--exec") || !strcmp(argv[i], "--smoke"))
+            !strcmp(argv[i], "--userdir") || !strcmp(argv[i], "--exec") || !strcmp(argv[i], "--smoke") || !strcmp(argv[i], "-map"))
             ++i;
     }
 

@@ -11415,7 +11415,8 @@ static FORCE_INLINE int32_t have_maptext(void)
     return (mapversion >= 10);
 }
 
-static int enginePrepareLoadBoard(buildvfs_kfd fil, vec3_t *dapos, int16_t *daang, int16_t *dacursectnum)
+static int enginePrepareLoadBoard(buildvfs_kfd fil, vec3_t *dapos, int16_t *daang, int16_t *dacursectnum,
+                                  int16_t *rawang = nullptr)
 {
     initspritelists();
 #ifdef USE_MIMALLOC
@@ -11446,7 +11447,10 @@ static int enginePrepareLoadBoard(buildvfs_kfd fil, vec3_t *dapos, int16_t *daan
         if (kread_and_test(fil, &dapos->z, 4)) return -1;
         dapos->z = B_LITTLE32(dapos->z);
         if (kread_and_test(fil, daang, 2)) return -1;
-        *daang = B_LITTLE16(*daang) & 2047;
+        *daang = B_LITTLE16(*daang);
+        if (rawang)
+            *rawang = *daang;
+        *daang &= 2047;
         if (kread_and_test(fil, dacursectnum, 2)) return -1;
         *dacursectnum = B_LITTLE16(*dacursectnum);
     }
@@ -11962,11 +11966,14 @@ skip_reading_mapbin:
 // loadboardv5/6
 //
 #include "engine_oldmap.h"
+#include "buildv5.h"
 
 // Powerslave uses v6
 // Witchaven 1 and TekWar and LameDuke use v5
-int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos, int16_t *daang, int16_t *dacursectnum)
+int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos, int16_t *daang, int16_t *dacursectnum,
+                            v5board_t *v5board)
 {
+    Bassert(!v5board || enginecompatibilitymode == ENGINE_19941230);
     buildvfs_kfd fil;
 
     if ((fil = kopen4load(filename, fromwhere)) == buildvfs_kfd_invalid)
@@ -11980,13 +11987,18 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
 
     mapversion = B_LITTLE32(mapversion);
 
-    if (mapversion != 5L && mapversion != 6L)
+    if (mapversion != 5L && (mapversion != 6L || v5board))
     {
         kclose(fil);
         return -2;
     }
 
-    if (enginePrepareLoadBoard(fil, dapos, daang, dacursectnum))
+    if (v5board)
+    {
+        *v5board = {};
+        v5board->loaded = true;
+    }
+    if (enginePrepareLoadBoard(fil, dapos, daang, dacursectnum, v5board ? &v5board->ang : nullptr))
         goto error;
 
     if (kread_and_test(fil, &numsectors, sizeof(int16_t)))
@@ -12001,6 +12013,14 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
         numwalls   = 0;
         kclose(fil);
         return -1;
+    }
+
+    if (v5board)
+    {
+        v5board->start = *dapos;
+        v5board->loadedAng = *daang;
+        v5board->sect = *dacursectnum;
+        v5board->sectors.resize(numsectors);
     }
 
     switch (mapversion)
@@ -12029,6 +12049,16 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
 
                 convertv5sectv6(&v5sect, &v6sect);
                 convertv6sectv7(&v6sect, &sector[i]);
+                if (v5board)
+                {
+                    uint8_t const ceilingHeight = v5sect.ceilingstat & 2;
+                    uint8_t const floorHeight = v5sect.floorstat & 2;
+                    v5board->sectors[i] = {v5sect.ceilingheinum, v5sect.floorheinum, ceilingHeight, floorHeight,
+                                           int16_t(v5sect.wallptr), int16_t(v5sect.wallnum)};
+                    sector[i].ceilingstat = uint8_t(v5sect.ceilingstat) & ~2u;
+                    sector[i].floorstat = uint8_t(v5sect.floorstat) & ~2u;
+                    sector[i].ceilingheinum = sector[i].floorheinum = 0;
+                }
             }
             break;
         }
@@ -12074,6 +12104,9 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
         if ((unsigned)sector[i].wallnum > (unsigned)(numwalls-sector[i].wallptr)) goto error;
     }
 
+    if (v5board)
+        v5board->walls.resize(numwalls);
+
     switch (mapversion)
     {
         case 5:
@@ -12102,6 +12135,8 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
 
                 convertv5wallv6(&v5wall, &v6wall, i);
                 convertv6wallv7(&v6wall, &wall[i]);
+                if (v5board)
+                    v5board->walls[i] = {v5wall.nextsector2, v5wall.nextwall2, v5wall.point2};
             }
             break;
         }
@@ -12211,7 +12246,15 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
 
     int const pos = ktell(fil), len = kfilelength(fil);
 
-    if (pos != len)
+    if (v5board)
+    {
+        if (pos < 0 || len < pos)
+            goto error;
+        v5board->tail.resize(len - pos);
+        if (len != pos && kread_and_test(fil, v5board->tail.data(), len - pos))
+            goto error;
+    }
+    else if (pos != len)
         LOG_F(WARNING, "Ignoring %d bytes of unknown data appended to map file. Saving changes to this file will result in loss of this data.", len - pos);
 
     kclose(fil);
@@ -12219,7 +12262,108 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
 
     g_loadedMapVersion = mapversion;
 
-    return engineFinishLoadBoard(dapos, dacursectnum, numsprites, 0);
+#ifdef YAX_ENABLE
+    if (v5board)
+        yax_update(1);
+#endif
+    int const result = engineFinishLoadBoard(dapos, dacursectnum, numsprites, 0);
+    if (v5board)
+        v5board->loadedSect = *dacursectnum;
+    return result;
+}
+
+
+// Save the original v5 record layout, including fields without a modern Build equivalent.
+int32_t engineSaveBoardV5(const char *filename, const vec3_t *dapos, int16_t daang, int16_t dacursectnum,
+                          const v5board_t &v5board)
+{
+    Bassert(enginecompatibilitymode == ENGINE_19941230);
+
+    auto const fil = buildvfs_open_write(filename);
+    if (fil == buildvfs_fd_invalid)
+    {
+        LOG_F(ERROR, "Couldn't open file %s for writing: %s.", filename, strerror(errno));
+        return -1;
+    }
+
+    bool ok = true;
+    auto const writeRecord = [&](auto const &value) {
+        ok = ok && buildvfs_write(fil, &value, sizeof(value)) == sizeof(value);
+    };
+
+    if (daang == v5board.loadedAng)
+        daang = v5board.ang;
+    if (dacursectnum == v5board.loadedSect && dapos->x == v5board.start.x && dapos->y == v5board.start.y)
+        dacursectnum = v5board.sect;
+    writeRecord(B_LITTLE32(5));
+    writeRecord(B_LITTLE32(dapos->x));
+    writeRecord(B_LITTLE32(dapos->y));
+    writeRecord(B_LITTLE32(dapos->z));
+    writeRecord(B_LITTLE16(daang));
+    writeRecord(B_LITTLE16(dacursectnum));
+    writeRecord(B_LITTLE16(numsectors));
+
+    for (int i = 0; i < numsectors; ++i)
+    {
+        auto const &s = sector[i];
+        auto const v5 = i < (int)v5board.sectors.size() ? v5board.sectors[i] : v5board_t::sector_t{};
+        sectortypev5 const record = {
+            B_LITTLE16(s.wallptr), B_LITTLE16(s.wallnum),
+            B_LITTLE16(s.ceilingpicnum), B_LITTLE16(s.floorpicnum),
+            B_LITTLE16(v5.ceilingheinum), B_LITTLE16(v5.floorheinum),
+            B_LITTLE32(s.ceilingz), B_LITTLE32(s.floorz), s.ceilingshade, s.floorshade,
+            char(s.ceilingxpanning), char(s.floorxpanning), char(s.ceilingypanning), char(s.floorypanning),
+            char((s.ceilingstat & ~2u) | v5.ceilingheightmap), char((s.floorstat & ~2u) | v5.floorheightmap),
+            char(s.ceilingpal), char(s.floorpal), char(s.visibility),
+            B_LITTLE16(s.lotag), B_LITTLE16(s.hitag), B_LITTLE16(s.extra)
+        };
+        writeRecord(record);
+    }
+
+    writeRecord(B_LITTLE16(numwalls));
+    for (int i = 0; i < numwalls; ++i)
+    {
+        auto const &w = wall[i];
+        auto const v5 = i < (int)v5board.walls.size() ? v5board.walls[i] : v5board_t::wall_t{-1, -1, -1};
+        walltypev5 const record = {
+            B_LITTLE32(w.x), B_LITTLE32(w.y), B_LITTLE16(w.point2), B_LITTLE16(w.picnum), B_LITTLE16(w.overpicnum),
+            w.shade, int16_t(B_LITTLE16(w.cstat)), char(w.xrepeat), char(w.yrepeat), char(w.xpanning), char(w.ypanning),
+            B_LITTLE16(w.nextsector), B_LITTLE16(w.nextwall),
+            B_LITTLE16(v5.nextsector), B_LITTLE16(v5.nextwall),
+            B_LITTLE16(w.lotag), B_LITTLE16(w.hitag), B_LITTLE16(w.extra)
+        };
+        writeRecord(record);
+    }
+
+    writeRecord(B_LITTLE16(int16_t(Numsprites)));
+    for (int i = 0; i < MAXSPRITES; ++i)
+    {
+        auto const &s = sprite[i];
+        if (s.statnum == MAXSTATUS)
+            continue;
+        spritetypev5 const record = {
+            B_LITTLE32(s.x), B_LITTLE32(s.y), B_LITTLE32(s.z), char(s.cstat), s.shade, char(s.xrepeat), char(s.yrepeat),
+            B_LITTLE16(s.picnum), B_LITTLE16(s.ang), B_LITTLE16(s.xvel), B_LITTLE16(s.yvel), B_LITTLE16(s.zvel),
+            B_LITTLE16(s.owner), B_LITTLE16(s.sectnum), B_LITTLE16(s.statnum),
+            B_LITTLE16(s.lotag), B_LITTLE16(s.hitag), B_LITTLE16(s.extra)
+        };
+        writeRecord(record);
+    }
+    if (!v5board.tail.empty())
+        ok = ok && buildvfs_write(fil, v5board.tail.data(), v5board.tail.size()) == (int64_t)v5board.tail.size();
+
+    int const closeResult = buildvfs_close(fil);
+#ifdef USE_PHYSFS
+    ok = ok && closeResult != 0;
+#else
+    ok = ok && closeResult == 0;
+#endif
+    if (!ok)
+    {
+        LOG_F(ERROR, "Couldn't write v5 map %s.", filename);
+        return -1;
+    }
+    return 0;
 }
 
 

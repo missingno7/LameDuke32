@@ -1710,7 +1710,11 @@ int32_t loaddefinitionsfile(const char *fn);
 
 // if loadboard() fails with -2 return, try loadoldboard(). if it fails with
 // -2, board is dodgy
-int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos, int16_t *daang, int16_t *dacursectnum);
+struct v5board_t;
+int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos, int16_t *daang, int16_t *dacursectnum,
+                            v5board_t *v5board = nullptr);
+int32_t engineSaveBoardV5(const char *filename, const vec3_t *dapos, int16_t daang, int16_t dacursectnum,
+                          const v5board_t &v5board);
 
 #ifdef __cplusplus
 }

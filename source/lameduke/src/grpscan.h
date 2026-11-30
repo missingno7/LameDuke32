@@ -23,6 +23,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #ifndef grpscan_h_
 #define grpscan_h_
 
+namespace lameduke
+{
 typedef struct grpfile_t {
     char *filename; // absolute directory containing the loose game files
     struct grpfile_t *next;
@@ -34,5 +36,6 @@ extern grpfile_t const *g_selectedGrp;
 grpfile_t const *AddGroup(const char *directory);
 void ScanGroups(const char *requested, const char *configured);
 void FreeGroups(void);
+}
 
 #endif
