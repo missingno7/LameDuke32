@@ -1126,6 +1126,9 @@ static FORCE_INLINE int32_t krand(void) { return engineKrand(); }
 // Install host-endian gameplay tables without replacing the renderer's generated tables.
 void engineSet19941230Tables(int16_t const (&sine)[2048], int16_t const (&angles)[320]);
 int16_t const (&engineGetSineTable())[2048];
+// Scope the historical Classic candidate feed to a logical view.
+void renderSet19941230Logical(bool enabled);
+char const *renderGet19941230SpritePalettes();
 
 EXTERN int32_t crctab16[256];
 
@@ -1375,6 +1378,9 @@ void   getzrange(const vec3_t *pos, int16_t sectnum, int32_t *ceilz, int32_t *ce
 extern vec2_t hitscangoal;
 int32_t   hitscan(const vec3_t *sv, int16_t sectnum, int32_t vx, int32_t vy, int32_t vz,
                   hitdata_t *hitinfo, uint32_t cliptype) ATTRIBUTE((nonnull(1,6)));
+// Some early callers passed the same address for the hit sector and sprite.
+int32_t hitscanAliased19941230(vec3_t const *pos, int16_t sectnum, int32_t vx, int32_t vy, int32_t vz,
+                              hitdata_t *hit);
 void   neartag(int32_t xs, int32_t ys, int32_t zs, int16_t sectnum, int16_t ange,
                int16_t *neartagsector, int16_t *neartagwall, int16_t *neartagsprite,
                int32_t *neartaghitdist, int32_t neartagrange, uint8_t tagsearch,
@@ -1529,6 +1535,7 @@ int32_t deletesprite(int16_t spritenum);
 
 int32_t   changespritesect(int16_t spritenum, int16_t newsectnum);
 int32_t   changespritestat(int16_t spritenum, int16_t newstatnum);
+int16_t   headspritesect_19941230(int16_t sectnum);
 int32_t   setsprite(int16_t spritenum, const vec3_t *) ATTRIBUTE((nonnull(2)));
 int32_t   setspritez(int16_t spritenum, const vec3_t *) ATTRIBUTE((nonnull(2)));
 

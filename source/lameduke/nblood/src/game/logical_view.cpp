@@ -16,7 +16,6 @@ const ld_render_target idleTarget = {LD_CLASSIC_WIDTH, LD_CLASSIC_HEIGHT, LD_CLA
 int16_t indices[LD_MAXSPRITES], picnums[LD_MAXSPRITES];
 char palettes[LD_MAXSPRITES];
 uint8_t flags[LD_MAXSPRITES];
-int32_t depths[LD_MAXSPRITES];
 int candidateCount;
 
 void beginView(const ld_view_pass &pass)
@@ -31,6 +30,16 @@ void beginView(const ld_view_pass &pass)
     ::totalclock = totalclock;
     memset(::gotpic, 0, sizeof(::gotpic));
 }
+
+void publishTiles(ld_render_visibility &seen)
+{
+    seen = {};
+    memcpy(seen.tiles, ::gotpic, sizeof seen.tiles);
+    for (unsigned i = 0; i < sizeof seen.tiles; ++i)
+        frameSeen.tiles[i] |= seen.tiles[i];
+    ld_render_effect_visibility(&seen);
+    memset(::gotpic, 0, sizeof(::gotpic));
+}
 }
 
 ld_render_sprites ld_render_current_sprites()
@@ -43,17 +52,15 @@ void ld_render_pass(ld_view_pass *pass, int logical, int)
     if (!logical)
         return;
     pass->clock = ld_render_effect_clock();
-    if ((unsigned)pass->sector >= (unsigned)numsectors)
-        return;
-
     beginView(*pass);
+    renderSet19941230Logical(true);
+    spritesortcnt = 0;
     ::drawrooms(pass->x, pass->y, pass->z, pass->angle, pass->horizon, pass->sector);
+    publishTiles(pass->rooms);
 
     // Shared candidates carry the persistent sprite ID in owner. The
     // legacy effect stream owns the palette, animation and flip updates.
     candidateCount = 0;
-    int16_t const sine = sintable[pass->angle & 2047];
-    int16_t const cosine = sintable[(pass->angle + 512) & 2047];
     for (int i = 0; i < spritesortcnt; ++i)
     {
         auto const &candidate = tsprite[i];
@@ -66,10 +73,10 @@ void ld_render_pass(ld_view_pass *pass, int logical, int)
         picnums[j] = candidate.picnum;
         flags[j] = uint8_t(sprite[index].cstat);
         palettes[j] = (sect.ceilingstat & 1) ? sect.ceilingpal : sect.floorpal;
-        depths[j] = ((candidate.x - pass->x)*cosine + (candidate.y - pass->y)*sine) >> 6;
     }
 
     auto const view = ld_render_current_sprites();
+    ld_render_effect_sprite_palettes(palettes, candidateCount);
     ld_render_effect_visible_sprites(pass->angle, &view);
     for (int i = 0, j = 0; i < spritesortcnt; ++i)
     {
@@ -81,24 +88,13 @@ void ld_render_pass(ld_view_pass *pass, int logical, int)
         candidate.cstat = flags[j] & 63;
         ++j;
     }
-    renderDrawMasks();
-
-    // The historical trace exposes the candidate palette list after the
-    // depth sort. Keep this observation separate from shared mask sorting.
-    for (int gap = candidateCount >> 1; gap > 0; gap >>= 1)
-        for (int i = 0; i < candidateCount-gap; ++i)
-            for (int j = i; j >= 0 && depths[j] > depths[j+gap]; j -= gap)
-            {
-                std::swap(depths[j], depths[j+gap]);
-                std::swap(palettes[j], palettes[j+gap]);
-            }
     ld_render_effect_sprite_palettes(palettes, candidateCount);
+    renderDrawMasks();
+    publishTiles(pass->masks);
 
-    ld_render_visibility seen{};
-    memcpy(seen.tiles, ::gotpic, sizeof seen.tiles);
-    for (unsigned i = 0; i < sizeof seen.tiles; ++i)
-        frameSeen.tiles[i] |= seen.tiles[i];
-    ld_render_effect_visibility(&seen);
+    ld_render_effect_sprite_palettes(renderGet19941230SpritePalettes(), candidateCount);
+    renderSet19941230Logical(false);
+
     renderRestoreTarget();
 }
 

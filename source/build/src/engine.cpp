@@ -1706,19 +1706,65 @@ int32_t renderAddTsprite(int16_t z, int16_t sectnum)
     return 0;
 }
 
+static bool classicLogical_19941230;
+static int32_t classicHorizon_19941230;
+static int32_t classicSpriteDepth_19941230[MAXSPRITESONSCREEN];
+static int32_t classicSpriteX_19941230[MAXSPRITESONSCREEN];
+static char classicSpritePal_19941230[MAXSPRITESONSCREEN];
+
+void renderSet19941230Logical(bool enabled)
+{
+    classicLogical_19941230 = enabled && enginecompatibilitymode == ENGINE_19941230
+                              && videoGetRenderMode() == REND_CLASSIC;
+}
+
+char const *renderGet19941230SpritePalettes()
+{
+    return classicSpritePal_19941230;
+}
+
+static bool classicAddSprite_19941230(int16_t index, int16_t sectnum, vec2_t delta)
+{
+    auto const spr = (uspriteptr_t)&sprite[index];
+    int32_t const depth = int32_t(uint32_t(delta.x)*cosglobalang + uint32_t(delta.y)*singlobalang) >> 6;
+    if (depth <= 1024 && !(spr->cstat & 48))
+        return false;
+
+    int const slot = spritesortcnt;
+    if (renderAddTsprite(index, sectnum))
+        return true;
+
+    classicSpriteDepth_19941230[slot] = depth;
+    if (depth > 1024)
+    {
+        int32_t const lateral = int32_t(uint32_t(delta.y)*cosglobalang - uint32_t(delta.x)*singlobalang) >> 6;
+        classicSpriteX_19941230[slot] = (xdimen << 7) + scale(lateral, xdimen << 7, depth);
+    }
+    return false;
+}
+
 static FORCE_INLINE vec2_t get_rel_coords(int32_t const x, int32_t const y)
 {
+    if (classicLogical_19941230)
+        return { int32_t(uint32_t(dmulscale14(y, cosglobalang, -x, singlobalang)) << 8),
+                 int32_t(uint32_t(dmulscale14(x, cosglobalang, y, singlobalang)) << 8) };
     return { dmulscale6(y, cosglobalang, -x, singlobalang),
              dmulscale6(x, cosviewingrangeglobalang, y, sinviewingrangeglobalang) };
 }
 
 // Note: the returned y coordinates are not actually screen coordinates, but
 // potentially clipped player-relative y coordinates.
-static int get_screen_coords(const vec2_t &p1, const vec2_t &p2,
+static int get_screen_coords(vec2_t p1, vec2_t p2,
                              int32_t *sx1ptr, int32_t *sy1ptr,
                              int32_t *sx2ptr, int32_t *sy2ptr)
 {
     int32_t sx1, sy1, sx2, sy2;
+    int const minDepth = classicLogical_19941230 ? 1 : 256;
+    if (classicLogical_19941230)
+    {
+        p1 = { p1.x >> 8, p1.y >> 8 };
+        p2 = { p2.x >> 8, p2.y >> 8 };
+    }
 
     // First point.
 
@@ -1747,7 +1793,7 @@ static int get_screen_coords(const vec2_t &p1, const vec2_t &p2,
         sy1 = p1.y + scale(p2.y-p1.y, p1.x+p1.y, tempint);
     }
 
-    if (sy1 < 256)
+    if (sy1 < minDepth)
         return 0;
 
     // Second point.
@@ -1776,11 +1822,13 @@ static int get_screen_coords(const vec2_t &p1, const vec2_t &p2,
         sy2 = p1.y + scale(p2.y-p1.y, p1.y-p1.x, tempint);
     }
 
-    if (sy2 < 256 || sx1 > sx2)
+    if (sy2 < minDepth || sx1 > sx2)
         return 0;
 
-    *sx1ptr = sx1; *sy1ptr = sy1;
-    *sx2ptr = sx2; *sy2ptr = sy2;
+    *sx1ptr = sx1;
+    *sx2ptr = sx2;
+    *sy1ptr = classicLogical_19941230 ? int32_t(uint32_t(sy1) << 8) : sy1;
+    *sy2ptr = classicLogical_19941230 ? int32_t(uint32_t(sy2) << 8) : sy2;
 
     return 1;
 }
@@ -1822,11 +1870,16 @@ static void classicScanSector(int16_t startsectnum)
         {
             auto const spr = (uspriteptr_t)&sprite[i];
 
+            if (classicLogical_19941230)
+            {
+                if (classicAddSprite_19941230(i, sectnum, {spr->x-globalposx, spr->y-globalposy}))
+                    break;
+                continue;
+            }
             if (((spr->cstat & 0x8000) && !showinvisibility) || spr->xrepeat == 0 || spr->yrepeat == 0)
                 continue;
 
             vec2_t const s = { spr->x-globalposx, spr->y-globalposy };
-
             if ((spr->cstat & CSTAT_SPRITE_ALIGNMENT) || ((coord_t)s.x*cosglobalang+(coord_t)s.y*singlobalang > 0))
                 if ((spr->cstat & (CSTAT_SPRITE_ONE_SIDED|CSTAT_SPRITE_ALIGNMENT)) != (CSTAT_SPRITE_ONE_SIDED|CSTAT_SPRITE_ALIGNMENT_WALL) || dmulscale6(sintable[(spr->ang+512)&2047],-s.x, sintable[spr->ang&2047],-s.y) > 0)
                     if (renderAddTsprite(i, sectnum))
@@ -1873,11 +1926,13 @@ static void classicScanSector(int16_t startsectnum)
 #ifdef YAX_ENABLE
                         yax_globallev == YAX_MAXDRAWS &&
 #endif
-                        ((uint64_t)tempint+262144) < 524288)  // BXY_MAX?
+                        ((uint64_t)tempint+262144) < 524288 &&
+                        (!classicLogical_19941230 || tempint != -262144))  // BXY_MAX?
                         if (mulscale5(tempint,tempint) <= (x2-x1)*(x2-x1)+(y2-y1)*(y2-y1))
                         {
                             sectorborder[sectorbordercnt++] = nextsectnum;
-                            bitmap_set(gotsector, nextsectnum);
+                            if (!classicLogical_19941230)
+                                bitmap_set(gotsector, nextsectnum);
                         }
                 }
 #endif
@@ -1888,7 +1943,12 @@ static void classicScanSector(int16_t startsectnum)
                 goto skipitaddwall;
 
             // If wall's NOT facing you
-            if (dmulscale32(p1.x, p2.y, -p2.x, p1.y) >= 0)
+            if (classicLogical_19941230)
+            {
+                if (int32_t(uint32_t(p1.x >> 8)*(p2.y >> 8)) > int32_t(uint32_t(p2.x >> 8)*(p1.y >> 8)))
+                    goto skipitaddwall;
+            }
+            else if (dmulscale32(p1.x, p2.y, -p2.x, p1.y) >= 0)
                 goto skipitaddwall;
 
             if (numscans >= MAXWALLSB-1)
@@ -2233,27 +2293,31 @@ int32_t wallfront(int32_t l1, int32_t l2)
     vec2_t const l1p2vect = wall[wall[thewall[l1]].point2].xy;
     vec2_t const l2vect   = wall[thewall[l2]].xy;
     vec2_t const l2p2vect = wall[wall[thewall[l2]].point2].xy;
-    vec2_t d = { l1p2vect.x - l1vect.x, l1p2vect.y - l1vect.y };
-    int32_t t1 = dmulscale2(l2vect.x-l1vect.x, d.y, -d.x, l2vect.y-l1vect.y); //p1(l2) vs. l1
-    int32_t t2 = dmulscale2(l2p2vect.x-l1vect.x, d.y, -d.x, l2p2vect.y-l1vect.y); //p2(l2) vs. l1
+    vec2_t const view = { globalposx, globalposy };
+    auto side = [](vec2_t v, vec2_t edge)
+    {
+        return classicLogical_19941230 ? cross_19941230(v, edge) : dmulscale2(v.x, edge.y, -edge.x, v.y);
+    };
+
+    vec2_t d = l1p2vect - l1vect;
+    int32_t t1 = side(l2vect - l1vect, d);
+    int32_t t2 = side(l2p2vect - l1vect, d);
 
     if (t1 == 0) { if (t2 == 0) return -1; t1 = t2; }
     if (t2 == 0) t2 = t1;
 
     if ((t1^t2) >= 0) //pos vs. l1
-        return (dmulscale2(globalposx-l1vect.x, d.y, -d.x, globalposy-l1vect.y) ^ t1) >= 0;
+        return (side(view - l1vect, d) ^ t1) >= 0;
 
-    d.x = l2p2vect.x-l2vect.x;
-    d.y = l2p2vect.y-l2vect.y;
-
-    t1 = dmulscale2(l1vect.x-l2vect.x, d.y, -d.x, l1vect.y-l2vect.y); //p1(l1) vs. l2
-    t2 = dmulscale2(l1p2vect.x-l2vect.x, d.y, -d.x, l1p2vect.y-l2vect.y); //p2(l1) vs. l2
+    d = l2p2vect - l2vect;
+    t1 = side(l1vect - l2vect, d);
+    t2 = side(l1p2vect - l2vect, d);
 
     if (t1 == 0) { if (t2 == 0) return -1; t1 = t2; }
     if (t2 == 0) t2 = t1;
 
     if ((t1^t2) >= 0) //pos vs. l2
-        return (dmulscale2(globalposx-l2vect.x,d.y,-d.x,globalposy-l2vect.y) ^ t1) < 0;
+        return (side(view - l2vect, d) ^ t1) < 0;
 
     return -2;
 }
@@ -2344,11 +2408,14 @@ static inline int32_t bunchfront(int32_t b1, int32_t b2)
     if (x1b1 >= x1b2)
     {
         for (; xb2[b2f] < x1b1; b2f = bunchp2[b2f]) { }
+        if (classicLogical_19941230)
+            return wallfront(b2f, b1f) == 0 ? 1 : 0;
         return wallfront(b1f, b2f);
     }
 
     for (; xb2[b1f] < x1b2; b1f = bunchp2[b1f]) { }
-    return wallfront(b1f, b2f);
+    int const front = wallfront(b1f, b2f);
+    return classicLogical_19941230 ? (front != 0) : front;
 }
 
 
@@ -2570,8 +2637,78 @@ typedef int32_t zint_t;
 //
 // owallmost (internal)
 //
+// The early Classic frustum clips in whole depth units and computes the
+// crossing on the unclipped wall. Keep the raster coordinates relative to
+// the shared viewport while testing the original 200-row logical canvas.
+static int32_t classicWallMost_19941230(int16_t *most, int scan, int32_t z)
+{
+    int const top = 100 - (ydimen >> 1);
+    int const clipTop = -classicHorizon_19941230;
+    int const clipBottom = 200 - classicHorizon_19941230;
+    int const x1 = xb1[scan], x2 = xb2[scan];
+    int const y1 = yb1[scan] >> 8, y2 = yb2[scan] >> 8;
+    int32_t const dz = int32_t(uint32_t(z) << 3);
+    int const above = (dz < clipTop*y1) | ((dz < clipTop*y2) << 1);
+    int const below = (dz > clipBottom*y1) | ((dz > clipBottom*y2) << 1);
+    int const bad = above | (below << 2);
+    int const verticalScale = scale(xdimen, 65536, 320);
+
+    auto interpolate = [&](int left, int right, int leftDepth, int rightDepth)
+    {
+        if (right < left || leftDepth <= 0 || rightDepth <= 0)
+            return;
+        int const start = mulscale16(divscale19(z, leftDepth), verticalScale);
+        int const end = mulscale16(divscale19(z, rightDepth), verticalScale);
+        int const step = (end - start) / (right - left + 1);
+        qinterpolatedown16short((intptr_t)&most[left], right - left + 1, start + (globalhoriz << 16), step);
+    };
+
+    if (above == 3 || below == 3)
+    {
+        std::fill(most+x1, most+x2+1, above == 3 ? -top : 200-top);
+        return bad;
+    }
+
+    if (bad)
+    {
+        int const boundary = above ? clipTop : clipBottom;
+        int const clipY = above ? -top : 200-top;
+        int const side = above ? above : below;
+        int const wallDepth = ry1[scan] >> 8;
+        int const depthSpan = (ry2[scan] >> 8) - wallDepth;
+        if (boundary != 0 && depthSpan != 0)
+        {
+            int const depth = dz / boundary;
+            if (depth > 0)
+            {
+                int const wallX = rx1[scan] >> 8;
+                int const lateral = wallX + scale(depth - wallDepth, (rx2[scan] >> 8) - wallX, depthSpan);
+                int const cross = clamp(halfxdimen + scale(lateral, halfxdimen, depth) - (lateral > 0), x1, x2);
+                if (side == 2)
+                {
+                    interpolate(x1, cross, y1, depth);
+                    std::fill(most+cross+1, most+x2+1, clipY);
+                }
+                else
+                {
+                    std::fill(most+x1, most+cross, clipY);
+                    interpolate(cross, x2, depth, y2);
+                }
+                most[cross] = above ? max<int>(most[cross], clipY) : min<int>(most[cross], clipY);
+                return bad;
+            }
+        }
+    }
+
+    interpolate(x1, x2, y1, y2);
+    return bad;
+}
+
 static int32_t owallmost(int16_t *mostbuf, int32_t w, zint_t z)
 {
+    if (classicLogical_19941230)
+        return classicWallMost_19941230(mostbuf, w, z);
+
     z <<= 7;
     const zint_t s1 = mulscale20z(globaluclip,yb1[w]), s2 = mulscale20z(globaluclip,yb2[w]);
     const zint_t s3 = mulscale20z(globaldclip,yb1[w]), s4 = mulscale20z(globaldclip,yb2[w]);
@@ -4617,7 +4754,7 @@ static void classicDrawBunches(int32_t bunch)
     {
         const int32_t x1 = xb1[z], x2 = xb2[z];
 
-        if (umost[x2] >= dmost[x2])
+        if (!classicLogical_19941230 && umost[x2] >= dmost[x2])
         {
             for (x=x1; x<x2; x++)
                 if (umost[x] < dmost[x])
@@ -4685,7 +4822,7 @@ static void classicDrawBunches(int32_t bunch)
             getzsofslope((int16_t)nextsectnum,wall[wal->point2].x,wall[wal->point2].y,&cz[3],&fz[3]);
             getzsofslope((int16_t)nextsectnum,globalposx,globalposy,&cz[4],&fz[4]);
 
-            if ((wal->cstat&48) == 16)
+            if (classicLogical_19941230 ? (wal->cstat&16) : (wal->cstat&48) == 16)
                 maskwall[maskwallcnt++] = z;
 
             if (((sec->ceilingstat&1) == 0) || ((nextsec->ceilingstat&1) == 0))
@@ -4693,7 +4830,7 @@ static void classicDrawBunches(int32_t bunch)
                 if ((cz[2] <= cz[0]) && (cz[3] <= cz[1]))
                 {
 //                    if (globparaceilclip)
-                    if (getceilzofslope(sectnum, globalposx, globalposy) <= globalposz)
+                    if (classicLogical_19941230 || getceilzofslope(sectnum, globalposx, globalposy) <= globalposz)
                         for (x=x1; x<=x2; x++)
                             if (uplc[x] > umost[x])
                                 if (umost[x] <= dmost[x])
@@ -4704,9 +4841,12 @@ static void classicDrawBunches(int32_t bunch)
                 }
                 else
                 {
-                    wallmost(dwall,z,nextsectnum,(uint8_t)0);
+                    if (classicLogical_19941230)
+                        owallmost(dwall, z, min(cz[2], fz[0]) - globalposz);
+                    else
+                        wallmost(dwall,z,nextsectnum,(uint8_t)0);
 
-                    if ((cz[2] > fz[0]) || (cz[3] > fz[1]))
+                    if (!classicLogical_19941230 && ((cz[2] > fz[0]) || (cz[3] > fz[1])))
                         for (i=x1; i<=x2; i++) if (dwall[i] > dplc[i]) dwall[i] = dplc[i];
 
                     if (searchit == 2 && (searchx >= x1 && searchx <= x2))
@@ -4804,7 +4944,7 @@ static void classicDrawBunches(int32_t bunch)
                 if ((fz[2] >= fz[0]) && (fz[3] >= fz[1]))
                 {
 //                    if (globparaflorclip)
-                    if (getflorzofslope(sectnum, globalposx, globalposy) >= globalposz)
+                    if (classicLogical_19941230 || getflorzofslope(sectnum, globalposx, globalposy) >= globalposz)
                         for (x=x1; x<=x2; x++)
                             if (dplc[x] < dmost[x])
                                 if (umost[x] <= dmost[x])
@@ -4815,9 +4955,12 @@ static void classicDrawBunches(int32_t bunch)
                 }
                 else
                 {
-                    wallmost(uwall,z,nextsectnum,(uint8_t)1);
+                    if (classicLogical_19941230)
+                        owallmost(uwall, z, max(fz[2], cz[0]) - globalposz);
+                    else
+                        wallmost(uwall,z,nextsectnum,(uint8_t)1);
 
-                    if ((fz[2] < cz[0]) || (fz[3] < cz[1]))
+                    if (!classicLogical_19941230 && ((fz[2] < cz[0]) || (fz[3] < cz[1])))
                         for (i=x1; i<=x2; i++) if (uwall[i] < uplc[i]) uwall[i] = uplc[i];
 
                     if (searchit == 2 && (searchx >= x1 && searchx <= x2))
@@ -9594,6 +9737,14 @@ int32_t renderDrawRoomsQ16(int32_t daposx, int32_t daposy, int32_t daposz,
 
     set_globalpos(daposx, daposy, daposz);
     set_globalang(daang);
+    if (classicLogical_19941230)
+    {
+        auto const &sine = engineGetSineTable();
+        cosglobalang = sine[(globalang+512)&2047];
+        singlobalang = sine[globalang];
+        cosviewingrangeglobalang = mulscale16(cosglobalang, viewingrange);
+        sinviewingrangeglobalang = mulscale16(singlobalang, viewingrange);
+    }
 
     global100horiz = dahoriz;
 
@@ -9601,6 +9752,12 @@ int32_t renderDrawRoomsQ16(int32_t daposx, int32_t daposy, int32_t daposz,
     // normalization by viewingrange so that center-of-aim doesn't depend on it
     qglobalhoriz = mulscale16(dahoriz-F16(100), divscale16(xdimenscale, viewingrange))+fix16_from_int(ydimen>>1);
     globalhoriz = fix16_to_int(qglobalhoriz);
+    if (classicLogical_19941230)
+    {
+        classicHorizon_19941230 = fix16_to_int(dahoriz);
+        globalhoriz = (ydimen >> 1) + mulscale16(classicHorizon_19941230 - 100, scale(xdimen, 65536, 320));
+        qglobalhoriz = fix16_from_int(globalhoriz);
+    }
 
     globaluclip = (0-globalhoriz)*xdimscale;
     globaldclip = (ydimen-globalhoriz)*xdimscale;
@@ -9730,7 +9887,7 @@ int32_t renderDrawRoomsQ16(int32_t daposx, int32_t daposy, int32_t daposz,
     {
         i = globalcursectnum;
         updatesector(globalposx,globalposy,&globalcursectnum);
-        if (globalcursectnum < 0) globalcursectnum = i;
+        if (globalcursectnum < 0 && !classicLogical_19941230) globalcursectnum = i;
 
         // PK 20110123: I'm not sure what the line above is supposed to do, but 'i'
         //              *can* be negative, so let's just quit here in that case...
@@ -10318,6 +10475,43 @@ static int32_t GetCornerPoints(tspriteptr_t tspr, int32_t (&xx)[4], int32_t (&yy
 //
 // drawmasks
 //
+// The 1994 mask pass exposed the palette array after sorting and compacting
+// candidates behind each masked wall. Keep the same order in the logical feed.
+static void classicCollectSpritePalettes_19941230()
+{
+    struct candidate_t { int16_t index; int32_t x, depth; char pal; };
+    static candidate_t ordered[MAXSPRITESONSCREEN];
+    for (int i = 0; i < spritesortcnt; ++i)
+        ordered[i] = { tsprite[i].owner, classicSpriteX_19941230[i], classicSpriteDepth_19941230[i], char(tsprite[i].pal) };
+
+    for (int gap = spritesortcnt >> 1; gap > 0; gap >>= 1)
+        for (int i = 0; i < spritesortcnt-gap; ++i)
+            for (int j = i; j >= 0 && ordered[j].depth > ordered[j+gap].depth; j -= gap)
+                std::swap(ordered[j], ordered[j+gap]);
+
+    int remaining = spritesortcnt;
+    for (int m = maskwallcnt-1; m >= 0 && remaining; --m)
+    {
+        int const scan = maskwall[m];
+        auto const &w = wall[thewall[scan]];
+        vec2_t const edge = wall[w.point2].xy - w.xy;
+        auto behind = [&](int slot) { return cross_19941230(edge, sprite[ordered[slot].index].xy - w.xy) < 0; };
+        while (remaining && behind(remaining-1))
+            --remaining;
+        int output = 0;
+        for (int i = 0; i < remaining; ++i)
+        {
+            int const x = ordered[i].x >> 8;
+            if (x < xb1[scan] || x > xb2[scan] || !behind(i))
+                ordered[output++] = ordered[i];
+        }
+        remaining = output;
+    }
+
+    for (int i = 0; i < spritesortcnt; ++i)
+        classicSpritePal_19941230[i] = ordered[i].pal;
+}
+
 void renderDrawMasks(void)
 {
     MICROPROFILE_SCOPEI("Engine", EDUKE32_FUNCTION, MP_AUTO);
@@ -10341,6 +10535,9 @@ void renderDrawMasks(void)
 #else
 # define debugmask_add(dispidx, idx) do {} while (0)
 #endif
+    if (classicLogical_19941230)
+        classicCollectSpritePalettes_19941230();
+
     int32_t numSprites = spritesortcnt;
 
     if (isPolymost)

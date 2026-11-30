@@ -69,7 +69,7 @@ extern short camerasprite, camsprite, gamepaused, numplayers;
 
 extern unsigned char  visibility, option[];
 
-extern int32_t totalclock, lockclock, randomseed;
+extern int32_t totalclock, lockclock;
 extern short numanimwalls;
 
 extern void FX_StopAllSounds(void);
@@ -175,7 +175,7 @@ void spawn(int32_t j, short pn)
     switch (sprite[i].picnum) {
     case 1408:
         sprite[i].owner = -1;
-        ld_changespritestat(i, STAT_ACTOR);
+        changespritestat(i, STAT_ACTOR);
         break;
     case 1165:
         if (j >= 0) {
@@ -186,15 +186,15 @@ void spawn(int32_t j, short pn)
 
                 a = (short)(ps[p].ang - (krand() & 0x3F));
                 LD_ACTOR_SCALAR(hittype[i][0]) = krand() & 1;
-                sprite[i].x = sprite[j].x + (sintable[(a + 512) & 2047] >> 6);
-                sprite[i].y = (sintable[a & 2047] >> 6) + sprite[j].y;
+                sprite[i].x = sprite[j].x + (engineGetSineTable()[(a + 512) & 2047] >> 6);
+                sprite[i].y = (engineGetSineTable()[a & 2047] >> 6) + sprite[j].y;
                 sprite[i].z = sprite[j].z - 32 * ps[p].horiz + 4608;
                 sprite[i].zvel = (short)-(krand() & 0xFF);
             } else {
                 a = sprite[i].ang;
                 /* COMPILER_STEERED: evaluate the casing offset before the source x. */
-                sprite[i].x = (sintable[(a + 512) & 2047] >> 6) + sprite[j].x;
-                sprite[i].y = (sintable[a & 2047] >> 6) + sprite[j].y;
+                sprite[i].x = (engineGetSineTable()[(a + 512) & 2047] >> 6) + sprite[j].x;
+                sprite[i].y = (engineGetSineTable()[a & 2047] >> 6) + sprite[j].y;
                 sprite[i].z = sprite[j].z - 9216;
             }
             sprite[i].shade = -8;
@@ -202,7 +202,7 @@ void spawn(int32_t j, short pn)
             sprite[i].zvel = -192;
             sprite[i].xvel = 48;
             sprite[i].xrepeat = sprite[i].yrepeat = 5;
-            ld_changespritestat(i, STAT_MISC);
+            changespritestat(i, STAT_MISC);
         }
         break;
     case 1406:
@@ -215,12 +215,12 @@ void spawn(int32_t j, short pn)
             sprite[i].zvel = sprite[j].zvel;
             sprite[i].owner = j;
             sprite[i].z -= 0x2000;
-            ld_changespritestat(i, STAT_PROJECTILE);
+            changespritestat(i, STAT_PROJECTILE);
         }
         break;
     case 5:
         sprite[i].xrepeat = sprite[i].yrepeat = 0;
-        ld_changespritestat(i, STAT_FX);
+        changespritestat(i, STAT_FX);
         break;
     case 1404:
         if (j >= 0) {
@@ -229,7 +229,7 @@ void spawn(int32_t j, short pn)
             sprite[i].yrepeat = (unsigned char)(tilesiz[sprite[j].picnum].y / 3);
             sprite[i].shade = -127;
         }
-        ld_changespritestat(i, STAT_MISC);
+        changespritestat(i, STAT_MISC);
         break;
     case 1359:
         sprite[i].xrepeat = sprite[i].yrepeat = 32;
@@ -237,7 +237,7 @@ void spawn(int32_t j, short pn)
         sprite[i].ang = (short)(krand() & 2047);
         sprite[i].shade = 0;
         sprite[i].z = sector[sect].floorz;
-        ld_changespritestat(i, STAT_MISC);
+        changespritestat(i, STAT_MISC);
         break;
     case 1360:
         if (j >= 0 && sprite[j].statnum == STAT_PLAYER)
@@ -251,23 +251,23 @@ void spawn(int32_t j, short pn)
         sprite[i].cstat = (unsigned char)(krand() & 0xC);
         sprite[i].shade = -127;
         sprite[i].ang = sprite[j].ang;
-        ld_changespritestat(i, STAT_MISC);
+        changespritestat(i, STAT_MISC);
         break;
     case 283:
         sprite[i].xrepeat = sprite[i].yrepeat = 0;
         sprite[i].shade = -32;
-        ld_changespritestat(i, STAT_PLAYER);
+        changespritestat(i, STAT_PLAYER);
         break;
     case 215:
         sprite[i].xrepeat = sprite[i].yrepeat = 10;
         sprite[i].shade = -16;
-        ld_changespritestat(i, STAT_MISC);
+        changespritestat(i, STAT_MISC);
         break;
     case 1280:
         sprite[i].xrepeat = sprite[i].yrepeat = 64;
         sprite[i].shade = -127;
         sprite[i].cstat |= 1;
-        ld_changespritestat(i, STAT_ZOMBIEACTOR);
+        changespritestat(i, STAT_ZOMBIEACTOR);
         break;
     case 1175: {
         show2dsprite[i >> 3] |= 1 << (i & 7);
@@ -296,20 +296,20 @@ void spawn(int32_t j, short pn)
         }
         sprite[i].owner = -1;
         tempwallptr += 3;
-        ld_changespritestat(i, STAT_STANDABLE);
+        changespritestat(i, STAT_STANDABLE);
         break;
     }
     case 1190:
         sprite[i].xrepeat = sprite[i].yrepeat = 20;
         sprite[i].shade = -16;
-        ld_changespritestat(i, STAT_MISC);
+        changespritestat(i, STAT_MISC);
         break;
     case 960:
         sprite[i].xrepeat = 16;
         sprite[i].yrepeat = 0;
         LD_ACTOR_SCALAR(hittype[i][1]) = krand() & 0x1F;
         sprite[i].z = sector[sect].ceilingz + 2048;
-        ld_changespritestat(i, STAT_ZOMBIEACTOR);
+        changespritestat(i, STAT_ZOMBIEACTOR);
         break;
     case 962:
         sprite[i].z = sector[sect].ceilingz + 6144;
@@ -321,7 +321,7 @@ void spawn(int32_t j, short pn)
         sprite[i].xrepeat = 32;
         sprite[i].yrepeat = 16;
         sprite[i].cstat |= 1;
-        ld_changespritestat(i, STAT_ZOMBIEACTOR);
+        changespritestat(i, STAT_ZOMBIEACTOR);
         break;
     case 305:
         LD_ACTOR_SCALAR(hittype[i][0]) = sprite[i].xrepeat;
@@ -330,7 +330,7 @@ void spawn(int32_t j, short pn)
     case 32: case 51: case 216:
         sprite[i].xrepeat = sprite[i].yrepeat = 0;
         sprite[i].yvel = 0;
-        ld_changespritestat(i, STAT_ACTOR);
+        changespritestat(i, STAT_ACTOR);
         break;
     case 408: case 490: case 579: case 1536: case 1680: case 1820:
         ps[0].max_squashable++;
@@ -344,11 +344,11 @@ void spawn(int32_t j, short pn)
         sprite[i].yrepeat = 43;
         if (sprite[i].picnum == 408)
             sprite[i].xrepeat -= 9;
-        ld_changespritestat(i, STAT_ZOMBIEACTOR);
+        changespritestat(i, STAT_ZOMBIEACTOR);
         sprite[i].cstat |= 1;
         break;
     case 34:
-        ld_changespritestat(i, STAT_LOCATOR);
+        changespritestat(i, STAT_LOCATOR);
         sprite[i].yrepeat = 0;
         sprite[i].xrepeat = 0;
         break;
@@ -356,7 +356,7 @@ void spawn(int32_t j, short pn)
         sprite[i].xrepeat = sprite[i].yrepeat = 0;
         if (sprite[i].picnum == 23)
             sector[sect].lotag ^= 0x4000;
-        ld_changespritestat(i, STAT_ACTIVATOR);
+        changespritestat(i, STAT_ACTIVATOR);
         break;
     case 30: case 313: case 314: case 1123:
         sprite[i].cstat |= 1;
@@ -364,7 +364,7 @@ void spawn(int32_t j, short pn)
     case 1122:
         sprite[i].shade = -12;
         show2dsprite[i >> 3] |= 1 << (i & 7);
-        ld_changespritestat(i, STAT_ACTOR);
+        changespritestat(i, STAT_ACTOR);
         break;
     case 38: case 60: case 70: case 80: case 159: case 263: case 315: case 316: case 381: case 620:
     case 677: case 720: case 721: case 722: case 723: case 724: case 726: case 727: case 728:
@@ -372,7 +372,7 @@ void spawn(int32_t j, short pn)
         sprite[i].shade = -17;
         show2dsprite[i >> 3] |= 1 << (i & 7);
         sprite[i].cstat |= 1;
-        ld_changespritestat(i, STAT_ZOMBIEACTOR);
+        changespritestat(i, STAT_ZOMBIEACTOR);
         break;
     case 931:
         show2dsprite[i >> 3] |= 1 << (i & 7);
@@ -381,7 +381,7 @@ void spawn(int32_t j, short pn)
         sprite[i].z = hittype[i][3] + 10752;
         sprite[i].cstat |= 9;
         ps[0].max_actors_killed++;
-        ld_changespritestat(i, STAT_ZOMBIEACTOR);
+        changespritestat(i, STAT_ZOMBIEACTOR);
         break;
     case 930:
         show2dsprite[i >> 3] |= 1 << (i & 7);
@@ -390,7 +390,7 @@ void spawn(int32_t j, short pn)
         sprite[i].z = hittype[i][3] + 3072;
         sprite[i].cstat |= 1;
         ps[0].max_actors_killed++;
-        ld_changespritestat(i, STAT_ZOMBIEACTOR);
+        changespritestat(i, STAT_ZOMBIEACTOR);
         break;
     case 940:
         show2dsprite[i >> 3] |= 1 << (i & 7);
@@ -398,7 +398,7 @@ void spawn(int32_t j, short pn)
         sprite[i].xrepeat = sprite[i].yrepeat = 24;
         sprite[i].cstat |= 1;
         ps[0].max_actors_killed++;
-        ld_changespritestat(i, STAT_PROJECTILE);
+        changespritestat(i, STAT_PROJECTILE);
         break;
     case 323:
         sprite[i].z = sector[sect].floorz - (sprite[i].yrepeat << 7);
@@ -409,7 +409,7 @@ void spawn(int32_t j, short pn)
     case 327:
         show2dsprite[i >> 3] |= 1 << (i & 7);
         sprite[i].shade = -16;
-        ld_changespritestat(i, STAT_ACTOR);
+        changespritestat(i, STAT_ACTOR);
         break;
     case 175:
         sprite[i].yvel = sector[sect].extra;
@@ -462,9 +462,9 @@ void spawn(int32_t j, short pn)
             break;
         case 17:
             LD_ACTOR_SCALAR(hittype[i][2]) = sector[sect].floorz;
-            j = ld_nextsectorneighborz(sect, sector[sect].floorz, -1, -1);
+            j = nextsectorneighborz(sect, sector[sect].floorz, -1, -1);
             LD_ACTOR_SCALAR(hittype[i][3]) = sector[j].ceilingz;
-            j = ld_nextsectorneighborz(sect, sector[sect].ceilingz, 1, 1);
+            j = nextsectorneighborz(sect, sector[sect].ceilingz, 1, 1);
             LD_ACTOR_SCALAR(hittype[i][4]) = sector[j].floorz;
             break;
         case 24:
@@ -492,7 +492,7 @@ void spawn(int32_t j, short pn)
             for (s = startwall; s < endwall; s++) {
                 x = wall[s].x;
                 y = wall[s].y;
-                d = ld_ksqrt((sprite[i].y - y) * (sprite[i].y - y) + (sprite[i].x - x) * (sprite[i].x - x));
+                d = ksqrt((sprite[i].y - y) * (sprite[i].y - y) + (sprite[i].x - x) * (sprite[i].x - x));
                 if (d < q) {
                     q = d;
                     clostest = s;
@@ -503,7 +503,7 @@ void spawn(int32_t j, short pn)
             for (s = startwall; s < endwall; s++) {
                 x = wall[s].x;
                 y = wall[s].y;
-                d = ld_ksqrt((sprite[i].y - y) * (sprite[i].y - y) + (sprite[i].x - x) * (sprite[i].x - x));
+                d = ksqrt((sprite[i].y - y) * (sprite[i].y - y) + (sprite[i].x - x) * (sprite[i].x - x));
                 if (d < q && s != hittype[i][1]) {
                     q = d;
                     clostest = s;
@@ -573,8 +573,8 @@ void spawn(int32_t j, short pn)
                 }
                 /* s still holds the wall loop's end index: the first sector hint. */
                 for (j = 0; j < 10; j++) {
-                    ld_updatesector(sprite[i].x + j * (sintable[(sprite[i].ang + 512) & 2047] >> 5),
-                        sprite[i].y + j * (sintable[sprite[i].ang & 2047] >> 5), &s);
+                    updatesector(sprite[i].x + j * (engineGetSineTable()[(sprite[i].ang + 512) & 2047] >> 5),
+                        sprite[i].y + j * (engineGetSineTable()[sprite[i].ang & 2047] >> 5), &s);
                     if (sector[s].hitag == 0)
                         break;
                     if (sector[s].hitag != -1) {
@@ -605,9 +605,9 @@ void spawn(int32_t j, short pn)
             break;
         }
         if (sprite[i].lotag == 7)
-            ld_changespritestat(i, 9);
+            changespritestat(i, 9);
         else
-            ld_changespritestat(i, 3);
+            changespritestat(i, 3);
         break;
     case 57:
         sprite[i].owner = i;
@@ -616,7 +616,7 @@ void spawn(int32_t j, short pn)
             sprite[i].xrepeat = sprite[i].yrepeat = 0;
         show2dsprite[i >> 3] |= 1 << (i & 7);
         sprite[i].cstat |= 1;
-        ld_changespritestat(i, STAT_STANDABLE);
+        changespritestat(i, STAT_STANDABLE);
         break;
     case 606: case 627: case 905: case 1200:
         sprite[i].owner = i;
@@ -625,7 +625,7 @@ void spawn(int32_t j, short pn)
         sprite[i].yrepeat = 38;
         sprite[i].xrepeat = 38;
         sprite[i].cstat |= 1;
-        ld_changespritestat(i, STAT_STANDABLE);
+        changespritestat(i, STAT_STANDABLE);
         break;
     }
 }
@@ -691,7 +691,7 @@ void render_mirror(short w)
     x = (x1 + x2) / 2;
     y = (y1 + y2) / 2;
     z = ps[screenpeek].posz;
-    ang = ld_getangle(player_x - x, player_y - y);
+    ang = getangle(player_x - x, player_y - y);
     render_camera_tile(x, y, z, ang, wall[w].nextsector, 570);
 }
 
@@ -798,7 +798,7 @@ void prelevel(void)
 
             sc = &sector[sprite[i].sectnum];
             sc->extra = sprite[i].lotag;
-            ld_deletesprite(i);
+            deletesprite(i);
         }
     }
 
@@ -972,7 +972,7 @@ void enterlevel(unsigned char g)
             ps[p].startang = ps[p].ang = sprite[i].ang;
             ps[p].startsectnum = ps[p].cursectnum = sprite[i].sectnum;
         }
-        ld_updatesector(sprite[i].x, sprite[i].y, &ps[p].cursectnum);
+        updatesector(sprite[i].x, sprite[i].y, &ps[p].cursectnum);
         i = nextspritestat[i];
     }
     ps[myconnectindex].music = ld_level_music(ps[myconnectindex].volume, ps[myconnectindex].level);

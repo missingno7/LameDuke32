@@ -113,8 +113,6 @@ LD_DIVSCALE_FIXED(29) LD_DIVSCALE_FIXED(30) LD_DIVSCALE_FIXED(31) LD_DIVSCALE_FI
 static inline int32_t umin(int32_t a,int32_t b) { return ld_u32(a) < ld_u32(b) ? a : b; }
 static inline int32_t umax(int32_t a,int32_t b) { return ld_u32(a) > ld_u32(b) ? a : b; }
 
-int32_t klabs(int32_t value);
-int32_t ksgn(int32_t value);
 void fill_dwords(void *dest, uint32_t value, uint32_t count);
 
 /* Replacements for byte/dword string instructions. Counts preserve the

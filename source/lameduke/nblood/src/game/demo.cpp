@@ -4,8 +4,11 @@
 
 namespace lameduke
 {
+#include "game.h"
+
 extern int32_t lockclock;
-bool initializeHeadlessFrontend(const char *assets);
+extern user_defs ud;
+bool initializeHeadlessFrontend(const char *assets, const char *userdir);
 bool canonicalOpen(const char *path, uint32_t count);
 bool canonicalStep(uint32_t cursor, const uint8_t input[8]);
 bool canonicalClose();
@@ -15,11 +18,17 @@ int runHeadlessReplay(int argc, const char *const *argv)
     const char *assets = ".", *userdir = "obj/lameduke/gameport-user";
     const char *demoPath = nullptr, *canonical = nullptr, *schedulePath = nullptr;
     uint32_t limit = UINT32_MAX;
+    bool debug = false;
     for (int i = 1; i < argc; ++i)
     {
         auto const *arg = argv[i];
         if (!strcmp(arg, "--headless"))
             continue;
+        if (!strcmp(arg, "--debug"))
+        {
+            debug = true;
+            continue;
+        }
         if (i + 1 == argc)
         {
             fprintf(stderr, "Missing value for %s\n", arg);
@@ -54,7 +63,7 @@ int runHeadlessReplay(int argc, const char *const *argv)
     if (!demoPath)
     {
         fprintf(stderr, "Use --headless --demo FILE [--assets DIR] [--userdir DIR] "
-                        "[--canonical-out FILE] [--schedule-out FILE] [--steps COUNT]\n");
+                        "[--canonical-out FILE] [--schedule-out FILE] [--steps COUNT] [--debug]\n");
         return 2;
     }
 
@@ -72,13 +81,15 @@ int runHeadlessReplay(int argc, const char *const *argv)
         fgetc(demo) != EOF || ferror(demo) || fclose(demo))
         ld_fatal("Invalid demo input extent");
 
-    if (ld_platform_init(assets, userdir, 1) || !prepareHeadlessReplayAssets())
+    if (ld_platform_init(assets, userdir, 1) || !readReplaySetup())
         ld_fatal("Cannot initialize replay assets");
-    if (!initializeHeadlessFrontend(assets))
+    if (!initializeHeadlessFrontend(assets, userdir))
         ld_fatal("Cannot initialize headless Build frontend");
     if (ld_game_init())
         ld_fatal("Cannot initialize LameDuke");
     ld_sound_set_reference_silent();
+    if (debug)
+        ud.debug = 1;
     ld_game_start_demo(header[0], header[1], header[2], count);
 
     FILE *schedule = nullptr;

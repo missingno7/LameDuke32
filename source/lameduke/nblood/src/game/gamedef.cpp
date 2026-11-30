@@ -741,7 +741,7 @@ short furthestangle(short i, short angs)
     greatestd = (-2147483647L - 1);
     for (j = 0; j < 2048; j += angincs) {
         hitscan(sprite[i].x, sprite[i].y, sprite[i].z - (8 << 8),
-            sprite[i].sectnum, sintable[(j + 512) & 2047], sintable[j & 2047], 0,
+            sprite[i].sectnum, engineGetSineTable()[(j + 512) & 2047], engineGetSineTable()[j & 2047], 0,
             &hitsect, &hitwall, &hitsect, &hx, &hy, &hz);
         d = klabs(hx - sprite[i].x) + klabs(hy - sprite[i].y);
         if (d > greatestd) {
@@ -788,7 +788,7 @@ void move_actor(short i, short p, int32_t x)
     if (flags & SLOW_TO_STOP)
         sprite[i].xvel >>= 1;
     if (flags & FACE_PLAYER)
-        sprite[i].ang = ld_getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y);
+        sprite[i].ang = getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y);
     if (flags & GET_H)
         sprite[i].xvel += (moveptr[0] - sprite[i].xvel) >> 1;
     if (flags & GET_V)
@@ -805,7 +805,7 @@ void move_actor(short i, short p, int32_t x)
         sprite[i].z = sector[sprite[i].sectnum].floorz - 2048;
     if (flags & FACE_TO_PLAYER) {
         sprite[i].ang += getincangle(sprite[i].ang,
-            ld_getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y), 1);
+            getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y), 1);
     }
     if (sprite[i].xvel | sprite[i].zvel) {
         if (!ssp(i, 1) && (flags & RHR) && (sector[sprite[i].sectnum].lotag & 32767) != 1) {
@@ -900,9 +900,9 @@ case CON_IFRND:
 case CON_IFCANSEE:
     if (cached_cansee == -1) {
         j = getincangle(sprite[i].ang,
-            ld_getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y), 0);
+            getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y), 0);
         if (j > -128 && j < 128)
-            cached_cansee = ld_cansee(sprite[i].x, sprite[i].y,
+            cached_cansee = cansee(sprite[i].x, sprite[i].y,
                 sprite[i].z - (sprite[i].yrepeat << 7), sprite[i].sectnum,
                 ps[p].posx, ps[p].posy, ps[p].posz - (16 << 8), ps[p].cursectnum);
         else
@@ -1320,7 +1320,7 @@ void execute(short i, short p, int32_t x)
     return;
 
 delete_actor:
-    ld_deletesprite(i);
+    deletesprite(i);
 }
 
 } // namespace lameduke

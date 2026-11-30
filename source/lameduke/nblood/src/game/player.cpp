@@ -35,7 +35,7 @@ void kickview(short snum, short i)
 
     if (sprite[ps[snum].i].extra / 20 >= ps[snum].health) {
         angle = getincangle(sprite[i].ang,
-            ld_getangle(sprite[i].x - ps[snum].posx, sprite[i].y - ps[snum].posy), 0);
+            getangle(sprite[i].x - ps[snum].posx, sprite[i].y - ps[snum].posy), 0);
         if (angle < -512 || angle >= 512)
             ps[snum].horiz -= 4;
         else
@@ -80,11 +80,11 @@ void spawn_pistol_tracer(short snum)
        corrupting sprite lists; omit this cosmetic marker deterministically. */
     if (ray_sect < 0 || ray_sect >= numsectors)
         return;
-    hitscan(sx + (sintable[(TRACER_AIM_ANGLE(sa, weapon_pos) + 512) & 2047] >> 8),
-        sy + (sintable[TRACER_AIM_ANGLE(sa, weapon_pos) & 2047] >> 8),
+    hitscan(sx + (engineGetSineTable()[(TRACER_AIM_ANGLE(sa, weapon_pos) + 512) & 2047] >> 8),
+        sy + (engineGetSineTable()[TRACER_AIM_ANGLE(sa, weapon_pos) & 2047] >> 8),
         sz, ray_sect,
-        sintable[(TRACER_AIM_ANGLE(sa, weapon_pos) + (syncangvel[snum] >> 3) + 512) & 2047],
-        sintable[(TRACER_AIM_ANGLE(sa, weapon_pos) + (syncangvel[snum] >> 3)) & 2047],
+        engineGetSineTable()[(TRACER_AIM_ANGLE(sa, weapon_pos) + (syncangvel[snum] >> 3) + 512) & 2047],
+        engineGetSineTable()[(TRACER_AIM_ANGLE(sa, weapon_pos) + (syncangvel[snum] >> 3)) & 2047],
         (100 - ps[snum].horiz) << 11, &hitsect, &hitwall, &hitspr,
         &hitx, &hity, &hitz);
 
@@ -99,12 +99,12 @@ void spawn_pistol_tracer(short snum)
     }
 
     sa = TRACER_AIM_ANGLE(sa, weapon_pos) + 1024;
-    i = EGS(hitsect, hitx + (sintable[(sa + 512) & 2047] >> 8),
-        hity + (sintable[sa & 2047] >> 8),
-        hitz + 1024 + (sintable[ps[snum].bobcounter & 2047] >> 8),
+    i = EGS(hitsect, hitx + (engineGetSineTable()[(sa + 512) & 2047] >> 8),
+        hity + (engineGetSineTable()[sa & 2047] >> 8),
+        hitz + 1024 + (engineGetSineTable()[ps[snum].bobcounter & 2047] >> 8),
         0, LASERSITE, -16, 12, 12, sa, 0, 0, ps[snum].i, 5);
     /* COMPILER_STEERED: reuse the finished aim local for the sprite size. */
-    sa = (ld_ksqrt((ps[screenpeek].posx - sprite[i].x) * (ps[screenpeek].posx - sprite[i].x)
+    sa = (ksqrt((ps[screenpeek].posx - sprite[i].x) * (ps[screenpeek].posx - sprite[i].x)
         + (ps[screenpeek].posy - sprite[i].y) * (ps[screenpeek].posy - sprite[i].y)) >> 8) + 1;
     if (sa > 32)
         sa = 32;
@@ -138,11 +138,11 @@ void shoot(short i, short atwith, unsigned char impact)
         sect = -1;
         hitwall = -1;
         hitscan(sprite[i].x, sprite[i].y, sprite[i].z, sprite[i].sectnum,
-            sintable[(sprite[i].ang + 512) & 2047], sintable[sprite[i].ang & 2047], 0,
+            engineGetSineTable()[(sprite[i].ang + 512) & 2047], engineGetSineTable()[sprite[i].ang & 2047], 0,
             &sect, &hitwall, &hitspr, &sx, &sy, &sz);
         if (sect < 0)
             return;
-        if (ld_ksqrt((sprite[i].x - sx) * (sprite[i].x - sx)
+        if (ksqrt((sprite[i].x - sx) * (sprite[i].x - sx)
             + (sprite[i].y - sy) * (sprite[i].y - sy)) > 512)
             return;
         if (sector[sprite[i].sectnum].ceilingz + 2560 <= sprite[i].z
@@ -205,8 +205,8 @@ void shoot(short i, short atwith, unsigned char impact)
         case CLUB: {
             int32_t old_sz;
 
-            sx += sintable[(sa + 544) & 2047] >> 7;
-            sy += sintable[(sa + 32) & 2047] >> 7;
+            sx += engineGetSineTable()[(sa + 544) & 2047] >> 7;
+            sy += engineGetSineTable()[(sa + 32) & 2047] >> 7;
             /* EGS receives the height before this decrement. */
             old_sz = sz;
             sz -= 2048;
@@ -230,8 +230,8 @@ void shoot(short i, short atwith, unsigned char impact)
             sect = -1;
             /* No wall is the deterministic sentinel; a wall hit overwrites it. */
             hitwall = -1;
-            hitscan(sx, sy, sz, startsect, sintable[(sa + 512) & 2047],
-                sintable[sa & 2047], zvel << 6, &sect, &hitwall, &hitspr, &sx, &sy, &sz);
+            hitscan(sx, sy, sz, startsect, engineGetSineTable()[(sa + 512) & 2047],
+                engineGetSineTable()[sa & 2047], zvel << 6, &sect, &hitwall, &hitspr, &sx, &sy, &sz);
             spritesound(31, i);
             /* A valid-start miss keeps the initialized muzzle coordinates and
                the prototype's sect=-1 pseudo-sprite/CON behavior. Avoid the
@@ -247,14 +247,14 @@ void shoot(short i, short atwith, unsigned char impact)
         case BULLET:
             spritesound(1, i);
             spritesound(24, i);
-            EGS(sect, sx + (sintable[(sa + 512) & 2047] >> 6),
-                sy + (sintable[sa & 2047] >> 6), sz - 2048,
+            EGS(sect, sx + (engineGetSineTable()[(sa + 512) & 2047] >> 6),
+                sy + (engineGetSineTable()[sa & 2047] >> 6), sz - 2048,
                 1, BULLET, -127, 12, 12, sa, 0, zvel, i, 4);
             break;
         case RPG:
             spritesound(38, i);
-            EGS(sect, sx + (sintable[(sa + 640) & 2047] >> 5),
-                sy + (sintable[(sa + 128) & 2047] >> 5), sz - 2304,
+            EGS(sect, sx + (engineGetSineTable()[(sa + 640) & 2047] >> 5),
+                sy + (engineGetSineTable()[(sa + 128) & 2047] >> 5), sz - 2304,
                 65, RPG, -16, 16, 16, sa, 0, zvel, i, 4);
             break;
         }
@@ -322,7 +322,7 @@ void displayweapon(short snum)
     if (weapon_pos < 2)
         return;
     gun_pos = (weapon_pos << 4) - 32;
-    gun_pos -= sintable[ps[snum].bobcounter & 2047] >> 12;
+    gun_pos -= engineGetSineTable()[ps[snum].bobcounter & 2047] >> 12;
     weapon_xoffset = (xvel + 12) + ((6 - weapon_pos) << 4);
     cw = ps[snum].last_weapon >= 0 ? ps[snum].last_weapon : ps[snum].current_weapon;
 
@@ -372,8 +372,8 @@ void displayweapon(short snum)
             myos(weapon_xoffset + ((syncangvel[snum] >> 5) + 270) - recoil[kick - 11],
                 (looking_arc << 1) + 186 - gun_pos - (ps[snum].horiz >> 4), 1252, gs, 3);
         } else {
-            weapon_xoffset += sintable[(1024 - (kick << 7)) & 2047] >> 9;
-            gun_pos += sintable[(1536 - (kick << 7)) & 2047] >> 10;
+            weapon_xoffset += engineGetSineTable()[(1024 - (kick << 7)) & 2047] >> 9;
+            gun_pos += engineGetSineTable()[(1536 - (kick << 7)) & 2047] >> 10;
             if (kick < 4)
                 myos((weapon_xoffset + 150) + (syncangvel[snum] >> 5),
                     (looking_arc << 1) + 224 - gun_pos - (ps[snum].horiz >> 4), 1250, gs, 3);
@@ -626,7 +626,7 @@ void processinput(short snum)
         if ((sector[ps[snum].cursectnum].lotag & 0x7FFF) == 2) {
             if (klabs(ps[snum].posz - sector[ps[snum].cursectnum].floorz) > 4608)
                 ps[snum].posz += 348;
-            ld_updatesector(ps[snum].posx, ps[snum].posy, &ps[snum].cursectnum);
+            updatesector(ps[snum].posx, ps[snum].posy, &ps[snum].cursectnum);
             clipmove(&ps[snum].posx, &ps[snum].posy, &ps[snum].posz, &ps[snum].cursectnum, 0, 0, 144, 1024, 1024, 0);
             setsprite(ps[snum].i, ps[snum].posx, ps[snum].posy, ps[snum].posz);
         }
@@ -663,7 +663,7 @@ void processinput(short snum)
     if (ps[snum].jetpack_on == 0) {
         int dx = ps[snum].oposx - ps[snum].posx, dy = ps[snum].oposy - ps[snum].posy;
 
-        ps[snum].bobcounter += ld_ksqrt(dx * dx + dy * dy);
+        ps[snum].bobcounter += ksqrt(dx * dx + dy * dy);
     }
     ps[snum].oposx = ps[snum].posx;
     ps[snum].oposy = ps[snum].posy;
@@ -691,7 +691,7 @@ void processinput(short snum)
                 ps[snum].poszv = 2048;
         } else {
             ps[snum].bobcounter += 32;
-            ps[snum].poszv += sintable[(2 * ps[snum].bobcounter) & 2047] >> 8;
+            ps[snum].poszv += engineGetSineTable()[(2 * ps[snum].bobcounter) & 2047] >> 8;
             ps[snum].poszv >>= 1;
         }
         ps[snum].posz += ps[snum].poszv;
@@ -738,7 +738,7 @@ void processinput(short snum)
         short s;
 
         ps[snum].bobcounter += 128;
-        s = sintable[(ps[snum].bobcounter >> 1) & 2047];
+        s = engineGetSineTable()[(ps[snum].bobcounter >> 1) & 2047];
         eye = 34;
         ps[snum].posz += klabs(s) >> 6;
         if (ps[snum].on_ground == 0 && (syncbits[snum] & SB_RUN))
@@ -791,7 +791,7 @@ void processinput(short snum)
         jump = ps[snum].jumping_counter;
         if (jump < 1024) {
             ps[snum].on_ground = 0;
-            ps[snum].poszv -= sintable[jump] >> 5;
+            ps[snum].poszv -= engineGetSineTable()[jump] >> 5;
             ps[snum].jumping_counter += 92;
         } else {
             ps[snum].jumping_counter = 0;
@@ -825,7 +825,7 @@ doturn:
     }
     xvect = yvect = 0;
     if (syncsvel[snum] | syncvel[snum]) {
-        if (sintable[ps[snum].bobcounter & 2047] >> 12 == 3) {
+        if (engineGetSineTable()[ps[snum].bobcounter & 2047] >> 12 == 3) {
             if (ps[snum].walking_snd_toggle == 0 && ps[snum].on_ground) {
                 switch (sector[ps[snum].cursectnum].lotag & 0x7FFF) {
                 case 1:
@@ -845,24 +845,24 @@ doturn:
         if (ps[snum].hard_landing)
             doubvel = 0;
         if (syncvel[snum]) {
-            xvect += (doubvel * syncvel[snum] * sintable[(ps[snum].ang + 2560) & 2047]) >> 3;
-            yvect += (doubvel * syncvel[snum] * sintable[(ps[snum].ang + 2048) & 2047]) >> 3;
+            xvect += (doubvel * syncvel[snum] * engineGetSineTable()[(ps[snum].ang + 2560) & 2047]) >> 3;
+            yvect += (doubvel * syncvel[snum] * engineGetSineTable()[(ps[snum].ang + 2048) & 2047]) >> 3;
         }
         if (syncsvel[snum]) {
-            xvect += (doubvel * syncsvel[snum] * sintable[(ps[snum].ang + 2048) & 2047]) >> 3;
-            yvect += (doubvel * syncsvel[snum] * sintable[(ps[snum].ang + 1536) & 2047]) >> 3;
+            xvect += (doubvel * syncsvel[snum] * engineGetSineTable()[(ps[snum].ang + 2048) & 2047]) >> 3;
+            yvect += (doubvel * syncsvel[snum] * engineGetSineTable()[(ps[snum].ang + 1536) & 2047]) >> 3;
         }
         if (syncbits[snum] & SB_CROUCH) {
             xvect >>= 1;
             yvect >>= 1;
         }
-        ps[snum].horiz += sintable[(ps[snum].bobcounter + 1024) & 2047] >> 13;
+        ps[snum].horiz += engineGetSineTable()[(ps[snum].bobcounter + 1024) & 2047] >> 13;
         if (ps[snum].horiz > 50 && ps[snum].horiz < 150)
             ps[snum].horiz += 32 - ps[snum].horiz / 3;
     }
 
 domove:
-    ld_updatesector(ps[snum].posx, ps[snum].posy, &ps[snum].cursectnum);
+    updatesector(ps[snum].posx, ps[snum].posy, &ps[snum].cursectnum);
     clipmove(&ps[snum].posx, &ps[snum].posy, &ps[snum].posz, &ps[snum].cursectnum, xvect, yvect, 144, 1024, 1024, 0);
     setsprite(ps[snum].i, ps[snum].posx, ps[snum].posy, ps[snum].posz);
     if ((syncbits[snum] & SB_CENTER_VIEW) || ps[snum].jetpack_on || ps[snum].current_weapon == RPG || ps[snum].hard_landing) {
@@ -956,8 +956,8 @@ domove:
         if (++ps[snum].kickback_pic == 11) {
             if (ps[snum].ammo_h_amount > 0)
                 ps[snum].ammo_h_amount--;
-            EGS(ps[snum].cursectnum, (sintable[(ps[snum].ang + 512) & 2047] >> 4) + ps[snum].posx,
-                (sintable[ps[snum].ang & 2047] >> 4) + ps[snum].posy, ps[snum].posz + 1024, 1, HEAVYHBOMB, -16, 16, 16,
+            EGS(ps[snum].cursectnum, (engineGetSineTable()[(ps[snum].ang + 512) & 2047] >> 4) + ps[snum].posx,
+                (engineGetSineTable()[ps[snum].ang & 2047] >> 4) + ps[snum].posy, ps[snum].posz + 1024, 1, HEAVYHBOMB, -16, 16, 16,
                 ps[snum].ang, 128, -348, ps[snum].i, 1);
             ps[snum].hbomb_on = 1;
         }

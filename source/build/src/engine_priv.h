@@ -524,7 +524,6 @@ static inline bool betweenplanes_19941230(int32_t z, int sectnum)
 }
 
 bool lintersect_19941230(vec3_t from, vec3_t to, vec2_t a, vec2_t b, vec3_t *hit, bool ray = false);
-int16_t headspritesect_19941230(int16_t sectnum);
 
 static inline bool intersectfacesprite_19941230(uspriteptr_t spr, vec3_t from, vec3_t dir, vec3_t *hit)
 {

@@ -479,7 +479,7 @@ void xyzsound(short num, short i, int32_t x, int32_t y, int32_t z)
     }
 
     dy = cy - y;
-    sndang = 2048 + ca - ld_getangle(cx - x, dy);
+    sndang = 2048 + ca - getangle(cx - x, dy);
     sndang &= 2047;
     sndist = klabs(cx - x) + klabs(dy);
     if (num == 17)
@@ -550,7 +550,7 @@ void pan3dsound(void)
         if (sound_voices[j].num) {
             dx = sprite[sound_voices[j].i].x;
             dy = sprite[sound_voices[j].i].y;
-            sndang = 2048 + ca - ld_getangle(cx - dx, cy - dy);
+            sndang = 2048 + ca - getangle(cx - dx, cy - dy);
             sndang &= 2047;
             sndist = klabs(cx - dx) + klabs(cy - dy);
 #ifdef LAMEDUKE_NATIVE

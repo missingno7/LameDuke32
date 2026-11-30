@@ -11,126 +11,51 @@ extern struct fx_device fx_device;
 volatile unsigned char keystatus[256];
 unsigned char keys[17], option[6], visibility = 13;
 char spritepal[LD_MAXSPRITES], gotpic[LD_VIEW_TILE_BYTES];
-int32_t totalclock, totalclocklock, randomseed, qsetmode = LD_LINEAR_MODE;
+int32_t totalclock, totalclocklock, qsetmode = LD_LINEAR_MODE;
 int16_t pskyoff[256], pskybits, moustat, numextras, numpalookups;
 extratype extra[MAXEXTRAS];
 int ld_sound_enabled;
 
 namespace
 {
-constexpr int kDetachedSector = LD_MAXSECTORS;
-int16_t radarAngles[320];
-int32_t squareRoots[2048];
+constexpr int kHistoricalDetachedTail = 128;
+bool detachedTailTouched;
+int16_t detachedTailRealPrev;
+
 int16_t sectorHeights[LD_MAXSECTORS][2];
 int16_t wallLinks[LD_MAXWALLS][2];
 uint8_t sectorHeightFlags[LD_MAXSECTORS];
 uint8_t legacySectorTail[LD_V5_SECTOR_BYTES];
-walltype missingWall;
+uwalltype missingWall;
 sectortype missingSector;
 }
 
-int prepareHeadlessReplayAssets()
+bool readReplaySetup()
 {
-    int fd = ld_open("TABLES.DAT", O_RDONLY | O_BINARY);
+    int const fd = ld_open("SETUP.DAT", O_RDONLY | O_BINARY);
     if (fd < 0)
-        return 0;
-    uint8_t angles[sizeof radarAngles];
-    bool valid = lseek(fd, 8192, SEEK_SET) == 8192 && read(fd, angles, sizeof angles) == sizeof angles;
+        return true;
+    bool const valid = read(fd, option, sizeof option) == sizeof option &&
+                       read(fd, keys, sizeof keys) == sizeof keys;
     close(fd);
-    if (!valid)
-        return 0;
-    for (unsigned i = 0; i < ARRAY_SIZE(radarAngles); ++i)
-        radarAngles[i] = static_cast<int16_t>(ld_v5_read_u16(angles + 2*i));
-
-    for (unsigned i = 0; i < ARRAY_SIZE(squareRoots); ++i)
-    {
-        int32_t root = 128, previous;
-        do
-        {
-            previous = root;
-            root = (root + (i << 20) / root) >> 1;
-        } while (abs(previous - root) > 1);
-        squareRoots[i] = root;
-    }
-
-    fd = ld_open("SETUP.DAT", O_RDONLY | O_BINARY);
-    if (fd >= 0)
-    {
-        if (read(fd, option, sizeof option) != sizeof option || read(fd, keys, sizeof keys) != sizeof keys)
-            valid = false;
-        close(fd);
-    }
     return valid;
 }
 
-int32_t ld_getangle(int32_t x, int32_t y)
-{
-    if ((x | y) == 0) return 0;
-    if (x == 0) return 512 + ((y < 0) << 10);
-    if (y == 0) return (x < 0) << 10;
-    if (x == y) return 256 + ((x < 0) << 10);
-    if (x == -y) return 768 + ((x > 0) << 10);
-    if (klabs(x) > klabs(y))
-        return (radarAngles[160 + int64_t(y)*160/x] + ((x < 0) << 10)) & 2047;
-    return (radarAngles[160 - int64_t(x)*160/y] + 512 + ((y < 0) << 10)) & 2047;
-}
-
-int32_t ld_ksqrt(int32_t num)
-{
-    uint32_t value = num < 0 ? 0u - uint32_t(num) : uint32_t(num);
-    if (!value) return 0;
-    unsigned const bit = 31u - __builtin_clz(value);
-    unsigned const shift = bit < 11 ? 0 : ((bit - 9u) & ~1u);
-    return (uint32_t(squareRoots[value >> shift]) << (shift >> 1)) >> 10;
-}
-
-int32_t krand()
-{
-    return randomseed = (randomseed * 21 + 1) & 65535;
-}
-
-int32_t klabs(int32_t value) { return value < 0 ? -value : value; }
-int32_t ksgn(int32_t value) { return (value > 0) - (value < 0); }
-
-int32_t ld_insertsprite(int16_t sect, int16_t stat)
-{
-    if (headspritestat[MAXSTATUS] >= LD_MAXSPRITES || stat < 0 || stat >= LD_MAXSTATUS)
-        return -1;
-    return ::insertsprite(sect == -1 ? kDetachedSector : sect, stat);
-}
-int32_t ld_deletesprite(int16_t i) { return ::deletesprite(i); }
-int32_t ld_changespritestat(int16_t i, int16_t stat)
-{
-    return sprite[i].statnum != stat ? ::changespritestat(i, stat) : -1;
-}
-int32_t ld_changespritesect(int16_t i, int16_t sect)
-{
-    return sprite[i].sectnum != sect ? ::changespritesect(i, sect) : -1;
-}
-void ld_updatesector(int32_t x, int32_t y, int16_t *sect) { ::updatesector(x, y, sect); }
 int32_t setsprite(int16_t i, int32_t x, int32_t y, int32_t z)
 {
-    sprite[i].x = x;
-    sprite[i].y = y;
-    sprite[i].z = z;
-    int16_t sect = sprite[i].sectnum;
-    ld_updatesector(x, y, &sect);
-    if (sect < 0)
-        return -1;
-    if (sect != sprite[i].sectnum)
-        ld_changespritesect(i, sect);
-    return 0;
+    vec3_t const pos = {x, y, z};
+    return ::setsprite(i, &pos);
 }
-
-static uint32_t clipMask(int type) { return (1u << 16) | (type == 1 ? 64u : 1u); }
 
 int32_t clipmove(int32_t *x, int32_t *y, int32_t *z, int16_t *sect, int32_t dx, int32_t dy,
                  int32_t radius, int32_t ceil, int32_t floor, int32_t type)
 {
-    if (*sect == kDetachedSector)
-        *sect = -1;
-    return clipmove_old(x, y, z, sect, dx, dy, radius, ceil, floor, clipMask(type));
+    vec3_t pos = {*x, *y, *z};
+    int32_t const hit = ::clipmove(&pos, sect, dx, dy, radius, ceil, floor, ClipType19941230(type));
+    *x = pos.x; *y = pos.y;
+    return hit;
 }
+
 int32_t movesprite(int16_t i, int32_t dx, int32_t dy, int32_t dz, int32_t radius,
                    int32_t ceil, int32_t floor, int32_t type, int32_t tics)
 {
@@ -142,7 +67,7 @@ int32_t movesprite(int16_t i, int32_t dx, int32_t dy, int32_t dz, int32_t radius
                                 radius, ceil, floor, type);
     spr.x = x; spr.y = y;
     if (sect >= 0 && sect != spr.sectnum)
-        ld_changespritesect(i, sect);
+        changespritesect(i, sect);
     z = spr.z + ((dz*tics) >> 3);
     auto const *bounds = ld_legacy_sector(sect);
     if (z > bounds->ceilingz && z <= bounds->floorz)
@@ -156,37 +81,24 @@ void hitscan(int32_t x, int32_t y, int32_t z, int16_t sect, int32_t dx, int32_t 
              int16_t *hitsect, int16_t *hitwall, int16_t *hitsprite, int32_t *hitx, int32_t *hity, int32_t *hitz)
 {
     vec3_t const from = {x, y, z};
-    hitdata_t hit = {};
-    hit.sect = hit.wall = hit.sprite = -1;
-    if ((unsigned)sect < (unsigned)numsectors)
-        ::hitscan(&from, sect, dx, dy, dz, &hit, clipMask(1));
+    hitdata_t hit;
+    if (hitsect == hitsprite)
+        hitscanAliased19941230(&from, sect, dx, dy, dz, &hit);
+    else
+        ::hitscan(&from, sect, dx, dy, dz, &hit, (1u << 16) | 64u);
     *hitsect = hit.sect;
     *hitwall = hit.wall;
     *hitsprite = hit.sprite;
-    *hitx = hit.sect < 0 ? x : hit.x;
-    *hity = hit.sect < 0 ? y : hit.y;
-    *hitz = hit.sect < 0 ? z : hit.z;
+    *hitx = hit.x;
+    *hity = hit.y;
+    *hitz = hit.z;
 }
 
 void getzrange(int32_t x, int32_t y, int32_t z, int16_t sect, int32_t *cz, int32_t *ch,
                int32_t *fz, int32_t *fh, int32_t distance, int32_t type)
 {
-    if ((unsigned)sect >= (unsigned)numsectors)
-    {
-        *cz = *fz = 0;
-        *ch = *fh = 16383;
-        return;
-    }
-    getzrange_old(x, y, z, sect, cz, ch, fz, fh, distance, clipMask(type));
-}
-
-int32_t ld_cansee(int32_t x, int32_t y, int32_t z, int16_t sect, int32_t ex, int32_t ey, int32_t ez, int16_t end)
-{
-    if (x == ex && y == ey)
-        return 1;
-    if ((unsigned)sect >= (unsigned)numsectors || (unsigned)end >= (unsigned)numsectors)
-        return (unsigned)sect >= (unsigned)numsectors && (unsigned)end >= (unsigned)numsectors;
-    return ::cansee(x, y, z, sect, ex, ey, ez, end, 0);
+    vec3_t const pos = {x, y, z};
+    ::getzrange(&pos, sect, cz, ch, fz, fh, distance, ClipType19941230(type));
 }
 
 void neartag(int32_t x, int32_t y, int32_t z, int16_t sect, int16_t ang, int16_t *ss,
@@ -195,29 +107,25 @@ void neartag(int32_t x, int32_t y, int32_t z, int16_t sect, int16_t ang, int16_t
     ::neartag(x, y, z, sect, ang, ss, ww, sp, distance, range, 3, nullptr);
 }
 
-int32_t ld_nextsectorneighborz(int16_t sect, int32_t z, int16_t plane, int16_t direction)
-{
-    return ::nextsectorneighborz(sect, z, plane, direction);
-}
 void ld_rotatepoint(int32_t px, int32_t py, int32_t x, int32_t y, int16_t angle, int32_t *ox, int32_t *oy)
 {
     vec2_t point;
     ::rotatepoint({px, py}, {x, y}, angle, &point);
     *ox = point.x; *oy = point.y;
 }
-void ld_dragpoint(int16_t i, int32_t x, int32_t y) { ::dragpoint(i, x, y, 0); }
-int32_t clipinsidebox(int32_t x, int32_t y, int16_t i, int32_t distance)
-{
-    return ::clipinsidebox({x, y}, i, distance) != 0;
-}
-
 int32_t ld_legacy_sprite_angle(short i) { return i == -1 ? extra[MAXEXTRAS-2].tag[0] : sprite[i].ang; }
-walltype *ld_legacy_wall(short i)
+uwallptr_t ld_legacy_wall(short i)
 {
     if (i != -1)
-        return &wall[i];
-    missingWall.x = legacyWallTailRead(LD_WORLD_X);
-    missingWall.y = legacyWallTailRead(LD_WORLD_Y);
+        return reinterpret_cast<uwallptr_t>(&wall[i]);
+
+    // This alias lives in the canonical v5 sector tail. Keep its snapshot
+    // outside the live wall tracker and retain the original point2 value.
+    v5_walltype record;
+    ld_v5_decode_wall(&record, legacySectorTail + LD_V5_SECTOR_BYTES - LD_V5_WALL_BYTES);
+    missingWall.x = record.x;
+    missingWall.y = record.y;
+    missingWall.point2 = record.point2;
     return &missingWall;
 }
 sectortype *ld_legacy_sector(short i)
@@ -310,6 +218,7 @@ int loadboard(const char *name, int32_t *x, int32_t *y, int32_t *z, int16_t *ang
     // shared dragpoint(), which follows those links even on flat boards.
     yax_update(1);
 #endif
+    detachedTailTouched = false;
     *x = pos.x; *y = pos.y; *z = pos.z;
     return 0;
 }
@@ -348,28 +257,43 @@ void encodeWorld(uint8_t *sprites, uint8_t *sectors, uint8_t *walls, int16_t *se
     }
     memcpy(sectorHeads, headspritesect, LD_MAXSECTORS*sizeof(*sectorHeads));
     memcpy(statusHeads, headspritestat, LD_MAXSTATUS*sizeof(*statusHeads));
-    int16_t const firstFree = headspritestat[MAXSTATUS];
-    sectorHeads[LD_MAXSECTORS] = statusHeads[LD_MAXSTATUS] = firstFree < LD_MAXSPRITES ? firstFree : -1;
+    sectorHeads[LD_MAXSECTORS] = headspritesect[MAXSECTORS];
+    statusHeads[LD_MAXSTATUS] = headspritestat[MAXSTATUS];
     for (int i = 0; i < LD_MAXSPRITES; ++i)
     {
         v5_spritetype record{};
 #define FIELD(type, name) record.name = sprite[i].name;
         LD_V5_SPRITE_FIELDS(FIELD)
 #undef FIELD
-        bool const free = sprite[i].statnum == MAXSTATUS;
-        if (free)
-        {
+        if (record.sectnum == MAXSECTORS)
             record.sectnum = LD_MAXSECTORS;
+        if (record.statnum == MAXSTATUS)
             record.statnum = LD_MAXSTATUS;
-        }
-        else if (record.sectnum == kDetachedSector)
-            record.sectnum = -1;
         ld_v5_encode_sprite(sprites + i*LD_V5_SPRITE_BYTES, &record);
-        sectorPrev[i] = free ? prevspritestat[i] : prevspritesect[i];
-        sectorNext[i] = free ? nextspritestat[i] : nextspritesect[i];
+        sectorPrev[i] = prevspritesect[i];
+        sectorNext[i] = nextspritesect[i];
         if (sectorNext[i] >= LD_MAXSPRITES)
             sectorNext[i] = -1;
     }
+
+    // The native trace encodes the detached list as if its tail linked to
+    // slot 128. Preserve the runtime's independent list and project only
+    // the historical links in the canonical v5 view.
+    int16_t tail = -1;
+    for (int16_t i = headspritesect_19941230(-1); i >= 0; i = nextspritesect[i])
+        tail = i;
+
+    int16_t const realPrev = sectorPrev[kHistoricalDetachedTail];
+    if (tail >= 0)
+    {
+        sectorNext[tail] = kHistoricalDetachedTail;
+        detachedTailTouched = true;
+    }
+    else if (realPrev != detachedTailRealPrev)
+        detachedTailTouched = false;
+    if (detachedTailTouched)
+        sectorPrev[kHistoricalDetachedTail] = tail;
+    detachedTailRealPrev = realPrev;
 }
 
 void fill_dwords(void *dest, uint32_t value, uint32_t count)

@@ -511,14 +511,14 @@ void initlava(void)
     for (x = -16; x <= 16; x++)
         for (y = -16; y <= 16; y++)
         {
-            r = ld_ksqrt(x * x + y * y);
+            r = ksqrt(x * x + y * y);
             lavaradx[r][lavaradcnt[r]] = x;
             lavarady[r][lavaradcnt[r]] = y;
             lavaradcnt[r]++;
         }
 
     for (z = 0; z < 16; z++)
-        lavadropsizlookup[z] = 8 / (ld_ksqrt(z) + 1);
+        lavadropsizlookup[z] = 8 / (ksqrt(z) + 1);
 
     for (z = 0; z < LAVASIZ; z++)
         lavainc[z] = klabs((((z ^ 17) >> 4) & 7) - 4) + 12;
