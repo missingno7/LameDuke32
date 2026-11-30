@@ -125,6 +125,7 @@ static void usage(void)
          "  --resolution WxH       Native indexed render size (default 320x200)\n"
          "  --fov DEG              Horizontal FOV at 4:3 (default 90 degrees)\n"
          "  --screenshot-at N FILE.ppm  Save the first demo frame at or after command cursor N\n"
+         "  --original-water       Use the original tile-572 reflection exactly (horizon-fixed scan)\n"
          "  --present-extra N     Draw N additional presentations per logical frame\n"
          "  --present-skip K      Present every K-th logical frame\n"
          "  --present-window X1,Y1,X2,Y2  Override the 320x200 presentation window\n"
@@ -172,6 +173,7 @@ int main(int argc, char **argv)
         if (!strcmp(arg, "--verify-render-replay")) { render_proofs |= LDV_RENDER_REPLAY; continue; }
         if (!strcmp(arg, "--verify-render-purity")) { render_proofs |= LDV_RENDER_PURITY; continue; }
         if (!strcmp(arg, "--verify-visibility")) { render_proofs |= LDV_RENDER_VISIBILITY; continue; }
+        if (!strcmp(arg, "--original-water")) { extern int ld_water_original; ld_water_original = 1; continue; }
         if (i+1 >= argc) { fprintf(stderr, "Missing value for %s\n", arg); return 2; }
         if (!strcmp(arg, "--data")) data = argv[++i];
         else if (!strcmp(arg, "--userdir")) userdir = argv[++i];

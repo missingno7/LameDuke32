@@ -107,11 +107,11 @@ def verify_recording(exe, assets, target, recording, timeout):
     return counts
 
 
-def verify_framebuffer(exe, portable, assets, target, arguments, timeout):
+def verify_framebuffer(exe, portable, assets, target, arguments, timeout, candidate_args=()):
     screenshots = []
-    for name, product in (("portable", portable), ("effects", exe)):
+    for name, product, extra in (("portable", portable, ()), ("effects", exe, candidate_args)):
         screenshot = target / f"{name}.ppm"
-        run(product, assets, target / name, [*arguments, "--screenshot", screenshot], timeout)
+        run(product, assets, target / name, [*arguments, *extra, "--screenshot", screenshot], timeout)
         screenshots.append(screenshot.read_bytes())
     if screenshots[0] != screenshots[1]:
         raise ValueError("classic framebuffer differs from portable")
@@ -125,6 +125,8 @@ def main():
     parser.add_argument("--assets", type=Path, default=DEFAULT_ASSETS)
     parser.add_argument("--baseline-root", type=Path, required=True,
                         help="portable executables and capture receipts in checkpoint layout")
+    parser.add_argument("--original-water", action="store_true",
+                        help="run the candidate with --original-water (exact original tile-572 compositor)")
     parser.add_argument("--baseline-label", default="portable",
                         help="label of the preceding archived executables and receipts")
     parser.add_argument("--output", type=Path, required=True)
@@ -157,7 +159,8 @@ def main():
             if args.framebuffers_only:
                 portable = baseline / f"lameduke32-{args.baseline_label}-{profile}.exe"
                 outcome = verify_framebuffer(products[profile], portable, assets, target,
-                                             cases[name], args.timeout)
+                                             cases[name], args.timeout,
+                                             ("--original-water",) if args.original_water else ())
             else:
                 outcome = verify_recording(products[profile], assets, target, cases[name], args.timeout)
         except (ValueError, OSError, subprocess.TimeoutExpired) as error:

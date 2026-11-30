@@ -1199,10 +1199,51 @@ void animatesprites(short daang)
     ld_render_effect_sprite_palettes(view.palettes, view.count);
 }
 
-/* Reflective floor effect for tile 572: mirror the view into the floor's marker pixels. */
+/* 1 selects the original compositor exactly (fixed start row 99, run carried
+ * across columns), e.g. for byte-exact classic reference comparisons. */
+int ld_water_original;
+
+/* Reflective floor effect for tile 572 as intended: every marker pixel shows
+ * the scene directly above its own water edge in the same column, tinted
+ * into the blue/green ramp and fading over 63 logical rows. Each column and
+ * each run starts fresh, and the whole column is scanned, so the effect no
+ * longer depends on the horizon (looking down used to leave raw markers)
+ * or on the previous column (the original carried runs across columns). */
+static void draw_water_reflection(const ld_render_target *target)
+{
+    for (long x = 0; x < target->width; ++x) {
+        long run = 0, source_y = 0;
+        for (long y = 0; y < target->height; ++y) {
+            unsigned char *pixel = target->pixels + target->rows[y] + x;
+            if (*pixel != 255) {
+                run = 0;
+                continue;
+            }
+            if (run == 0)
+                source_y = y - 1;
+            long distance = 1 + run * LD_CLASSIC_HEIGHT / target->height;
+            int color = 96;
+            if (distance <= 63 && source_y >= 0) {
+                color += (target->pixels[target->rows[source_y] + x] & 31) - (distance >> 1);
+                if (color < 96 || color > 128)
+                    color = 96;
+            }
+            *pixel = color;
+            --source_y;
+            ++run;
+        }
+    }
+}
+
+/* Original compositor (R6 bounded): scan from row 99 only, carrying the run
+ * and its source column from the bottom of one column into the next. */
 void draw_water_distortion(void)
 {
     const ld_render_target *target = ld_render_target_current();
+    if (!ld_water_original) {
+        draw_water_reflection(target);
+        return;
+    }
     const long start = (99 * target->height + LD_CLASSIC_HEIGHT / 2) / LD_CLASSIC_HEIGHT;
     long run = 0, source_x = 0, source_y = 0;
 
