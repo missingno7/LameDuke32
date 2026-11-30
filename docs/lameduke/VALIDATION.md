@@ -3,6 +3,59 @@
 This is a measured checkpoint for the historical game/renderer baseline.
 Shared NBlood/Rednukem service integration is progressing incrementally.
 
+## Render-effects boundary (milestone 5a)
+
+All authoritative writes made while drawing a view now go through
+`render_effects.c` at their historical points. The classic raster draws
+from per-view copies and reports visibility explicitly. See section 5 of
+[RENDER_EFFECTS.md](RENDER_EFFECTS.md).
+
+| Gate | Debug | Release |
+|---|---|---|
+| x86 vs the preceding `portable` build, existing pointer normalization, no cosmetic mask | 83/83 | 83/83 |
+| Exact input and frame/clock schedules | 83/83 | 83/83 |
+| LDV0001 + tags converted to LDC0001 == native LDC0001 | 83/83 | 83/83 |
+| x86 vs x64 canonical traces and schedules | 83/83 | 83/83 |
+| Shipped DOS: strict / cosmetic | 1 / 7 | 1 / 7 |
+| Additional DOS: strict / cosmetic / documented UB | 52 / 18 / 5 | 52 / 18 / 5 |
+| 29-map sweep (release) | — | 29/29 |
+
+Two proofs ran on each of the four builds (x86 and x64, debug and
+release), over all 83 recordings:
+
+* **Event replay.** For every view frame, the proof restores the
+  pre-frame state and replays the recorded events without drawing. The
+  resulting state must be byte-identical to the real post-frame state:
+  canonical extents, tags, gotpic, the libc RNG and the supplemental
+  effect fields. This held for 44,459 frames per build, covering
+  1,588,889 events, 142,189 RNG calls and 379 logical sound requests.
+* **Raster purity.** Drawing twice with effect application suppressed
+  leaves authoritative state unchanged. This held for 88,918 draws per
+  build.
+
+All 148 classic framebuffer pairs (initial map frames and demo end frames)
+match the `portable` build. All 13 render fixture groups produce the same
+canonical state and framebuffer hashes before and after 5a.
+
+The DOS corpus runs headless with audio disabled. Render-time sound
+requests therefore show up as logical requests only; a fixture covers
+logical allocation and completion.
+
+Receipts:
+
+* the checkpoint summary, `obj/checkpoints/effects/summary.json`;
+* the proofs, `obj/checkpoints/effects-proofs/`;
+* the framebuffer comparison, `obj/checkpoints/effects-framebuffers/`;
+* the fixtures, `obj/render-fixtures/`;
+* the build receipts, `obj/lameduke/build-effects-{debug,release,x64-debug,x64-release}.json`.
+
+The archived executables have these SHA-256 hashes:
+
+- `lameduke32-effects-debug.exe` `2a466c248efd49d2f3ba76b651c0ea5111d0557d9cf6c8f3bfaed4b8362b0cad`
+- `lameduke32-effects-release.exe` `2ff8f6bedce0c3b18a0582bb2b931e13cfa4326555e43e77d5fbdbae41c9b565`
+- `lameduke32-effects-x64-debug.exe` `947bdb2927d6785b9fd54ecb7851a848ad11031e8aa50f6bcec35834512c9393`
+- `lameduke32-effects-x64-release.exe` `742204f4bbbb6035f26c0f74006abe1967ab099c9157963822b5a4a5f0584610`
+
 ## Canonical state trace and Windows x64
 
 The full game builds and runs as Windows x64 (PE32+, LLP64) as well as x86.

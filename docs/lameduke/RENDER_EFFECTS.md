@@ -240,3 +240,118 @@ effects require their own opt-in presentation choice and reference evidence.
 Research validation: source/log inspection plus read-only v5 asset inventory and
 bounded original coverage-entry checks. No sources, assets, captures or reference
 tree were changed; implementation and acceptance runs remain future work.
+
+## 5. Implemented: milestone 5a effect boundary
+
+Every authoritative write made while drawing a view now goes through
+`game/render_effects.c` (`include/ld_render_effects.h`). Each write happens
+at its historical point and in the historical order, including the mirror
+and camera subviews. The classic raster is read-only with respect to game
+state:
+
+* It draws from per-view copies (picture, palette and cstat) of the values
+  that the same frame's effects wrote.
+* It reports tile use, automap discovery and the ordered visible-sprite
+  candidates as explicit visibility records, which the effect module
+  applies.
+
+The classic traversal is still the visibility source; replacing it with a
+logical query is 5b. Normal frames draw each view once and keep no event
+log.
+
+### Event catalogue
+
+| Event | Inputs and state changes |
+| --- | --- |
+| Wall | Visits each registered non-mirror wall in list order. Advances the four cycling picture groups, remembers and restores screen pictures through animwall.tag, and advances active forcefield panning, frame, tag and cstat. Keeps the 860 group's original 859 wrap test. |
+| Lava | Advances the tile-49 pixels, active drops, radii and frame counter. Eligibility comes from the prior tile-use feed and ART residency at the call site. |
+| Clear tile feed | Clears tile 49 and applies the historical 0xeb mask to the byte holding tiles 570 and 572. |
+| Camera screen | Advances the selected viewscreen's tagged actor cell zero, resets it at 11, and adopts the viewer's camera owner when present. A refresh still requires an owned screen and Manhattan distance below 2048. |
+| Camera horizon | Clamps the selected main camera sprite's yvel to 0..199 and returns the horizon for drawing. |
+| Clock | Freezes totalclocklock at each main, mirror and camera drawrooms entry. ART animation within the view uses the copied clock. |
+| Visibility and tile used | Merges the classic rooms and masks records into gotpic and the automap discovery bits. Single overlay calls report their tile uses at the original mark. Candidate sprites are separate from the automap's discovery bits. |
+| Visible sprites | Takes the unsorted candidate indices and view angle in traversal order. Applies CON rotation flags, shell counter and flags, and the shark, 263/264 and turret flags. Shell art uses the old counter. Its actor-cell increments keep their original provenance operations. |
+| Sprite palettes | Publishes the historical spritepal prefix after collection, candidate animation and mask sorting/compaction. Canonical traces observe this array. The renderer uses the draw palette copy. |
+| User quote and player quote | Each active timer decrements at its own display site, in chat-then-help order. |
+| HUD pulse and pause | HUD captions and menu text use the advanced pulse phase. The pause sign advances its own phase by 348 and caps it at 8192. |
+| Weapon visibility | Resets the engine visibility byte from ud.visibility and raises it at BULLET stage 5. The next room pass snapshots that byte. |
+| Sound request, allocation and completion | Knuckles and pistol reload stages call the existing positional sound path at their original sites. Successful allocations and device completions update the logical voice table through the effect module. Replay applies the recorded logical outcomes. |
+
+Wall and lava events take every random draw through the same counted entry
+and the shared DOS-compatible libc stream. The event replay repeats those
+draws in order and checks the count as well as the resulting RNG state.
+
+### Order and draw data
+
+1. Displayrooms handles the 2D map case first. The 3D path can mark a tile
+   for the view-border overlay before it starts the wall list.
+2. Animatewalls latches mirror eligibility and conditionally advances lava.
+   It walks the wall list in registration order. The first eligible mirror
+   runs its complete subview inside that loop. The feed clears after the loop.
+3. Animatecamsprite applies its counter and ownership effect before any
+   nearby camera subview. Displayrooms then applies the main camera horizon
+   clamp if the selected view is a camera.
+4. Each 3D view freezes the ART clock and captures the wall draw fields as
+   they stand on entry. Drawrooms publishes tile use, wall discovery and
+   the ordered sprite candidates. Candidate processing produces picture,
+   palette and cstat copies. Drawmasks keeps those copies together while
+   sorting and compacting and publishes its own tile use and sprite
+   discovery. A sprite can advance once per visit across several views.
+   Camera and mirror targets retain their original 96x96 copy and rotation.
+5. The water compositor uses the tile use captured after the wall feed
+   reset, including the camera subview. The camera caption or weapon and
+   HUD calls then run as scheduled. In live play the pause draw and input
+   commands retain their historical positions around simulation. Positional
+   panning and presentation retain their live and attract order.
+
+The draw-path write audit also found the canonical sprite palette array and
+the engine visibility byte. Map and cache initialization still populate
+their own state at level entry. Renderer traversal scratch, clipping,
+sorting, framebuffer and camera tile pixels remain presentation data.
+Input and menu commands retain their existing owners. Present-time event
+polling can deliver logical audio completions through the effect module.
+
+
+### What still couples presentation to state (input to 5b)
+
+Classic scan order, clip visitation and mask drawing still determine:
+
+* the ordered actor visits, the tile-use feed and automap discovery, which
+  can differ inside the 96x96 subviews;
+* lava and first-mirror eligibility, which also depends on the previous
+  frame's tile use and on current ART cache residency;
+* the tile-572 reflection, which uses the camera and main-view tile-use
+  records.
+
+Logical audio allocation and completion still follow the device path,
+including event polling at presentation time.
+
+The render-coverage probe measures today's coupling. It changes only the
+presentation on 18 recordings (all 8 shipped plus 10 additional) and
+compares canonical state:
+
+| Presentation change | Recordings that diverged | Earliest divergence |
+|---|---:|---|
+| One extra view draw per frame | 15/18 | Cursor 0, via wall animation and the shared RNG |
+| Every other view draw skipped | 18/18 | Includes actor counters and the frozen clock |
+| Smaller view window | 7/18 | Sprite cstat and lava RNG |
+| Full classic window | 0/18 | — |
+
+The report is `obj/lameduke/lane-notes/render-coverage.md`. These numbers
+are the 5b baseline. They describe the historical coupling and are not a
+regression.
+
+### Coverage and fixtures
+
+`tools/lameduke/render_coverage.py` instruments copies of the render-path
+sources with 754 branch and write counters. 196 of them are never reached
+by the 83 recordings, and 117 remain after the fixtures. Unreached paths
+include automapping, heightmap `grouvline`, stereo and some clipping
+branches.
+
+`tools/lameduke/render_fixtures.py` adds 13 deterministic fixture groups:
+rotations, sprites, cameras, walls, mirrors, a synthetic heightmap sector,
+long tile-572 marker runs, UI, audio and the tile-use feeds. Each group
+records canonical state and a classic framebuffer hash. All 13 match
+between the pre-5a and post-5a builds.
+
