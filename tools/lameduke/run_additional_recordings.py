@@ -78,6 +78,8 @@ def main():
     parser.add_argument("--capture", action="append", required=True, dest="captures",
                         help="capture id; repeat to select multiple recordings")
     parser.add_argument("--timeout", type=int, default=120)
+    parser.add_argument("--canonical-out", action="store_true", help="capture state.ldc for each recording")
+    parser.add_argument("--provenance-out", action="store_true", help="capture state.ldt for each recording")
     parser.add_argument("--allow-cosmetic", action="store_true",
                         help="opt in to the current narrow hidden-LASERSITE cosmetic classification")
     args = parser.parse_args()
@@ -259,11 +261,16 @@ def main():
             state = userdir / "state.ldv"
             schedule = userdir / "schedule.tsv"
             comparison_path = target / "comparison.json"
-            for stale in (state, schedule, comparison_path):
+            extra = {flag: userdir / filename for flag, filename, enabled in (
+                ("--canonical-out", "state.ldc", args.canonical_out),
+                ("--provenance-out", "state.ldt", args.provenance_out)) if enabled}
+            for stale in (state, schedule, comparison_path, *extra.values()):
                 stale.unlink(missing_ok=True)
             command = [str(exe), "--headless", "--demo", str(dmo),
                        "--state-out", str(state), "--data", str(assets),
                        "--userdir", str(userdir), "--schedule-out", str(schedule)]
+            for flag, path in extra.items():
+                command += [flag, str(path)]
             if debug:
                 command.append("--debug")
             case["native_command"] = command
@@ -282,6 +289,10 @@ def main():
                                       "launch_error": str(error), "stdout": "", "stderr": ""}
             case["native_state"] = file_record(state)
             case["native_schedule"] = file_record(schedule)
+            for flag, path in extra.items():
+                case[flag.removeprefix("--").removesuffix("-out")] = file_record(path)
+                if not path.is_file() or not path.stat().st_size:
+                    case["errors"].append(f"{path.name} is missing or empty")
             if not case["native_run"]["ok"]:
                 case["errors"].append("native replay failed")
             if not state.is_file() or not state.stat().st_size:

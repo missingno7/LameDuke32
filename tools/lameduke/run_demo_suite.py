@@ -25,6 +25,8 @@ def main():
     p.add_argument("--reference-work", type=Path,
                    help="read-only reconstruction EXE work root with cal/ and replay/cert0..7")
     p.add_argument("--timeout", type=int, default=15, help="seconds allowed per demo process")
+    p.add_argument("--canonical-out", action="store_true", help="capture state.ldc for each demo")
+    p.add_argument("--provenance-out", action="store_true", help="capture state.ldt for each demo")
     p.add_argument("--steps", type=int,
                    help="limit each replay to a prefix of this many simulation steps")
     p.add_argument("--allow-cosmetic", action="store_true",
@@ -57,11 +59,16 @@ def main():
         state = userdir / "state.ldv"
         schedule = userdir / "schedule.tsv"
         compare_out = target / "comparison.json"
-        for stale in (state, schedule, compare_out):
+        extra = {flag: userdir / filename for flag, filename, enabled in (
+            ("--canonical-out", "state.ldc", a.canonical_out),
+            ("--provenance-out", "state.ldt", a.provenance_out)) if enabled}
+        for stale in (state, schedule, compare_out, *extra.values()):
             stale.unlink(missing_ok=True)
         cmd = [str(exe), "--headless", "--demo", str(demo), "--state-out", str(state),
                "--data", str(assets), "--userdir", str(userdir), "--debug"]
         cmd += ["--schedule-out", str(schedule)]
+        for flag, path in extra.items():
+            cmd += [flag, str(path)]
         if a.steps is not None:
             cmd += ["--steps", str(a.steps)]
         try:
@@ -86,6 +93,10 @@ def main():
         case = {"name": demo.name, "sha256": hashlib.sha256(demo.read_bytes()).hexdigest(),
                                 "state": str(state), "bytes": state.stat().st_size if state.is_file() else 0,
                                 "command": cmd, "run": run_record}
+        for flag, path in extra.items():
+            case[flag.removeprefix("--").removesuffix("-out")] = str(path)
+            if not path.is_file() or not path.stat().st_size:
+                run_record["ok"] = False
         if a.reference_work and state.is_file():
             reference_work = a.reference_work.resolve()
             reference_root = reference_work / "replay" / f"cert{n}" / "o"

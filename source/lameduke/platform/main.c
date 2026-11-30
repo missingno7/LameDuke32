@@ -14,7 +14,6 @@ extern long totalclock, lockclock, reccnt, recstat;
 extern short numsectors, numwalls, numextras;
 extern struct player_struct ps[17];
 extern struct user_defs ud;
-extern int ldv_register_game_state(void);
 extern void ld_audio_shutdown(void);
 extern void write_userdefs(void);
 
@@ -61,6 +60,8 @@ static void usage(void)
          "Usage: lameduke32 --data DIR [--demo FILE | --load-map MAP]\n"
          "  --headless             Render offscreen; preserve rendering side effects\n"
          "  --state-out FILE       Export each demo simulation return for comparison\n"
+         "  --canonical-out FILE   Export address-free state at each demo simulation return\n"
+         "  --provenance-out FILE  Export CON and actor tags alongside --state-out\n"
          "  --schedule-out FILE    Export controlled frame/clock cadence\n"
          "  --userdir DIR          Writable settings/save overlay (default obj/lameduke/user)\n"
          "  --validate-map         Load/render the selected map, then exit\n"
@@ -78,6 +79,7 @@ int main(int argc, char **argv)
 {
     const char *data = ".", *userdir = "obj/lameduke/user", *demo_path = NULL;
     const char *state_path = NULL, *map = NULL, *screenshot = NULL, *schedule_path = NULL;
+    const char *canonical_path = NULL, *provenance_path = NULL;
     int headless = 0, validate_map = 0, debug = 0, trace = 0, result = 0;
     uint32_t limit = UINT32_MAX, cursor = 0, frames = 0, ticks = 0;
     unsigned char *demo = NULL; uint32_t count = 0;
@@ -100,6 +102,8 @@ int main(int argc, char **argv)
         else if (!strcmp(arg, "--demo")) demo_path = argv[++i];
         else if (!strcmp(arg, "--load-map")) map = argv[++i];
         else if (!strcmp(arg, "--state-out")) state_path = argv[++i];
+        else if (!strcmp(arg, "--canonical-out")) canonical_path = argv[++i];
+        else if (!strcmp(arg, "--provenance-out")) provenance_path = argv[++i];
         else if (!strcmp(arg, "--schedule-out")) schedule_path = argv[++i];
         else if (!strcmp(arg, "--screenshot")) screenshot = argv[++i];
         else if (!strcmp(arg, "--steps")) {
@@ -108,8 +112,11 @@ int main(int argc, char **argv)
             limit = (uint32_t)number;
         } else { fprintf(stderr, "Unknown option: %s\n", arg); return 2; }
     }
-    if ((map && demo_path) || (state_path && !demo_path) || (validate_map && !map)) {
-        fprintf(stderr, "Use --state-out with --demo; --validate-map with --load-map.\n"); return 2;
+    int export_state = state_path || canonical_path;
+    if ((map && demo_path) || (export_state && !demo_path) || (provenance_path && !state_path) ||
+        (validate_map && !map)) {
+        fprintf(stderr, "Use state outputs with --demo, --provenance-out with --state-out, "
+                        "and --validate-map with --load-map.\n"); return 2;
     }
     ld_runtime_init();
     if (atexit(shutdown_application)) {
@@ -164,10 +171,8 @@ int main(int argc, char **argv)
     }
     if (demo || map)
         printf("Loaded: %d sectors, %d walls, %d extras\n", numsectors, numwalls, numextras);
-    if (state_path) {
-        if (!ldv_register_game_state()) ld_fatal("cannot register game state extents");
-        if (!ldv_open(state_path, demo_path)) ld_fatal("cannot open state output");
-    }
+    if (export_state && !ldv_open(state_path, canonical_path, provenance_path, demo_path))
+        ld_fatal("cannot open state output");
     if (schedule_path) {
         schedule = fopen(schedule_path, "wb");
         if (!schedule) ld_fatal("cannot open schedule output");
@@ -195,7 +200,7 @@ int main(int argc, char **argv)
                 if (trace) fprintf(stderr, "simulate %u clock %ld/%ld\n", cursor, totalclock, lockclock);
                 ld_game_simulate_step(input);
                 if (trace) fprintf(stderr, "returned %u clock %ld/%ld\n", cursor, totalclock, lockclock);
-                if (state_path && !ldv_step(cursor, input)) ld_fatal("state export/input verification failed");
+                if (export_state && !ldv_step(cursor, input)) ld_fatal("state export/input verification failed");
                 ++cursor;
             }
             if (cursor >= limit) break;
@@ -237,7 +242,7 @@ int main(int argc, char **argv)
                frames, totalclock, lockclock,
                (double)(live_end-live_origin)/live_frequency);
     }
-    if (state_path && !ldv_close()) result = 3;
+    if (export_state && !ldv_close()) result = 3;
     if (schedule && fclose(schedule)) result = 3;
     if (screenshot && ld_save_screenshot(screenshot)) { fprintf(stderr, "Cannot write screenshot\n"); result = 3; }
     if (!demo && !validate_map) write_userdefs();

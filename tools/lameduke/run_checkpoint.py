@@ -45,6 +45,15 @@ def load_json(path: Path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def baseline_receipts(root: Path, label: str, profile: str):
+    for capture_root in (root / "validation", root.parent / "checkpoints" / label):
+        shipped = capture_root / f"shipped-{label}-{profile}" / "suite.json"
+        additional = capture_root / f"additional-{label}-{profile}" / "additional-recordings.json"
+        if shipped.is_file() and additional.is_file():
+            return shipped, additional
+    raise ValueError(f"missing preceding {profile} native capture receipts for {label}")
+
+
 def write_json(path: Path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + ".tmp")
@@ -300,6 +309,10 @@ def main() -> int:
                         help="fresh or empty directory for raw captures, logs and summary.json")
     parser.add_argument("--debug-exe", type=Path, required=True)
     parser.add_argument("--release-exe", type=Path, required=True)
+    parser.add_argument("--x64-debug-exe", type=Path)
+    parser.add_argument("--x64-release-exe", type=Path)
+    parser.add_argument("--canonical-proof", action="store_true",
+                        help="require byte-identical conversion from LDV0001 and its provenance companion")
     parser.add_argument("--assets", type=Path, default=DEFAULT_ASSETS)
     parser.add_argument("--shipped-reference-work", type=Path, default=DEFAULT_SHIPPED_REFERENCE)
     parser.add_argument("--additional-reference-work", type=Path, default=DEFAULT_ADDITIONAL_REFERENCE)
@@ -324,6 +337,16 @@ def main() -> int:
     baseline_root = args.baseline_root.resolve()
     output = args.output_root.resolve()
     executables = {"debug": args.debug_exe.resolve(), "release": args.release_exe.resolve()}
+    if bool(args.x64_debug_exe) != bool(args.x64_release_exe):
+        parser.error("--x64-debug-exe and --x64-release-exe must be supplied together")
+    peers = ({"debug": args.x64_debug_exe.resolve(), "release": args.x64_release_exe.resolve()}
+             if args.x64_debug_exe else {})
+    for profile, executable in peers.items():
+        if not executable.is_file():
+            parser.error(f"{profile} cross-architecture executable does not exist: {executable}")
+    trace_options = ["--canonical-out"] if peers or args.canonical_proof else []
+    if args.canonical_proof:
+        trace_options.append("--provenance-out")
     if not assets.is_dir() or not shipped_reference.is_dir() or not additional_reference.is_dir():
         parser.error("assets or reference-work directory does not exist")
     if not baseline_root.is_dir():
@@ -366,15 +389,17 @@ def main() -> int:
         if not baseline_exe.is_file():
             add_error(summary, f"missing preceding {profile} baseline executable: {baseline_exe}")
             continue
-        baseline_shipped = baseline_root / "validation" / f"shipped-{args.baseline_label}-{profile}" / "suite.json"
-        baseline_additional = baseline_root / "validation" / f"additional-{args.baseline_label}-{profile}" / "additional-recordings.json"
-        if not baseline_shipped.is_file() or not baseline_additional.is_file():
-            add_error(summary, f"missing preceding {profile} native capture receipts")
+        try:
+            baseline_shipped, baseline_additional = baseline_receipts(baseline_root, args.baseline_label, profile)
+        except ValueError as error:
+            add_error(summary, str(error))
             continue
         build_receipt = baseline_root / f"build-{args.baseline_label}-{profile}.json"
         summary["builds"][profile] = {
             "candidate": {"path": str(executable), "sha256": sha256(executable)},
             "preceding_baseline": {"path": str(baseline_exe), "sha256": sha256(baseline_exe)},
+            "preceding_shipped_receipt": str(baseline_shipped),
+            "preceding_additional_receipt": str(baseline_additional),
             "preceding_build_receipt": {"path": str(build_receipt.resolve()),
                                          "sha256": sha256(build_receipt) if build_receipt.is_file() else None},
         }
@@ -403,7 +428,7 @@ def main() -> int:
         shipped_cmd = [sys.executable, "-B", str(ROOT / "tools" / "lameduke" / "run_demo_suite.py"),
                        "--exe", str(executable), "--assets", str(assets), "--output", str(shipped_out),
                        "--reference-work", str(shipped_reference), "--timeout", str(args.demo_timeout),
-                       "--allow-cosmetic"]
+                       "--allow-cosmetic", *trace_options]
         record = run_logged(shipped_cmd, ROOT, output / "logs" / f"shipped-{profile}.log", 8 * args.demo_timeout + 30)
         summary["commands"].append(record)
         write_json(summary_path, summary)
@@ -419,7 +444,7 @@ def main() -> int:
         additional_cmd = [sys.executable, "-B", str(ROOT / "tools" / "lameduke" / "run_additional_recordings.py"),
                           "--exe", str(executable), "--assets", str(assets),
                           "--reference-work", str(additional_reference), "--output", str(additional_out),
-                          "--timeout", str(args.additional_timeout), "--allow-cosmetic"]
+                          "--timeout", str(args.additional_timeout), "--allow-cosmetic", *trace_options]
         for capture_id in additional_ids:
             additional_cmd.extend(("--capture", capture_id))
         record = run_logged(additional_cmd, ROOT, output / "logs" / f"additional-{profile}.log",
@@ -435,8 +460,8 @@ def main() -> int:
         if record.get("exit_code") not in (0, 1):
             add_error(summary, f"{profile} additional runner exited unexpectedly: {record.get('exit_code')}")
 
-        baseline_shipped = baseline_root / "validation" / f"shipped-{args.baseline_label}-{profile}" / "suite.json"
-        baseline_additional = baseline_root / "validation" / f"additional-{args.baseline_label}-{profile}" / "additional-recordings.json"
+        baseline_shipped = summary["builds"][profile]["preceding_shipped_receipt"]
+        baseline_additional = summary["builds"][profile]["preceding_additional_receipt"]
         cross_cmd = [sys.executable, "-B", str(ROOT / "tools" / "lameduke" / "compare_native_build_suites.py"),
                      "--left-shipped", str(baseline_shipped), "--right-shipped", str(shipped_receipt),
                      "--left-additional", str(baseline_additional), "--right-additional", str(additional_receipt),
@@ -454,6 +479,27 @@ def main() -> int:
                 add_error(summary, f"{profile} native-cross receipt audit failed: {type(error).__name__}: {error}")
         if record.get("exit_code") != 0:
             add_error(summary, f"{profile} native-cross runner exited {record.get('exit_code')}")
+
+        if trace_options:
+            canonical_out = output / f"canonical-{args.label}-{profile}"
+            canonical_cmd = [sys.executable, "-B", str(ROOT / "tools/lameduke/run_canonical_suite.py"),
+                             "--left-shipped", str(shipped_receipt), "--left-additional", str(additional_receipt),
+                             "--reference-work", str(additional_reference), "--output", str(canonical_out),
+                             "--timeout", str(max(args.demo_timeout, args.additional_timeout))]
+            if peers:
+                canonical_cmd += ["--right-exe", str(peers[profile])]
+            if args.canonical_proof:
+                canonical_cmd.append("--verify-conversion")
+            record = run_logged(canonical_cmd, ROOT, output / "logs" / f"canonical-{profile}.log",
+                                83 * (max(args.demo_timeout, args.additional_timeout) + args.comparison_timeout) + 60)
+            summary["commands"].append(record)
+            canonical_receipt = canonical_out / "canonical-suite.json"
+            if canonical_receipt.is_file():
+                result = load_json(canonical_receipt)
+                profile_result["canonical"] = {"receipt": str(canonical_receipt), **result["summary"]}
+            if (record.get("exit_code") != 0 or not canonical_receipt.is_file()
+                    or profile_result["canonical"]["passed"] != 83):
+                add_error(summary, f"{profile} canonical stage did not pass all 83 recordings")
 
         expected_shipped = profile_result.get("shipped")
         if expected_shipped and (expected_shipped["strict_status_counts"] != {"divergent": 7, "equal": 1}
