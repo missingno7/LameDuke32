@@ -15,7 +15,7 @@ import zlib
 import native_build
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "source/lameduke"
+SOURCE = ROOT / "source/lameduke/reference"
 HEADER_BYTES = 36
 ACTOR_BYTES = 4096 * 5 * 12
 ANIMWALL_BYTES = 256 * 6
@@ -95,9 +95,9 @@ def main():
     for mode in (("debug", "release") if args.mode == "both" else (args.mode,)):
         work = out / mode
         work.mkdir()
-        plan = native_build.build(str(cc), mode == "release", 8, "lameduke-objects", {"PRETTY_OUTPUT": "0"})
+        plan = native_build.build(str(cc), mode == "release", 8, "lameduke-reference-objects", {"PRETTY_OUTPUT": "0"})
         obj = work / "native_save.o"
-        run([*plan["components"]["lameduke_game"]["compile_c"], "-c", SOURCE / "tests/native_save.c", "-o", obj])
+        run([*plan["components"]["ldreference_game"]["compile_c"], "-c", SOURCE / "tests/native_save.c", "-o", obj])
         objects = [p for p in native_build.objects(plan) if p.name != "main.o"]
         linker = [*plan["compilers"]["CXX"]["command"], obj, *objects, *native_build.link_flags(plan)]
         writer, reader = work / "writer.exe", work / "reader.exe"

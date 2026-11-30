@@ -698,7 +698,7 @@ static void advance_lava_field(unsigned char *dapic)
     unsigned char *dest = lavabakpic + LAVASIZ + 3;
     for (x = 0; x < LAVASIZ; x++)
     {
-        copybuf((intptr_t)source, (intptr_t)dest, LAVASIZ >> 2);
+			ld_copybuf((intptr_t)source, (intptr_t)dest, LAVASIZ >> 2);
         source += LAVASIZ;
         dest += LAVASIZ + 2;
     }

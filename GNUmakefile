@@ -2,14 +2,15 @@
 # EDuke32 Makefile for GNU Make
 #
 
-# LameDuke uses the same component rules with a separate historical world and
-# object profile. Do not mix incompatible platform profiles in one invocation.
-lameduke_goals := lameduke lameduke32 lameduke32.exe lameduke-objects lameduke-audio lameduke-counter lameduke-host lameduke-video cleanlameduke
-ifneq (,$(filter $(lameduke_goals),$(MAKECMDGOALS)))
-ifneq (,$(filter-out $(lameduke_goals),$(MAKECMDGOALS)))
+# The LameDuke reference uses a separate historical world and object profile.
+lameduke_reference_goals := lameduke-reference lameduke32-reference.exe lameduke-reference-objects \
+    lameduke-reference-audio lameduke-reference-counter lameduke-reference-host \
+    lameduke-reference-video cleanlameduke-reference
+ifneq (,$(filter $(lameduke_reference_goals),$(MAKECMDGOALS)))
+ifneq (,$(filter-out $(lameduke_reference_goals),$(MAKECMDGOALS)))
 $(error Build historical and modern targets in separate make invocations)
 endif
-LAMEDUKE_BUILD := 1
+LAMEDUKE_REFERENCE_BUILD := 1
 endif
 
 ### Global Profiles
@@ -34,8 +35,8 @@ o := o
 ### Directories
 source := source
 obj := obj
-ifeq (1,$(LAMEDUKE_BUILD))
-    obj := obj/lameduke/native$(BITS)/$(if $(filter 0,$(RELEASE)),debug,release)
+ifeq (1,$(LAMEDUKE_REFERENCE_BUILD))
+    obj := obj/lameduke/reference/native$(BITS)/$(if $(filter 0,$(RELEASE)),debug,release)
     # Keep diagnostics available in both historical validation profiles.
     STRIP :=
 endif
@@ -1237,23 +1238,59 @@ ifeq ($(PLATFORM),DARWIN)
 endif
 
 
-#### LameDuke shared-engine spike
+#### LameDuke
 
-ldspike_root := $(source)/lameduke/nblood
-ldspike_src := $(ldspike_root)/src
-ldspike_rsrc := $(ldspike_root)/rsrc
-ldspike_obj := $(obj)/ldspike
+lameduke := lameduke
 
-ldspike_game := lameduke-spike
-ldspike_game_proper := LameDuke
-ldspike_game_deps := mact
-ldspike_game_objs := spike.cpp
-ldspike_game_nobundle := 1
+lameduke_root := $(source)/$(lameduke)
+lameduke_src := $(lameduke_root)/src
+lameduke_rsrc := $(lameduke_root)/rsrc
+lameduke_obj := $(obj)/$(lameduke)
+
+lameduke_game := lameduke32
+lameduke_game_proper := LameDuke
+lameduke_game_deps := mact
+lameduke_game_nobundle := 1
+lameduke_cflags := -DLAMEDUKE_NATIVE=1 -fwrapv -Wno-write-strings -Wno-unused-variable -Wno-unknown-pragmas
+
+lameduke_game_objs := \
+    actor_metadata.cpp \
+    actor_state.cpp \
+    actors.cpp \
+    canonical.cpp \
+    con_metadata.cpp \
+    con_ref.cpp \
+    demo.cpp \
+    engine_adapter.cpp \
+    game.cpp \
+    gamedef.cpp \
+    global.cpp \
+    init.cpp \
+    lameduke.cpp \
+    ld_game.cpp \
+    ld_random.cpp \
+    logical_view.cpp \
+    mapview.cpp \
+    menues.cpp \
+    net.cpp \
+    paths.cpp \
+    player.cpp \
+    premap.cpp \
+    render_effects.cpp \
+    sector.cpp \
+    sounds.cpp \
+    text_ref.cpp \
+    v5_io.cpp \
+    world_ref.cpp
+
 ifeq ($(PLATFORM),WINDOWS)
-    ldspike_game_objs += $(patsubst $(ldspike_src)/%,%,$(wildcard $(ldspike_src)/game/*.cpp))
-    ldspike_cflags := -DLAMEDUKE_REPLAY -DLAMEDUKE_NATIVE=1 -fwrapv -Wno-write-strings -Wno-unused-variable -Wno-unknown-pragmas
-    ldspike_game_ldflags := -Wl,--subsystem,console
-    ldspike_game_rsrc_objs := gameres.rc
+    lameduke_game_ldflags := -Wl,--subsystem,console
+    lameduke_game_rsrc_objs := gameres.rc
+endif
+ifneq (,$(filter lameduke $(lameduke_game)$(EXESUFFIX),$(MAKECMDGOALS)))
+    ifneq ($(PLATFORM)/$(RENDERTYPE)/$(SDL_TARGET),WINDOWS/SDL/2)
+        $(error LameDuke currently requires Windows and SDL2)
+    endif
 endif
 
 
@@ -1320,8 +1357,8 @@ endif
 
 #### Includes
 
-ifeq (1,$(LAMEDUKE_BUILD))
-    include source/lameduke/Makefile
+ifeq (1,$(LAMEDUKE_REFERENCE_BUILD))
+    include source/lameduke/reference/Makefile
 endif
 
 COMPILERFLAGS += \
@@ -1356,7 +1393,7 @@ games := \
     rr \
     sw \
     exhumed \
-    ldspike \
+    lameduke \
     witchaven \
 	tekwar \
 
@@ -1390,9 +1427,8 @@ components := \
     $(libraries) \
     tools \
 
-ifeq (1,$(LAMEDUKE_BUILD))
-    games += lameduke
-    components += lameduke ldplatform ldbridge ldaudio
+ifeq (1,$(LAMEDUKE_REFERENCE_BUILD))
+    components += ldreference ldplatform ldbridge ldaudio
 endif
 
 roles := \
@@ -1404,6 +1440,7 @@ ifeq ($(PRETTY_OUTPUT),1)
 .SILENT:
 endif
 .PHONY: \
+    lameduke \
     $(addprefix clean,$(games) test utils tools) \
     $(engine_obj)/rev.$o \
     all \
@@ -1475,6 +1512,9 @@ endif
 endef
 
 $(foreach i,$(games),$(foreach j,$(roles),$(eval $(call BUILDRULE,$i,$j))))
+ifeq (1,$(LAMEDUKE_REFERENCE_BUILD))
+    $(eval $(call BUILDRULE,ldreference,game))
+endif
 
 
 #### Rules
@@ -1581,7 +1621,7 @@ $(foreach i,$(components),$(eval $(call OBJECTRULES,$i)))
 ### Other special cases
 
 ifeq ($(PLATFORM),WINDOWS)
-$(ldspike_obj)/gameres.$o: $(ldspike_rsrc)/manifest.game.xml
+$(lameduke_obj)/gameres.$o: $(lameduke_rsrc)/manifest.game.xml
 endif
 
 # Comment out the following rule to debug a-c.o
@@ -1604,7 +1644,7 @@ $(foreach i,$(components),$($i_obj)):
 clang-tools: $(filter %.c %.cpp,$(foreach i,$(call getdeps,duke3d,game),$(call expandsrcs,$i)))
 	echo $^ -- -x c++ $(CXXONLYFLAGS) $(COMPILERFLAGS) $(CWARNS) $(foreach i,$(components),$($i_cflags))
 
-$(addprefix clean,$(filter-out lameduke,$(games))):
+$(addprefix clean,$(games)):
 	-$(call RM,$(foreach i,$(roles),$($(subst clean,,$@)_$i)$(EXESUFFIX)))
 	-$(call RMDIR,$($(subst clean,,$@)_obj))
 ifeq ($(PLATFORM),DARWIN)
@@ -1615,7 +1655,7 @@ cleantools:
 	-$(call RM,$(addsuffix $(EXESUFFIX),$($(subst clean,,$@)_targets)))
 	-$(call RMDIR,$($(subst clean,,$@)_obj))
 
-clean: cleanduke3d cleansw cleanblood cleanrr cleanexhumed cleanldspike cleanwitchaven cleantekwar cleantools
+clean: cleanduke3d cleansw cleanblood cleanrr cleanexhumed cleanlameduke cleanwitchaven cleantekwar cleantools
 	-$(call RMDIR,$(obj))
 	-$(call RM,$(ebacktrace_dll))
 	-$(call RM,$(voidwrap_lib))

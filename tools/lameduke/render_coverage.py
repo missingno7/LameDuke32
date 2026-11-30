@@ -219,13 +219,13 @@ def build(args):
             path = ROOT / item
             if not path.is_file():
                 raise ValueError(f'build ordinary objects first: missing {path}')
-            if component == 'lameduke_game' and path.name.endswith('.o'):
+            if component == 'ldreference_game' and path.name.endswith('.o'):
                 # The plan groups game and engine into the historical component.
-                candidate=ROOT/'source/lameduke'/path.parent.name/(path.stem+'.c')
+                candidate=ROOT/'source/lameduke/reference'/path.parent.name/(path.stem+'.c')
                 candidates=[candidate] if candidate.is_file() else []
             else:
                 candidates = []
-            relative = str(candidates[0].relative_to(ROOT/'source/lameduke')).replace('\\','/') if len(candidates)==1 else ''
+            relative = str(candidates[0].relative_to(ROOT/'source/lameduke/reference')).replace('\\','/') if len(candidates)==1 else ''
             if relative in SCOPES or relative in ('game/ld_game.c',):
                 original = candidates[0].read_bytes().decode('latin1').replace('\r\n','\n')
                 modified = instrument(relative, original, catalog) if relative in SCOPES else original.replace('    displayrooms(view);','    rc_display(view);')
@@ -245,12 +245,12 @@ def build(args):
             else:
                 objects.append(path)
     # Validation hook supplies per-cursor effect counts without changing any extent.
-    validation = ROOT/'source/lameduke/validation.c'
+    validation = ROOT/'source/lameduke/reference/validation.c'
     sources['validation.c']=sha(validation)
     text = validation.read_text().replace('    cursor_next++;', '    rc_step(cursor);\n    cursor_next++;')
     alt = out/'validation.c'
     alt.write_text('#include "render_counter.h"\n'+text)
-    data = plan['components']['lameduke_game']
+    data = plan['components']['ldreference_game']
     obj = alt.with_suffix('.o')
     commands.append([*data['compile_c'], '-I'+str(out), '-c', str(alt), '-o', str(obj)])
     objects = [obj if p.name=='validation.o' else p for p in objects]
@@ -494,7 +494,7 @@ def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('stage',choices=['build','coverage','probe','fixtures','compare-fixtures','report','all'])
     p.add_argument('--output',type=Path,default=ROOT/'obj/lameduke/render-coverage')
-    p.add_argument('--plan',type=Path,default=ROOT/'obj/lameduke/native32/release/configuration.json')
+    p.add_argument('--plan',type=Path,default=ROOT/'obj/lameduke/reference/native32/release/configuration.json')
     p.add_argument('--receipts',type=Path,default=DEFAULT_RECEIPTS)
     p.add_argument('--jobs',type=int,default=4)
     p.add_argument('--timeout',type=int,default=180)

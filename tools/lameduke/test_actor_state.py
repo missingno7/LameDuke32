@@ -14,7 +14,7 @@ import audit_actor_writes as audit
 import native_build
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "source/lameduke"
+SOURCE = ROOT / "source/lameduke/reference"
 
 
 def sha(path):
@@ -74,9 +74,9 @@ def main():
             parser.error("--assets is required for the actual-game actor checks")
         for release in (False, True):
             mode = "release" if release else "debug"
-            plan = native_build.build(str(cc), release, 8, "lameduke-objects", {"PRETTY_OUTPUT": "0"})
+            plan = native_build.build(str(cc), release, 8, "lameduke-reference-objects", {"PRETTY_OUTPUT": "0"})
             obj, exe = out/(mode+".o"), out/(mode+".exe")
-            run([*plan["components"]["lameduke_game"]["compile_c"],
+            run([*plan["components"]["ldreference_game"]["compile_c"],
                  "-Werror=int-conversion", "-Werror=incompatible-pointer-types",
                  "-c", SOURCE/"tests/actor_state.c", "-o", obj])
             selected = [p for p in native_build.objects(plan) if p.name != "main.o"]

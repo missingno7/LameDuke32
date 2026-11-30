@@ -12,7 +12,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD_TOOLS = [ROOT / name for name in (
-    "GNUmakefile", "Common.mak", "source/lameduke/Makefile",
+    "GNUmakefile", "Common.mak", "source/lameduke/reference/Makefile",
     "tools/lameduke/build_metadata.py")]
 
 
@@ -64,7 +64,7 @@ def main() -> int:
         mode.add_argument("--" + name, action="store_true")
     args = parser.parse_args()
     if args.clean:
-        targets = [ROOT / "obj" / "lameduke" / name for name in ("native32", "native64")]
+        targets = [ROOT / "obj" / "lameduke" / "reference" / name for name in ("native32", "native64")]
         # Check all final absolute targets before deleting either tree. Old raw
         # captures, archived binaries and validation receipts are not targets.
         for target in targets:
@@ -75,9 +75,9 @@ def main() -> int:
                 shutil.rmtree(target)
         return 0
     build_root = (ROOT / os.environ["LD_BUILD_ROOT"]).resolve()
-    if not build_root.is_relative_to(ROOT / "obj" / "lameduke"):
+    if not build_root.is_relative_to(ROOT / "obj" / "lameduke" / "reference"):
         raise ValueError("build metadata outside LameDuke object directory")
-    dump = build_root / "lameduke32_dump"
+    dump = build_root / "lameduke32-reference_dump"
     if dump.resolve() != dump:
         raise ValueError("unexpected resolved linker temporary directory")
     output = (ROOT / os.environ["LD_BUILD_OUTPUT"]).resolve()
@@ -87,10 +87,10 @@ def main() -> int:
         record = json.loads((build_root / "build.json").read_text(encoding="utf-8"))
         if sha256(output) != record["executable_sha256"]:
             raise ValueError("product does not match build receipt")
-        destination = ROOT / "lameduke32.exe"
+        destination = ROOT / "lameduke32-reference.exe"
         if not destination.exists() or sha256(destination) != record["executable_sha256"]:
             shutil.copy2(output, destination)
-        write_json(ROOT / "obj" / "lameduke" / "build.json", record)
+        write_json(ROOT / "obj" / "lameduke" / "reference" / "build.json", record)
         return 0
     record = configuration()
     if args.configure:
@@ -101,7 +101,7 @@ def main() -> int:
     sources = [p for c in record["components"].values() for p in c["sources"]]
     objects = [p for c in record["components"].values() for p in c["objects"]]
     headers = []
-    for directory in ("source/lameduke", "source/build/include", "source/audiolib"):
+    for directory in ("source/lameduke/reference", "source/build/include", "source/audiolib"):
         headers += [p for p in (ROOT / directory).rglob("*") if p.is_file()
                     and p.suffix.lower() in {".h", ".hh", ".hpp", ".inl", ".inc"}]
     record.update({"format": "LameDuke32 common make build receipt v2",

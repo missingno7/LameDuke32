@@ -1,4 +1,4 @@
-"""Invoke the common make build and consume its component/configuration plan."""
+"""Invoke the reference make build and consume its component/configuration plan."""
 from __future__ import annotations
 
 import json
@@ -10,7 +10,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def build(compiler: str, release: bool, jobs: int, target: str = "lameduke32",
+def build(compiler: str, release: bool, jobs: int, target: str = "lameduke-reference",
           make_options: dict[str, str] | None = None) -> dict:
     cc = Path(compiler).resolve()
     cxx = cc.with_name("g++.exe" if os.name == "nt" else "g++")
@@ -35,11 +35,11 @@ def build(compiler: str, release: bool, jobs: int, target: str = "lameduke32",
     environment = os.environ.copy()
     environment["PATH"] = str(cc.parent) + os.pathsep + environment.get("PATH", "")
     subprocess.run(command, cwd=ROOT, env=environment, check=True)
-    if target == "cleanlameduke":
+    if target == "cleanlameduke-reference":
         return {}
     machine = subprocess.check_output([str(cc), "-dumpmachine"], text=True, env=environment).strip()
     bits = 64 if machine.startswith("x86_64") else 32
-    build_root = ROOT / "obj" / "lameduke" / f"native{bits}" / ("release" if release else "debug")
+    build_root = ROOT / "obj" / "lameduke" / "reference" / f"native{bits}" / ("release" if release else "debug")
     return json.loads((build_root / "configuration.json").read_text(encoding="utf-8"))
 
 

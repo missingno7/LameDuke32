@@ -13,7 +13,7 @@ import tempfile
 import native_build
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "source/lameduke"
+SOURCE = ROOT / "source/lameduke/reference"
 HISTORICAL_SCRIPT_BASE = 0x0026B6C8
 IMAGE_NAMES = ("original", "normal", "derived", "short", "full")
 
@@ -129,8 +129,8 @@ def main():
                 ["git", "show", f"{args.baseline_ref}:source/lameduke/{path}"], cwd=ROOT))
         for release in (False, True):
             name = "release" if release else "debug"
-            plan = native_build.build(str(cc), release, 8, "lameduke-objects", {"PRETTY_OUTPUT": "0"})
-            compilation = plan["components"]["lameduke_game"]["compile_c"]
+            plan = native_build.build(str(cc), release, 8, "lameduke-reference-objects", {"PRETTY_OUTPUT": "0"})
+            compilation = plan["components"]["ldreference_game"]["compile_c"]
             user = out / ("user-"+name)
             objects = [p for p in native_build.objects(plan) if p.name != "main.o"]
             old_objects = {}
