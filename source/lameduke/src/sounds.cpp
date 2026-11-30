@@ -41,10 +41,6 @@ extern char bootleg_cache[300000];
 int32_t cache_sizes[128], cache_depth, cache_remaining;
 char *cache_cursor;
 
-/* SETUP.DAT stores the music device in option[2]. */
-extern unsigned char option[];
-#define MusicDevice option[2]
-
 #ifdef LAMEDUKE_NATIVE
 static uint32_t sound_duration[NUM_SOUNDS];
 static struct ld_logical_voice active[LD_SOUND_VOICE_LIMIT];
@@ -157,9 +153,15 @@ static void mirror_start(unsigned slot)
 {
     const struct ld_logical_voice *voice = &active[slot];
     const struct sound_file *sample = &sound_file_table[voice->sound];
-    device_handle[slot] = ld_fx_play_voc_3d(sample->ptr, (uint32_t)sample->length, 0,
-                                           voice->angle, voice->distance,
-                                           sound_priority(voice->sound), voice->sound);
+    int const handle = ld_fx_play_voc_3d(sample->ptr, (uint32_t)sample->length, 0,
+                                         voice->angle, voice->distance,
+                                         sound_priority(voice->sound), voice->sound);
+    // AudioLib can reuse a finished voice's handle before its logical deadline.
+    if (handle > 0)
+        for (auto &previous : device_handle)
+            if (previous == handle)
+                previous = 0;
+    device_handle[slot] = handle;
 }
 
 void ld_sound_refresh_device(void)
@@ -260,7 +262,7 @@ int ld_sound_validate(const struct ld_sound_snapshot *state)
 {
     unsigned copies[NUM_SOUNDS] = {0};
     int empty = 0;
-    if (state->last_handle < 0)
+    if (state->last_handle < 0 || state->toggle > 1)
         return 0;
     for (unsigned slot = 0; slot < LD_SOUND_VOICE_LIMIT; ++slot) {
         const struct ld_logical_voice *voice = &state->active[slot];
@@ -416,41 +418,29 @@ void loadsounds(void)
     }
 }
 
-/* Load and loop a MIDI song through MUSIC_PlaySong. */
-void playmusic(const char *fn)
+/* Stop the sequencer before replacing the bytes it references. */
+void playmusic(const char *name)
 {
-    FILE *fp;
-    int32_t l;
-
-    if (MusicDevice == 0)
+    if (!ld_music_device_active())
         return;
 
-#ifdef LAMEDUKE_NATIVE
-    /* AudioLib retains MIDI track pointers. Stop its worker before reusing
-     * this fixed game buffer for the next song. */
     ld_music_stop_song();
-#endif
-    fp = ld_fopen(fn, "rb\0");
-#ifdef LAMEDUKE_NATIVE
-    if (!fp) gameexit("Cannot open music file.");
-#endif
-    fseek(fp, 0, SEEK_END);
-    l = ftell(fp);
-#ifdef LAMEDUKE_NATIVE
-    if (l <= 0 || l > (int32_t)sizeof(music_buffer)) gameexit("Invalid music file length.");
-#endif
-    fseek(fp, 0, SEEK_SET);
-#ifdef LAMEDUKE_NATIVE
-    if (fread(music_buffer, 1, l, fp) != (size_t)l) gameexit("Cannot read complete music file.");
-#else
-    fread(music_buffer, 1, l, fp);
-#endif
-    fclose(fp);
-#ifdef LAMEDUKE_NATIVE
-    ld_music_play_song(music_buffer, (uint32_t)l, 1);
-#else
-    MUSIC_PlaySong(music_buffer, 1);
-#endif
+    FILE *file = name && *name ? ld_fopen(name, "rb") : nullptr;
+    if (!file)
+        return;
+
+    size_t const length = fread(music_buffer, 1, sizeof(music_buffer), file);
+    bool const complete = fgetc(file) == EOF && !ferror(file);
+    fclose(file);
+    if (!complete || !length || ld_music_play_song(music_buffer, uint32_t(length), 1) != 0)
+        LOG_F(WARNING, "Cannot play MIDI %s", name);
+    else if (!ud.MusicToggle)
+        ld_music_pause();
+}
+
+void ld_restart_level_music()
+{
+    playmusic(ld_music_name(ps[screenpeek].music));
 }
 
 /* Play sound num at map position x,y (owner sprite i, -1 = player 0). */
