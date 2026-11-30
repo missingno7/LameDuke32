@@ -250,6 +250,7 @@ int runFrontend(int argc, const char *const *argv)
         return 1;
     }
     registerosdcommands();
+    OSD_SetFunctions(NULL, NULL, NULL, NULL, NULL, GAME_clearbackground, BGetTime, NULL);
     auto const cvars = std::string(userdir) + "/" kSettingsFilename;
     if (auto *file = fopen(cvars.c_str(), "rb"))
     {

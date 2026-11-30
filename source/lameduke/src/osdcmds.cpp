@@ -21,6 +21,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 //-------------------------------------------------------------------------
 
 #include "game_engine.h"
+#include "common.h"
 #include "config.h"
 #include "fx_man.h"
 #include "input.h"
@@ -387,6 +388,11 @@ static int osdcmd_cvar_set_game(osdcmdptr_t parm)
 }
 
 } // namespace
+
+void GAME_clearbackground(int numcols, int numrows)
+{
+    COMMON_clearbackground(numcols, numrows);
+}
 
 void registerosdcommands(void)
 {
