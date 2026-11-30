@@ -1,0 +1,34 @@
+#pragma once
+
+namespace lameduke
+{
+
+#define LD_GAME_FUNCTIONS(X) \
+    X(Move_Forward) X(Move_Backward) X(Turn_Left) X(Turn_Right) \
+    X(Strafe) X(Strafe_Left) X(Strafe_Right) X(Run) \
+    X(Jump) X(Crouch) X(Fire) X(Open) \
+    X(Weapon_1) X(Weapon_2) X(Weapon_3) X(Weapon_4) X(Weapon_5) X(Weapon_6) \
+    X(Look_Up) X(Look_Down) X(Look_Left) X(Look_Right) X(Center_View) \
+    X(Inventory) X(Map) X(Enlarge_Screen) X(Shrink_Screen) X(Pause) X(Holster_Weapon) \
+    X(Knuckles) X(Steroids) X(Shield) X(Scuba) X(Holo_Duke) X(Jetpack) \
+    X(Debug_Doors) X(Debug_Toggle) X(Debug_Warp) X(Reserved_F6) \
+    X(Brightness) X(Visibility) X(Toggle_Sound) X(Toggle_Music) \
+    X(Send_Message) X(View_Player) X(Screenshot) X(Menu) X(Show_Console)
+
+enum GameFunction
+{
+#define LD_ENUM(name) gamefunc_ ## name,
+    LD_GAME_FUNCTIONS(LD_ENUM)
+#undef LD_ENUM
+    NUMGAMEFUNCTIONS
+};
+
+constexpr const char *gamefunctions[] = {
+#define LD_NAME(name) #name,
+    LD_GAME_FUNCTIONS(LD_NAME)
+#undef LD_NAME
+};
+#undef LD_GAME_FUNCTIONS
+
+static_assert(NUMGAMEFUNCTIONS <= 64, "MACT game functions must fit in the button state");
+} // namespace lameduke

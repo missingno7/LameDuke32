@@ -1266,10 +1266,10 @@ lameduke_game_objs := \
     gamedef.cpp \
     global.cpp \
     init.cpp \
+    input.cpp \
     lameduke.cpp \
     ld_game.cpp \
     ld_random.cpp \
-    logical_view.cpp \
     mapview.cpp \
     menues.cpp \
     net.cpp \
@@ -1281,6 +1281,7 @@ lameduke_game_objs := \
     sounds.cpp \
     text_ref.cpp \
     v5_io.cpp \
+    view.cpp \
     world_ref.cpp
 
 ifeq ($(PLATFORM),WINDOWS)

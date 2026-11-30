@@ -1,4 +1,5 @@
 #include "game_engine.h"
+#include "input.h"
 
 namespace lameduke
 {
@@ -504,75 +505,10 @@ draw_overlay:
     myos(draw_x, draw_y, tile, gs, 3);
 }
 
-/* Sample local input into the sync slot snum (Ken getinput; bit layout survives into Duke 1.5). */
+/* Sample the MACT controls at the live simulation boundary. */
 void getinput(short snum)
 {
-    short i;
-
-    if (snum < 16) {
-        i = (short)(totalclock - lockclock);
-        if (i > 255)
-            i = 255;
-        synctics = i;
-    }
-    if (ps[myconnectindex].gm & MODE_MENU) {
-        vel = 0;
-        syncbits[myconnectindex] = 0;
-        syncvel[snum] = 0;
-        syncsvel[snum] = 0;
-        syncangvel[snum] = 0;
-        angvel = svel = 0;
-        return;
-    }
-    if (moustat == 1) {
-        getmousevalues(&menu_x, &menu_y, &menu_drag);
-        angvel += (menu_x * (ud.mouse_sensitivity + 129)) >> 7;
-        vel -= (menu_y * (ud.mouse_sensitivity + 129)) >> 7;
-        if (angvel < -128)
-            angvel = -128;
-        else if (angvel > 127)
-            angvel = 127;
-        if (vel < -128)
-            vel = -128;
-        else if (vel > 127)
-            vel = 127;
-    }
-    syncvel[snum] = vel;
-    syncsvel[snum] = svel;
-    syncangvel[snum] = angvel;
-
-    syncbits[snum] = keystatus[0x1e];
-    syncbits[snum] += (uint32_t)keystatus[0x2c] << 1;
-    syncbits[snum] += (uint32_t)keystatus[0x1d] << 2;
-    syncbits[snum] += (uint32_t)keystatus[0x39] << 4;
-    syncbits[snum] += (uint32_t)(keystatus[0x2a] | keystatus[0x36]) << 5;
-    syncbits[snum] += (uint32_t)keystatus[0x52] << 6;
-    syncbits[snum] += (uint32_t)keystatus[0x53] << 7;
-    syncbits[snum] += (uint32_t)keystatus[0x02] << 8;
-    syncbits[snum] += (uint32_t)keystatus[0x03] << 9;
-    syncbits[snum] += (uint32_t)keystatus[0x04] << 10;
-    syncbits[snum] += (uint32_t)keystatus[0x05] << 11;
-    syncbits[snum] += (uint32_t)keystatus[0x06] << 12;
-    syncbits[snum] += (uint32_t)(keystatus[0xc9] | keystatus[0x47]) << 13;
-    syncbits[snum] += (uint32_t)(keystatus[0xd1] | keystatus[0x4f]) << 14;
-    syncbits[snum] += (uint32_t)keystatus[0x07] << 15;
-    syncbits[snum] += (uint32_t)keystatus[0x2e] << 16;
-    syncbits[snum] += (uint32_t)keystatus[0x17] << 17;
-    syncbits[snum] += (uint32_t)keystatus[0x4c] << 18;
-    /* This command samples keypad plus twice in the original. */
-    syncbits[snum] += (uint32_t)(keystatus[0x4e] | keystatus[0x4e]) << 19;
-    syncbits[snum] += (uint32_t)(keystatus[0x4a] | keystatus[0x0c]) << 20;
-    syncbits[snum] += (uint32_t)keystatus[0x19] << 21;
-    syncbits[snum] += (uint32_t)keystatus[0x0f] << 22;
-    syncbits[snum] += (uint32_t)keystatus[0x16] << 23;
-    syncbits[snum] += (uint32_t)keystatus[0x3b] << 24;
-    syncbits[snum] += (uint32_t)keystatus[0x3c] << 25;
-    syncbits[snum] += (uint32_t)keystatus[0x3d] << 26;
-    syncbits[snum] += (uint32_t)keystatus[0x3e] << 27;
-    syncbits[snum] += (uint32_t)keystatus[0x3f] << 28;
-    syncbits[snum] += (uint32_t)keystatus[0x40] << 29;
-    syncbits[snum] += (uint32_t)(keystatus[0x1c] | keystatus[0x9c]) << 30;
-    syncbits[snum] += (uint32_t)keystatus[0x01] << 31;
+    ld_input_sample(snum);
 }
 
 /* Air and scuba handling for player snum in underwater (lotag 2) sectors. */
