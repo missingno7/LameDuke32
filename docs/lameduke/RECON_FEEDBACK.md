@@ -15,6 +15,21 @@ evidence of that executable.
 
 ## Findings requiring reconstruction review
 
+### R13 — tile-572 reflection ignores the horizon and carries runs across columns (original behavior; corrected)
+
+The original compositor scans only from screen row 99 downward, on the
+assumption that the horizon is at mid-screen. Looking down moves the
+water above row 99, where its index-255 marker pixels stay unprocessed
+and show as raw magenta. The scan also never resets its run between
+columns, so a column can keep sampling the previous column's pixels.
+
+Both are artifacts of the implementation, not of the effect's evident
+intent, which is a fading tinted reflection of the scene above the water
+edge. LameDuke32 scans every column fully, with a fresh run for each.
+Level views are unchanged. `--original-water` reproduces the original
+exactly. This is a source finding confirmed in native captures; no DOS
+witness exists. No reconstruction change is requested.
+
 ### R12 — classic texture columns read past non-power-of-two tile ends (original behavior)
 
 Classic vertical texture sampling rounds a non-power-of-two tile height up

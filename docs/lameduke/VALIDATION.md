@@ -3,6 +3,62 @@
 This is a measured checkpoint for the historical game/renderer baseline.
 Shared NBlood/Rednukem service integration is progressing incrementally.
 
+## Projection refactor and intended water reflection
+
+The software projection follows EDuke32's two-parameter model,
+`viewingrange` and `yxaspect`. One `renderSetAspect`/`dosetaspect`-style
+function derives every per-primitive scale, and floor and ceiling spans
+use an offset-indexed reciprocal row table. Three high-resolution bugs
+reported in play are fixed: wall-aligned sprites drifted while turning,
+floor and ceiling textures floated against walls, and flat sprites used
+the wrong focal length. Classic and logical projections keep their
+historical integer arithmetic.
+
+The tile-572 water reflection now matches the author's evident intent.
+Every marker pixel reflects the scene above its own water edge in the
+same column. The original scanned only from row 99, so looking down left
+raw magenta markers, and it carried runs across columns.
+`--original-water` keeps the exact original compositor; see R13 in
+[RECON_FEEDBACK.md](RECON_FEEDBACK.md).
+
+`tools/lameduke/test_projection.py` renders a synthetic room at five
+sizes and five yaws: gridded walls, floor and ceiling, all three sprite
+types and a heightmap patch. The original 5c build failed all 20
+native-resolution views, with grid agreement as low as 30% and wall
+sprites up to 21 pixels off. The refactored build passes all 25 views.
+
+| Gate | Debug | Release |
+|---|---|---|
+| x86 vs `renderer`, existing pointer normalization, no cosmetic mask | 83/83 | 83/83 |
+| Exact input and frame/clock schedules | 83/83 | 83/83 |
+| x86/x64 canonical traces and conversion proof | 83/83 | 83/83 |
+| Shipped DOS: strict / cosmetic | 1 / 7 | 1 / 7 |
+| Additional DOS: strict / cosmetic / documented UB | 52 / 18 / 5 | 52 / 18 / 5 |
+| 29-map sweep (release) | — | 29/29 |
+
+These additional checks ran on all four builds (x86 and x64, debug and
+release):
+
+* classic framebuffers with `--original-water` are 148/148 byte-identical
+  to `renderer`;
+* the 5a replay and purity proofs pass on 83/83 recordings;
+* canonical state at 1280x720 and 2560x1080 is identical to classic on
+  83/83 recordings;
+* the projection test passes on the x64 release build.
+
+A crafted look-down demo on O1's pool shows that the original and
+corrected reflections are identical at a level view, while the corrected
+one removes the placeholder markers when looking down. Receipts are in
+`obj/checkpoints/refactor*/`, `obj/water-lookdown-refactor/` and
+`obj/lameduke/lane-notes/projection-refactor.md`.
+
+The archived executables have these SHA-256 hashes:
+
+- `lameduke32-refactor-debug.exe` `ba7892bc0a45e18254aed0733db373ca9e3cd8cf60d8c3030a020e1c7cc1b4fa`
+- `lameduke32-refactor-release.exe` `0f2ade53783a94342ce62e950d96674baf51190f10878f3017fc14124f8460db`
+- `lameduke32-refactor-x64-debug.exe` `e52ec9523fc7c8fee5a77d6b42a9d121d13339eb2e14c0c1563543352e72d335`
+- `lameduke32-refactor-x64-release.exe` `4366f6a91a8db8bc3a80bdb0237cc2704c2e2d5d821f609469cced70cce845c0`
+
 ## Modern software renderer (milestone 5c)
 
 The renderer draws natively at any resolution and aspect. Widescreen uses
