@@ -66,6 +66,11 @@ const char* AppTechnicalName = "lamemapster32";
 const char* DefaultGameExec = "lameduke32.exe";
 const char* DefaultGameLocalExec = "lameduke32.exe";
 
+static int EditorTileLimit()
+{
+    return engineUsesEarlyCompatibility() ? V5_MAXTILES : MAXUSERTILES;
+}
+
 static const char *contentOverride;
 static const char *startupScript;
 static int smokeStage;
@@ -95,7 +100,7 @@ static bool V5IndicesUnchanged()
 {
     if (invalidV5Board)
         return false;
-    if (v5board.sectors.empty() && v5board.walls.empty())
+    if (!v5board.hasIndexedData())
         return true;
     if (v5board.sectors.size() != (size_t)numsectors || v5board.walls.size() != (size_t)numwalls)
         return false;
@@ -110,13 +115,20 @@ static bool V5IndicesUnchanged()
 
 static bool PrepareV5Fields()
 {
+    if (newnumwalls >= 0 || joinsector[0] >= 0 || circlewall >= 0)
+    {
+        message("Finish the current geometry edit before changing v5 historical fields.");
+        return false;
+    }
     if (!V5IndicesUnchanged())
     {
         printmessage16("Geometry changed. V5 sidecar indices need the original topology.");
         return false;
     }
-    if (v5board.sectors.empty() && v5board.walls.empty())
+    if (!v5board.hasIndexedData())
     {
+        v5board.sectors.clear();
+        v5board.walls.clear();
         for (int i = 0; i < numsectors; ++i)
             v5board.sectors.push_back({0, 0, 0, 0, sector[i].wallptr, sector[i].wallnum});
         for (int i = 0; i < numwalls; ++i)
@@ -125,14 +137,24 @@ static bool PrepareV5Fields()
     return true;
 }
 
+static bool V5TopologyAllowed()
+{
+    if (!invalidV5Board && !v5board.hasIndexedData())
+        return true;
+    message("V5 historical fields depend on the existing sector and wall indices.");
+    return false;
+}
+
 static int32_t SaveV5Board(const char *name, const vec3_t *where, int16_t angle, int16_t sect)
 {
-    if (!V5IndicesUnchanged())
-    {
-        LOG_F(ERROR, "Cannot save: v5 sidecar indices need the original topology.");
-        return -1;
-    }
-    return lameduke::saveEditorBoard(name, where, angle, sect, v5board);
+    char error[512];
+    if (invalidV5Board)
+        Bstrncpyz(error, "V5 board data is incomplete after a failed load.", sizeof(error));
+    else if (lameduke::saveEditorBoard(name, where, angle, sect, v5board, error, sizeof(error)) == 0)
+        return 0;
+
+    message("%s", error);
+    return -1;
 }
 
 static int32_t floor_over_floor;
@@ -1060,7 +1082,7 @@ void ExtShowSectorData(int16_t sectnum)   //F5
 
     for (i=0; i<MAXSPRITES; i++)
     {
-        if (sprite[i].statnum==0 && (unsigned)sprite[i].picnum<MAXUSERTILES)
+        if (sprite[i].statnum==0 && (unsigned)sprite[i].picnum<(unsigned)EditorTileLimit())
         {
             if (sprite[i].pal!=0)
                 multisprite[sprite[i].picnum]++;
@@ -1220,7 +1242,7 @@ void ExtShowWallData(int16_t wallnum)       //F6
                 continue;
 
             pic = (runi==0) ? (int)sprite[i].picnum : (int)sprite[i].hitag;
-            if ((unsigned)pic>=MAXUSERTILES)
+            if ((unsigned)pic>=(unsigned)EditorTileLimit())
                 continue;
 
             switch (pic)
@@ -1261,9 +1283,9 @@ void ExtShowWallData(int16_t wallnum)       //F6
 #undef CASES_BOSS1
 
         total=0;
-        for (i=0; i<MAXUSERTILES; i++)
+        for (i=0; i<EditorTileLimit(); i++)
             total += numsprite[i];
-        for (i=0; i<MAXUSERTILES; i++)
+        for (i=0; i<EditorTileLimit(); i++)
             total += multisprite[i];
 
         videoBeginDrawing();  //{{{
@@ -2431,7 +2453,7 @@ int32_t AskIfSure(const char *text)
 
 static FORCE_INLINE bool IsValidTile(int const idTile)
 {
-    return (unsigned)idTile < MAXUSERTILES && tilesiz[idTile].x && tilesiz[idTile].y && rottile[idTile].owner == -1;
+    return (unsigned)idTile < (unsigned)EditorTileLimit() && tilesiz[idTile].x && tilesiz[idTile].y && rottile[idTile].owner == -1;
 }
 
 static int32_t SelectAllTiles(int32_t iCurrentTile)
@@ -2441,9 +2463,9 @@ static int32_t SelectAllTiles(int32_t iCurrentTile)
     else
         iCurrentTile = 0;
 
-    localartlookupnum = MAXUSERTILES;
+    localartlookupnum = EditorTileLimit();
 
-    for (int i = 0; i < MAXUSERTILES; i++)
+    for (int i = 0; i < EditorTileLimit(); i++)
     {
         localartlookup[i] = i;
         localartfreq[i] = 0;
@@ -2676,11 +2698,11 @@ static int32_t editorTilePickerBasicKeys(int32_t tileNum, int32_t nXTiles, int32
 
 static int32_t editorCalculateTileUsage(int32_t idInitialTile)
 {
-    idInitialTile = clamp(idInitialTile, 0, MAXUSERTILES - 1);
+    idInitialTile = clamp(idInitialTile, 0, EditorTileLimit() - 1);
 
     keystatus[KEYSC_V] = 0;
 
-    for (int32_t i = 0; i < MAXUSERTILES; i++)
+    for (int32_t i = 0; i < EditorTileLimit(); i++)
     {
         localartfreq[i] = 0;
         localartlookup[i] = i;
@@ -2720,11 +2742,11 @@ static int32_t editorCalculateTileUsage(int32_t idInitialTile)
     //	Sort tiles into frequency order
     //
 
-    int32_t gap = MAXUSERTILES / 2;
+    int32_t gap = EditorTileLimit() / 2;
 
     do
     {
-        for (int32_t i = 0; i < MAXUSERTILES-gap; i++)
+        for (int32_t i = 0; i < EditorTileLimit()-gap; i++)
         {
             int32_t temp = i;
 
@@ -2764,9 +2786,9 @@ static int32_t editorCalculateTileUsage(int32_t idInitialTile)
     //
     if (!localartfreq[0])
     {
-        localartlookupnum = MAXUSERTILES;
+        localartlookupnum = EditorTileLimit();
 
-        for (int32_t i = 0; i < MAXUSERTILES; i++)
+        for (int32_t i = 0; i < EditorTileLimit(); i++)
         {
             localartlookup[i] = i;
             localartfreq[i] = 0; // Terrible bodge : zero tilefreq's not displayed in tile view. Still, when in Rome ... :-)
@@ -2798,7 +2820,7 @@ static int32_t editorGetTile(int32_t idInitialTile)
     editorCalculateTileViewerDimensions(&nXTiles, &nYTiles, &nDisplayedTiles, &s_Zoom);
 
     int32_t iTopLeftTile = tileNum - (tileNum % nXTiles);
-    iTopLeftTile = clamp(iTopLeftTile, 0, MAXUSERTILES - nDisplayedTiles);
+    iTopLeftTile = clamp(iTopLeftTile, 0, EditorTileLimit() - nDisplayedTiles);
 
     int32_t zoomsz = ZOOMSIZ(s_Zoom);
 
@@ -2955,7 +2977,7 @@ static int32_t editorGetTile(int32_t idInitialTile)
 
         if (mtile != tileNum)  // if changed by keyboard, update mouse cursor
         {
-            tileNum = clamp(tileNum, 0, min(MAXUSERTILES - 1, localartlookupnum - 1));
+            tileNum = clamp(tileNum, 0, min(EditorTileLimit() - 1, localartlookupnum - 1));
             searchx = ((tileNum - iTopLeftTile) % nXTiles) * zoomsz + (zoomsz >> 1);
             searchy = ((tileNum - iTopLeftTile) / nXTiles) * zoomsz + (zoomsz >> 1) + nmoffset;
 
@@ -2967,7 +2989,7 @@ static int32_t editorGetTile(int32_t idInitialTile)
             editorMaybeWarpMouse(searchx, searchy);
         }
 
-        iTopLeftTile = clamp(iTopLeftTile, 0, MAXUSERTILES - nDisplayedTiles);
+        iTopLeftTile = clamp(iTopLeftTile, 0, EditorTileLimit() - nDisplayedTiles);
 
         mtile = tileNum = searchx / zoomsz + ((searchy - nmoffset) / zoomsz) * nXTiles + iTopLeftTile;
         //while (tileNum >= iTopLeftTile + nDisplayedTiles)
@@ -3008,7 +3030,7 @@ static int32_t editorGetTile(int32_t idInitialTile)
 
             // Determine if the top-left displayed tile needs to change in order to display selected tile.
             iTopLeftTile = tileNum - (tileNum % nXTiles);
-            iTopLeftTile = clamp(iTopLeftTile, 0, MAXUSERTILES - nDisplayedTiles);
+            iTopLeftTile = clamp(iTopLeftTile, 0, EditorTileLimit() - nDisplayedTiles);
 
             // Scroll window so mouse points to the same tile as it was before zooming.
             iTopLeftTile -= searchx/ZOOMSIZ(nzoom) + ((searchy-nmoffset)/ZOOMSIZ(nzoom))*nXTiles + iTopLeftTile-tileNum;
@@ -3056,7 +3078,7 @@ static int32_t editorGetTile(int32_t idInitialTile)
                 Bmemcpy(buf[0], laststr, 25);
                 Bstrupr(buf[0]);
 
-                for (int32_t i = (i0 + 1) % MAXUSERTILES; i != i0; i = (i + 1) % MAXUSERTILES)
+                for (int32_t i = (i0 + 1) % EditorTileLimit(); i != i0; i = (i + 1) % EditorTileLimit())
                 {
                     Bmemcpy(buf[1], names[i], 25);
                     buf[1][24] = 0;
@@ -3087,8 +3109,8 @@ static int32_t editorGetTile(int32_t idInitialTile)
 
         if (tileNum < nXTiles)
             iTopLeftTile = 0;
-        else if (tileNum >= MAXUSERTILES - nXTiles)
-            iTopLeftTile = MAXUSERTILES - nDisplayedTiles;
+        else if (tileNum >= EditorTileLimit() - nXTiles)
+            iTopLeftTile = EditorTileLimit() - nDisplayedTiles;
 
         // SPACE keypress: mark/unmark selected tile
         if (PRESSED_KEYSC(SPACE))
@@ -3179,7 +3201,7 @@ static int32_t OnSaveTileGroup(void)
     if (tile_groups==MAX_TILE_GROUPS)
         TMPERRMSG_RETURN("Cannot save tile group: maximum number of groups (%d) exceeded.", MAX_TILE_GROUPS);
 
-    for (i=0; i<MAXUSERTILES; i++)
+    for (i=0; i<EditorTileLimit(); i++)
         n += !!bitmap_test(tilemarked, i);
 
     if (n==0)
@@ -3221,7 +3243,7 @@ static int32_t OnSaveTileGroup(void)
             TMPERRMSG_RETURN("Could not seek to end of file `%s'.", default_tiles_cfg);
 
 #define TTAB "\t"
-#define TBITCHK(i) ((i) < MAXUSERTILES && bitmap_test(tilemarked, (i)))
+#define TBITCHK(i) ((i) < EditorTileLimit() && bitmap_test(tilemarked, (i)))
         Bfprintf(fp, OURNEWL);
         Bfprintf(fp, "tilegroup \"%s\"" OURNEWL"{" OURNEWL, name);
         Bfprintf(fp, TTAB "hotkey \"%c\"" OURNEWL OURNEWL, hotkey);
@@ -3230,7 +3252,7 @@ static int32_t OnSaveTileGroup(void)
 
         j = 0;
         // tileranges for consecutive runs of 3 or more tiles
-        for (i=0; i<MAXUSERTILES; i++)
+        for (i=0; i<EditorTileLimit(); i++)
         {
             if (lasti>=0 && !TBITCHK(i))
             {
@@ -3256,19 +3278,19 @@ static int32_t OnSaveTileGroup(void)
                 }
             }
         }
-        if (lasti>=0 && lasti<=MAXUSERTILES-3)
+        if (lasti>=0 && lasti<=EditorTileLimit()-3)
         {
-            for (k=lasti; k<MAXUSERTILES; k++)
+            for (k=lasti; k<EditorTileLimit(); k++)
             {
                 s_TileGroups[tile_groups].pIds[j++] = k;
                 bitmap_clear(tilemarked, k);
             }
-            Bfprintf(fp, TTAB "tilerange %d %d" OURNEWL, lasti, MAXUSERTILES-1);
+            Bfprintf(fp, TTAB "tilerange %d %d" OURNEWL, lasti, EditorTileLimit()-1);
         }
         Bfprintf(fp, OURNEWL);
 
         k = 0;
-        for (i=0; i<MAXUSERTILES; i++)
+        for (i=0; i<EditorTileLimit(); i++)
             if (bitmap_test(tilemarked, i))
             {
                 k = 1;
@@ -3279,7 +3301,7 @@ static int32_t OnSaveTileGroup(void)
         {
             // throw them all in a tiles{...} group else
             Bfprintf(fp, TTAB "tiles\n" TTAB "{" OURNEWL);
-            for (i=0; i<MAXUSERTILES; i++)
+            for (i=0; i<EditorTileLimit(); i++)
             {
                 if (TBITCHK(i))
                 {
@@ -3329,7 +3351,7 @@ static int32_t OnGotoTile(int32_t tileNum)
     //Automatically press 'V'
     SelectAllTiles(tileNum);
 
-    return getnumber256("Goto tile: ", 0, MAXUSERTILES-1, 0+2+16);
+    return getnumber256("Goto tile: ", 0, EditorTileLimit()-1, 0+2+16);
 }
 
 static int32_t LoadTileSet(const int32_t idCurrentTile, const int32_t *pIds, const int32_t nIds)
@@ -3426,7 +3448,7 @@ static const char *GetTilePixels(int32_t idTile)
 {
     char *pPixelData = 0;
 
-    if ((unsigned)idTile < MAXUSERTILES)
+    if ((unsigned)idTile < (unsigned)EditorTileLimit())
     {
         if (!waloff[idTile])
             tileLoad(idTile);
@@ -3529,7 +3551,7 @@ static void tilescreen_drawbox(int32_t iTopLeft, int32_t iSelected, int32_t nXTi
 
 static void tilescreen_drawrest(int32_t iSelected, int32_t showmsg)
 {
-    if ((unsigned)iSelected < MAXUSERTILES)
+    if ((unsigned)iSelected < (unsigned)EditorTileLimit())
     {
         int32_t idTile = localartlookup[iSelected];
         int32_t i;
@@ -3842,6 +3864,11 @@ static void getnumberptr256(const char *namestart, void *num, int32_t bytes, int
         break;
     }
 
+    int32_t const minValue = sign ? (bytes == 1 ? INT8_MIN : INT16_MIN) : 0;
+    int32_t const maxValue = bytes == 1 ? (sign ? INT8_MAX : UINT8_MAX)
+                                        : (sign ? INT16_MAX : UINT16_MAX);
+    bool const checkRange = engineUsesEarlyCompatibility() && bytes <= 2;
+
     oldnum = danum;
     keyFlushChars();
     while (keystatus[sc_Escape] == 0)
@@ -3878,11 +3905,20 @@ static void getnumberptr256(const char *namestart, void *num, int32_t bytes, int
         if (getnumber_internal1(ch, &danum, maxnumber, sign) ||
             getnumber_autocomplete(namestart, ch, &danum, flags))
         {
+            if (checkRange && danum != oldnum &&
+                (danum < minValue || danum > maxValue || ((flags & 1) && danum > maxnumber)))
+            {
+                message("%s value is outside the v5 field range.", namestart);
+                break;
+            }
             if (danum != oldnum)
                 asksave = 1;
             oldnum = danum;
             break;
         }
+
+        if (checkRange && (danum < minValue || danum > maxValue))
+            continue;
 
         switch (bytes)
         {
@@ -4115,7 +4151,7 @@ ENDFOR1:
 
                 DoSpriteOrnament(i);
 
-                for (k=0; k<MAXUSERTILES; k++)
+                for (k=0; k<EditorTileLimit(); k++)
                     localartfreq[k] = 0;
                 for (k=0; k<MAXSPRITES; k++)
                     if (sprite[k].statnum < MAXSTATUS)
@@ -4350,6 +4386,204 @@ static int64_t lldotv2(const vec2_t *v1, const vec2_t *v2)
 #endif
 
 ////////// KEY PRESS HANDLER IN 3D MODE //////////
+static void HandleSlopeKeys()
+{
+    // ----------
+    int i = 512;
+
+    if (keystatus[KEYSC_RSHIFT])
+        i = 8;
+    else if (keystatus[KEYSC_LSHIFT])
+        i = 1;
+    else if (keystatus[KEYSC_HOME] && keystatus[KEYSC_END])
+        i = 64;
+    else if (keystatus[KEYSC_HOME])
+        i = 128;
+    else if (keystatus[KEYSC_END])
+        i = 256;
+
+    mouseaction = 0;
+
+    if (keystatus[KEYSC_LCTRL] && !eitherSHIFT && (bstatus&1) && AIMING_AT_CEILING_OR_FLOOR)
+    {
+        g_mousePos.x=0; mskip=1;
+        if (g_mousePos.y)
+        {
+            i=klabs(g_mousePos.y*2);
+            mouseaction=1;
+        }
+    }
+
+    int tsign = 0;
+    if (ASSERT_AIMING)
+    {
+        tsign -= (PRESSED_KEYSC(LBRACK) || (mouseaction && g_mousePos.y<0));   // [
+        tsign += (PRESSED_KEYSC(RBRACK) || (mouseaction && g_mousePos.y>0));   // ]
+    }
+
+    if (tsign)
+    {
+        if (engineUsesEarlyCompatibility())
+        {
+            message("%s", V5_SLOPE_MESSAGE);
+            return;
+        }
+
+#ifdef YAX_ENABLE
+        int16_t bunchnum, othersidesect=0;
+#endif
+        if (eitherALT)
+        {
+            int32_t ns=wall[searchwall].nextsector, sx=wall[searchwall].x, sy=wall[searchwall].y;
+
+            if (ns >= 0 && !mouseaction)
+            {
+                if (AIMING_AT_CEILING || (tsign < 0 && AIMING_AT_WALL_OR_MASK))
+#ifdef YAX_ENABLE
+                if (YAXCHK((bunchnum=yax_getbunch(searchsector, YAX_CEILING)) < 0 ||
+                           (othersidesect=yax_is121(bunchnum, 1))>=0) &&
+                        (bunchnum < 0 || YAXSLOPECHK(searchsector, othersidesect)))
+#endif
+                {
+                    alignceilslope(searchsector, sx, sy, getceilzofslope(ns, sx, sy));
+#ifdef YAX_ENABLE
+                    if (bunchnum>=0)
+                        setslope(othersidesect, 1, sector[searchsector].ceilingheinum);
+#endif
+                    message("Sector %d align ceiling to wall %d", searchsector, searchwall);
+                }
+
+                if (AIMING_AT_FLOOR || (tsign > 0 && AIMING_AT_WALL_OR_MASK))
+#ifdef YAX_ENABLE
+                if (YAXCHK((bunchnum=yax_getbunch(searchsector, YAX_FLOOR)) < 0 ||
+                           (othersidesect=yax_is121(bunchnum, 0))>=0) &&
+                        (bunchnum < 0 || YAXSLOPECHK(searchsector, othersidesect)))
+#endif
+                {
+                    alignflorslope(searchsector, sx, sy, getflorzofslope(ns, sx, sy));
+#ifdef YAX_ENABLE
+                    if (bunchnum>=0)
+                        setslope(othersidesect, 0, sector[searchsector].floorheinum);
+#endif
+                    message("Sector %d align floor to wall %d", searchsector, searchwall);
+                }
+            }
+        }
+        else
+        {
+            if (AIMING_AT_CEILING_OR_FLOOR)
+            {
+#ifdef YAX_ENABLE
+                if (YAXCHK((bunchnum=yax_getbunch(searchsector, AIMING_AT_FLOOR)) < 0 ||
+                           (othersidesect=yax_is121(bunchnum, AIMING_AT_CEILING))>=0) &&
+                        (bunchnum < 0 || YAXSLOPECHK(searchsector, othersidesect)))
+#endif
+                {
+                    int32_t oldslope = (AIMED_CEILINGFLOOR(stat)&2) ? AIMED_CEILINGFLOOR(heinum) : 0;
+                    int32_t newslope = clamp(oldslope + tsign*i, -BHEINUM_MAX, BHEINUM_MAX);
+
+                    setslope(searchsector, AIMING_AT_FLOOR, newslope);
+#ifdef YAX_ENABLE
+                    if (bunchnum >= 0)
+                        setslope(othersidesect, !AIMING_AT_FLOOR, newslope);
+#endif
+                    silentmessage("Sector %d %s slope = %d", searchsector,
+                                  typestr[searchstat], AIMED_CEILINGFLOOR(heinum));
+                }
+            }
+            else if (AIMING_AT_SPRITE)
+            {
+                auto const cstat = sprite[searchwall].cstat;
+                if (cstat & CSTAT_SPRITE_ALIGNMENT_FLOOR)
+                {
+                    int32_t oldslope = spriteGetSlope(searchwall);
+                    int32_t newslope = clamp(oldslope + tsign*i, -BHEINUM_MAX, BHEINUM_MAX);
+                    spriteSetSlope(searchwall, newslope);
+                    silentmessage("Sprite %d slope = %d", searchwall, newslope);
+                }
+            }
+        }
+
+        asksave = 1;
+    }
+
+}
+
+bool lameduke::testEditorKeysAndVM(const v5board_t &board)
+{
+    if (numsectors < 1 || numwalls < 1 || Numsprites < 1)
+        return false;
+
+    searchsector = 0;
+    searchwall = sector[0].wallptr;
+    asksave = 0;
+    for (int surface : { SEARCH_CEILING, SEARCH_FLOOR })
+    {
+        searchstat = surface;
+        for (int modifier : { 0, (int)KEYSC_LALT, (int)KEYSC_LSHIFT })
+        {
+            if (modifier)
+                keystatus[modifier] = 1;
+            for (int key : { KEYSC_LBRACK, KEYSC_RBRACK })
+            {
+                keystatus[key] = 1;
+                HandleSlopeKeys();
+                if (keystatus[key] || asksave || Bstrcmp(getmessage, V5_SLOPE_MESSAGE))
+                {
+                    LOG_F(ERROR, "The slope key was not rejected.");
+                    return false;
+                }
+            }
+            if (modifier)
+                keystatus[modifier] = 0;
+        }
+    }
+
+    v5board = board;
+    editorTopologyAllowed = V5TopologyAllowed;
+    int16_t const first = sector[0].wallptr;
+    int32_t const firstX = wall[first].x, firstY = wall[first].y;
+    SetFirstWall(0, wall[first].point2, 0); // Alt-F in 2D/3D
+    if (asksave || wall[first].x != firstX || wall[first].y != firstY ||
+        !Bstrstr(getmessage, "existing sector and wall indices"))
+    {
+        LOG_F(ERROR, "The relative alignment command did not preserve the indexed v5 fields.");
+        return false;
+    }
+
+    C_Compile(" ", 0);  // Initialize the interactive compiler's instruction buffer.
+    for (auto const *script : {
+            "set sector[0].floorheinum 512",
+            "set sector[0].ceilingstat 2",
+            "set sector[0].floorpal 256",
+            "set RETURN sector[0].floorslope",
+            "alignflorslope 0 128 256 512",
+            "set sector[0].visibility 256",
+            "set sector[0].fogpal 1",
+            "set wall[0].picnum 4096",
+            "set wall[0].cstat 512",
+            "set sprite[0].cstat 48",
+            "set sprite[0].blend 1",
+            "set sprite[0].xvel 65536" })
+    {
+        M32RunScript(script);
+        if (g_numCompilerErrors || !(vm.flags & VMFLAG_ERROR))
+        {
+            LOG_F(ERROR, "Expected a v5 VM error for: %s", script);
+            return false;
+        }
+    }
+    int const extra = wall[0].extra;
+    M32RunScript("set wall[0].extra -32768");
+    if (g_numCompilerErrors || (vm.flags & VMFLAG_ERROR) || wall[0].extra != INT16_MIN)
+    {
+        LOG_F(ERROR, "A representable wall extra was not accepted.");
+        return false;
+    }
+    wall[0].extra = extra;
+    return true;
+}
+
 static void Keys3d(void)
 {
     int32_t i = 0, changedir,tsign;
@@ -4477,7 +4711,18 @@ static void Keys3d(void)
 #endif
                 }
                 Bsprintf(lines[num++],"%sZ: %d", Typestr[searchstat], AIMED_CEILINGFLOOR(z));
-                Bsprintf(lines[num++],"Slope:    %d", AIMED_CEILINGFLOOR(heinum));
+                if (engineUsesEarlyCompatibility())
+                {
+                    if ((unsigned)searchsector < v5board.sectors.size())
+                    {
+                        auto const &v5 = v5board.sectors[searchsector];
+                        if (AIMING_AT_FLOOR ? v5.floorheightmap : v5.ceilingheightmap)
+                            Bsprintf(lines[num++], "Heightmap tile: %d",
+                                     AIMING_AT_FLOOR ? v5.floorheinum : v5.ceilingheinum);
+                    }
+                }
+                else
+                    Bsprintf(lines[num++],"Slope:    %d", AIMED_CEILINGFLOOR(heinum));
                 lines[num++][0]=0;
 
                 if (getmessageleng)
@@ -4509,7 +4754,7 @@ static void Keys3d(void)
                 if (getmessageleng)
                     break;
 
-                if ((unsigned)sprite[searchwall].picnum>=MAXUSERTILES)
+                if ((unsigned)sprite[searchwall].picnum>=(unsigned)EditorTileLimit())
                     break;
 
                 if (names[sprite[searchwall].picnum][0])
@@ -4626,8 +4871,12 @@ static void Keys3d(void)
 
             int32_t const tempint = editorGetTile(oldtile);
 
+            if (engineUsesEarlyCompatibility() && !AIMING_AT_CEILING_OR_FLOOR && globalpal != AIMED_CF_SEL(pal))
+                message("V5 wall and sprite palettes are inherited from the sector.");
+
             AIMED_SELOVR_PICNUM = tempint;
-            AIMED_CF_SEL(pal) = globalpal;
+            if (!engineUsesEarlyCompatibility() || AIMING_AT_CEILING_OR_FLOOR)
+                AIMED_CF_SEL(pal) = globalpal;
 
             if (AIMING_AT_MASKWALL && wall[searchwall].nextwall >= 0)
                 NEXTWALL(searchwall).overpicnum = tempint;
@@ -4701,17 +4950,25 @@ static void Keys3d(void)
             return;
         }
 
+        if (engineUsesEarlyCompatibility())
+            pal[2] = pal[3] = -1;
+
         if (keystatus[KEYSC_QUOTE])
         {
             pal[0] = getnumber256("Ceiling palette: ", -1, M32_MAXPALOOKUPS, 1);
             pal[1] = getnumber256("Floor palette: ", -1, M32_MAXPALOOKUPS, 1);
-            pal[2] = getnumber256("Wall palette: ", -1, M32_MAXPALOOKUPS, 1);
-            pal[3] = getnumber256("Sprite palette: ", -1, M32_MAXPALOOKUPS, 1);
+            if (!engineUsesEarlyCompatibility())
+            {
+                pal[2] = getnumber256("Wall palette: ", -1, M32_MAXPALOOKUPS, 1);
+                pal[3] = getnumber256("Sprite palette: ", -1, M32_MAXPALOOKUPS, 1);
+            }
         }
         else
         {
             pal[0] = getnumber256("Global palette: ", 0, M32_MAXPALOOKUPS, 0);
-            pal[1] = pal[2] = pal[3] = pal[0];
+            pal[1] = pal[0];
+            if (!engineUsesEarlyCompatibility())
+                pal[2] = pal[3] = pal[0];
         }
 
         if (AskIfSure(0)) return;
@@ -4741,7 +4998,7 @@ static void Keys3d(void)
             }
         }
 
-        message("Palettes changed");
+        message("%s", engineUsesEarlyCompatibility() ? "Sector palettes changed; v5 walls and sprites inherit them." : "Palettes changed");
     }
 
     if (PRESSED_KEYSC(DELETE))
@@ -4871,6 +5128,11 @@ static void Keys3d(void)
         case SEARCH_CEILING:
             getnumberptr256("Sector ceilingz: ", &sector[searchsector].ceilingz,
                             sizeof(sector[0].ceilingz), BZ_MAX, 1, NULL);
+            if (engineUsesEarlyCompatibility())
+            {
+                message("%s", V5_SLOPE_MESSAGE);
+                break;
+            }
             if (!(sector[searchsector].ceilingstat&2))
             {
                 sector[searchsector].ceilingstat |= 2;
@@ -4882,6 +5144,11 @@ static void Keys3d(void)
         case SEARCH_FLOOR:
             getnumberptr256("Sector floorz: ", &sector[searchsector].floorz,
                             sizeof(sector[0].floorz), BZ_MAX, 1, NULL);
+            if (engineUsesEarlyCompatibility())
+            {
+                message("%s", V5_SLOPE_MESSAGE);
+                break;
+            }
             if (!(sector[searchsector].floorstat&2))
             {
                 sector[searchsector].floorheinum = 0;
@@ -4900,8 +5167,11 @@ static void Keys3d(void)
             break;
         }
 
-        setslope(searchsector, YAX_CEILING, sector[searchsector].ceilingheinum);
-        setslope(searchsector, YAX_FLOOR, sector[searchsector].floorheinum);
+        if (!engineUsesEarlyCompatibility())
+        {
+            setslope(searchsector, YAX_CEILING, sector[searchsector].ceilingheinum);
+            setslope(searchsector, YAX_FLOOR, sector[searchsector].floorheinum);
+        }
 
         asksave = 1;
         m32_clipping = i;
@@ -5051,6 +5321,11 @@ static void Keys3d(void)
         {
             if (AIMING_AT_SPRITE)
             {
+                if (engineUsesEarlyCompatibility())
+                {
+                    message("V5 sprites use the blocking bit for both movement and hitscan.");
+                    return;
+                }
                 sprite[searchwall].cstat ^= 256;
                 message("Sprite %d hitscan sensitivity bit %s", searchwall, ONOFF(sprite[searchwall].cstat&256));
                 asksave = 1;
@@ -5238,8 +5513,8 @@ static void Keys3d(void)
 
             do
             {
-                pic += dir + MAXUSERTILES;
-                pic %= MAXUSERTILES;
+                pic += dir + EditorTileLimit();
+                pic %= EditorTileLimit();
             }
             while (!IsValidTile(pic));
             AIMED_SELOVR_PICNUM = pic;
@@ -5282,6 +5557,11 @@ static void Keys3d(void)
             }
             if (AIMING_AT_WALL_OR_MASK)
             {
+                if (engineUsesEarlyCompatibility())
+                {
+                    message("Wall texture rotation is not supported by v5 boards.");
+                    return;
+                }
                 AIMED_SEL_WALL(cstat) ^= CSTAT_WALL_ROTATE_90;
 
                 message("Wall %d texture rotation bit %s", SELECT_WALL(),
@@ -5622,7 +5902,7 @@ static void Keys3d(void)
                 Bsprintf(tempbuf,"%s Z %s", AIMING_AT_CEILING?"CEILING":"FLOOR", eitherCTRL?"512":"");
             else if (eitherSHIFT)
                 Bsprintf(tempbuf,"PAN");
-            else if (keystatus[KEYSC_LCTRL])
+            else if (keystatus[KEYSC_LCTRL] && !engineUsesEarlyCompatibility())
                 Bsprintf(tempbuf,"SLOPE");
             break;
         case SEARCH_SPRITE:
@@ -5721,6 +6001,11 @@ static void Keys3d(void)
         {
             if (AIMING_AT_SPRITE)
             {
+                if (engineUsesEarlyCompatibility())
+                {
+                    message("Sprite invisibility flags are not supported by v5 boards.");
+                    return;
+                }
                 sprite[searchwall].cstat ^= 32768;
                 message("Sprite %d made %svisible", searchwall, (sprite[searchwall].cstat&32768) ? "in":"");
             }
@@ -5884,9 +6169,9 @@ static void Keys3d(void)
             static const char *Typestr_tmp[5] = { "Wall", "Sector ceiling", "Sector floor", "Sprite", "Masked wall" };
 
             Bsprintf(tempbuf, "%s picnum: ", Typestr_tmp[searchstat]);
-            getnumberptr256(tempbuf, picnumptr, sizeof(int16_t), MAXUSERTILES-1, 0+2, NULL);
+            getnumberptr256(tempbuf, picnumptr, sizeof(int16_t), EditorTileLimit()-1, 0+2, NULL);
 
-            Bassert((unsigned)*picnumptr < MAXUSERTILES);
+            Bassert((unsigned)*picnumptr < (unsigned)EditorTileLimit());
             if (!tileLoad(*picnumptr))
                 *picnumptr = opicnum;
 
@@ -5942,6 +6227,11 @@ static void Keys3d(void)
     {
         if (AIMING_AT_SPRITE)
         {
+            if (engineUsesEarlyCompatibility())
+            {
+                message("Sprite no-shade flags are not supported by v5 boards.");
+                return;
+            }
             sprite[searchwall].cstat ^= CSTAT_SPRITE_NOSHADE;
             message("Sprite %d spritenoshade bit: %s", searchwall,
                     ONOFF(sprite[searchwall].cstat&CSTAT_SPRITE_NOSHADE));
@@ -5950,7 +6240,10 @@ static void Keys3d(void)
 
     if (PRESSED_KEYSC(T))  // T (transluscence for sprites/masked walls)
     {
-        if (AIMING_AT_CEILING_OR_FLOOR)   //Set masked/transluscent ceilings/floors
+        if (AIMING_AT_CEILING_OR_FLOOR && engineUsesEarlyCompatibility() && !keystatus[KEYSC_QUOTE])
+            message("Masked and translucent sector surfaces are not supported by v5 boards.");
+
+        if (AIMING_AT_CEILING_OR_FLOOR && !engineUsesEarlyCompatibility())   //Set masked/transluscent ceilings/floors
         {
             int32_t nexti[4] = { 128, 256, 384, 0 };
             uint16_t *stat = &AIMED_CEILINGFLOOR(stat);
@@ -5980,7 +6273,12 @@ static void Keys3d(void)
         else if (eitherCTRL)
         {
             if (AIMING_AT_SPRITE)
-                TextEntryMode(searchwall);
+            {
+                if (engineUsesEarlyCompatibility())
+                    message("Text entry uses sprite offsets that v5 boards cannot store.");
+                else
+                    TextEntryMode(searchwall);
+            }
         }
         else
         {
@@ -5988,17 +6286,19 @@ static void Keys3d(void)
             {
                 if ((sprite[searchwall].cstat&2) == 0)
                     sprite[searchwall].cstat |= 2;
-                else if ((sprite[searchwall].cstat&512) == 0)
+                else if (!engineUsesEarlyCompatibility() && (sprite[searchwall].cstat&512) == 0)
                     sprite[searchwall].cstat |= 512;
                 else
                     sprite[searchwall].cstat &= ~(2+512);
+                if (engineUsesEarlyCompatibility())
+                    message("V5 sprite translucency %s", ONOFF(sprite[searchwall].cstat & 2));
                 asksave = 1;
             }
             else if (AIMING_AT_MASKWALL)
             {
                 if ((wall[searchwall].cstat&128) == 0)
                     wall[searchwall].cstat |= 128;
-                else if ((wall[searchwall].cstat&512) == 0)
+                else if (!engineUsesEarlyCompatibility() && (wall[searchwall].cstat&512) == 0)
                     wall[searchwall].cstat |= 512;
                 else
                     wall[searchwall].cstat &= ~(128+512);
@@ -6008,123 +6308,14 @@ static void Keys3d(void)
                     NEXTWALL(searchwall).cstat &= ~(128+512);
                     NEXTWALL(searchwall).cstat |= (wall[searchwall].cstat&(128+512));
                 }
+                if (engineUsesEarlyCompatibility())
+                    message("V5 wall translucency %s", ONOFF(wall[searchwall].cstat & 128));
                 asksave = 1;
             }
         }
     }
 
-    // ----------
-    i = 512;
-
-    if (keystatus[KEYSC_RSHIFT])
-        i = 8;
-    else if (keystatus[KEYSC_LSHIFT])
-        i = 1;
-    else if (keystatus[KEYSC_HOME] && keystatus[KEYSC_END])
-        i = 64;
-    else if (keystatus[KEYSC_HOME])
-        i = 128;
-    else if (keystatus[KEYSC_END])
-        i = 256;
-
-    mouseaction=0;
-
-    if (keystatus[KEYSC_LCTRL] && !eitherSHIFT && (bstatus&1) && AIMING_AT_CEILING_OR_FLOOR)
-    {
-        g_mousePos.x=0; mskip=1;
-        if (g_mousePos.y)
-        {
-            i=klabs(g_mousePos.y*2);
-            mouseaction=1;
-        }
-    }
-
-    tsign = 0;
-    if (ASSERT_AIMING)
-    {
-        tsign -= (PRESSED_KEYSC(LBRACK) || (mouseaction && g_mousePos.y<0));   // [
-        tsign += (PRESSED_KEYSC(RBRACK) || (mouseaction && g_mousePos.y>0));   // ]
-    }
-
-    if (tsign)
-    {
-#ifdef YAX_ENABLE
-        int16_t bunchnum, othersidesect=0;
-#endif
-        if (eitherALT)
-        {
-            int32_t ns=wall[searchwall].nextsector, sx=wall[searchwall].x, sy=wall[searchwall].y;
-
-            if (ns >= 0 && !mouseaction)
-            {
-                if (AIMING_AT_CEILING || (tsign < 0 && AIMING_AT_WALL_OR_MASK))
-#ifdef YAX_ENABLE
-                if (YAXCHK((bunchnum=yax_getbunch(searchsector, YAX_CEILING)) < 0 ||
-                           (othersidesect=yax_is121(bunchnum, 1))>=0) &&
-                        (bunchnum < 0 || YAXSLOPECHK(searchsector, othersidesect)))
-#endif
-                {
-                    alignceilslope(searchsector, sx, sy, getceilzofslope(ns, sx, sy));
-#ifdef YAX_ENABLE
-                    if (bunchnum>=0)
-                        setslope(othersidesect, 1, sector[searchsector].ceilingheinum);
-#endif
-                    message("Sector %d align ceiling to wall %d", searchsector, searchwall);
-                }
-
-                if (AIMING_AT_FLOOR || (tsign > 0 && AIMING_AT_WALL_OR_MASK))
-#ifdef YAX_ENABLE
-                if (YAXCHK((bunchnum=yax_getbunch(searchsector, YAX_FLOOR)) < 0 ||
-                           (othersidesect=yax_is121(bunchnum, 0))>=0) &&
-                        (bunchnum < 0 || YAXSLOPECHK(searchsector, othersidesect)))
-#endif
-                {
-                    alignflorslope(searchsector, sx, sy, getflorzofslope(ns, sx, sy));
-#ifdef YAX_ENABLE
-                    if (bunchnum>=0)
-                        setslope(othersidesect, 0, sector[searchsector].floorheinum);
-#endif
-                    message("Sector %d align floor to wall %d", searchsector, searchwall);
-                }
-            }
-        }
-        else
-        {
-            if (AIMING_AT_CEILING_OR_FLOOR)
-            {
-#ifdef YAX_ENABLE
-                if (YAXCHK((bunchnum=yax_getbunch(searchsector, AIMING_AT_FLOOR)) < 0 ||
-                           (othersidesect=yax_is121(bunchnum, AIMING_AT_CEILING))>=0) &&
-                        (bunchnum < 0 || YAXSLOPECHK(searchsector, othersidesect)))
-#endif
-                {
-                    int32_t oldslope = (AIMED_CEILINGFLOOR(stat)&2) ? AIMED_CEILINGFLOOR(heinum) : 0;
-                    int32_t newslope = clamp(oldslope + tsign*i, -BHEINUM_MAX, BHEINUM_MAX);
-
-                    setslope(searchsector, AIMING_AT_FLOOR, newslope);
-#ifdef YAX_ENABLE
-                    if (bunchnum >= 0)
-                        setslope(othersidesect, !AIMING_AT_FLOOR, newslope);
-#endif
-                    silentmessage("Sector %d %s slope = %d", searchsector,
-                                  typestr[searchstat], AIMED_CEILINGFLOOR(heinum));
-                }
-            }
-            else if (AIMING_AT_SPRITE)
-            {
-                auto const cstat = sprite[searchwall].cstat;
-                if (cstat & CSTAT_SPRITE_ALIGNMENT_FLOOR)
-                {
-                    int32_t oldslope = spriteGetSlope(searchwall);
-                    int32_t newslope = clamp(oldslope + tsign*i, -BHEINUM_MAX, BHEINUM_MAX);
-                    spriteSetSlope(searchwall, newslope);
-                    silentmessage("Sprite %d slope = %d", searchwall, newslope);
-                }
-            }
-        }
-
-        asksave = 1;
-    }
+    HandleSlopeKeys();
 
 
     if ((bstatus&1) && eitherSHIFT)
@@ -6498,6 +6689,8 @@ static void Keys3d(void)
 #else
                 tempcstat = AIMED_CEILINGFLOOR(stat) & ~YAX_BIT;
 #endif
+                if (engineUsesEarlyCompatibility())
+                    tempcstat &= ~2;
                 tempsectornum = searchsector;
 
                 tempstatnum = 0;
@@ -6525,6 +6718,11 @@ static void Keys3d(void)
 
     if (keystatus[KEYSC_QUOTE] && PRESSED_KEYSC(ENTER)) // ' ENTER
     {
+        if (engineUsesEarlyCompatibility() && (unsigned)temppicnum >= V5_MAXTILES)
+        {
+            message("Clipboard tile exceeds the v5 tile limit.");
+            return;
+        }
         if (AIMED_SELOVR_PICNUM != temppicnum)
         {
             AIMED_SELOVR_PICNUM = temppicnum;
@@ -6667,6 +6865,18 @@ static void Keys3d(void)
 
     if (PRESSED_KEYSC(ENTER))  // ENTER -- paste clipboard contents
     {
+        if (engineUsesEarlyCompatibility() && somethingintab < 255 &&
+            ((unsigned)temppicnum >= V5_MAXTILES ||
+             (somethingintab == SEARCH_SPRITE && (!v5SpriteCstatValid(tempcstat) || tempblend != 0)) ||
+             ((somethingintab == SEARCH_WALL || somethingintab == SEARCH_MASKWALL) &&
+              (tempcstat & ~V5_WALL_CSTAT_MASK)) ||
+             ((somethingintab == SEARCH_CEILING || somethingintab == SEARCH_FLOOR) &&
+              (tempcstat & ~V5_SECTOR_STAT_MASK))))
+        {
+            message("Clipboard contains tile or object properties that v5 boards cannot store.");
+            return;
+        }
+
         if (eitherSHIFT)
         {
             if (AIMING_AT_WALL_OR_MASK && eitherCTRL)  //Ctrl-shift Enter (auto-shade)
@@ -6708,7 +6918,8 @@ static void Keys3d(void)
                 if (ASSERT_AIMING)
                 {
                     AIMED_CF_SEL(shade) = tempshade;
-                    AIMED_CF_SEL(pal) = temppal;
+                    if (!engineUsesEarlyCompatibility() || AIMING_AT_CEILING_OR_FLOOR)
+                        AIMED_CF_SEL(pal) = temppal;
 
                     k = 0;
                     if (AIMING_AT_CEILING_OR_FLOOR)
@@ -6716,10 +6927,11 @@ static void Keys3d(void)
                         if (somethingintab == SEARCH_CEILING || somethingintab == SEARCH_FLOOR)
                             k=1, sector[searchsector].visibility = tempvis;
                     }
-                    else if (AIMING_AT_SPRITE)
+                    else if (AIMING_AT_SPRITE && !engineUsesEarlyCompatibility())
                         sprite[searchwall].blend = tempblend;
 
-                    message("Pasted shade+pal%s", k?"+visibility":"");
+                    message("Pasted shade%s%s", (!engineUsesEarlyCompatibility() || AIMING_AT_CEILING_OR_FLOOR) ? "+pal" : "",
+                            k ? "+visibility" : "");
                     asksave = 1;
                 }
             }
@@ -6732,7 +6944,8 @@ static void Keys3d(void)
             {
                 wall[i].picnum = temppicnum;
                 wall[i].shade = tempshade;
-                wall[i].pal = temppal;
+                if (!engineUsesEarlyCompatibility())
+                    wall[i].pal = temppal;
 
                 if (clipboard_has_wall)
                 {
@@ -6865,7 +7078,8 @@ static void Keys3d(void)
 
                 wall[searchbottomwall].picnum = temppicnum;
                 wall[searchbottomwall].shade = tempshade;
-                wall[searchbottomwall].pal = temppal;
+                if (!engineUsesEarlyCompatibility())
+                    wall[searchbottomwall].pal = temppal;
             }
             else if (AIMING_AT_MASKWALL)
             {
@@ -6874,7 +7088,8 @@ static void Keys3d(void)
                     NEXTWALL(searchwall).overpicnum = temppicnum;
 
                 wall[searchwall].shade = tempshade;
-                wall[searchwall].pal = temppal;
+                if (!engineUsesEarlyCompatibility())
+                    wall[searchwall].pal = temppal;
             }
             else if (AIMING_AT_CEILING_OR_FLOOR)
             {
@@ -6893,7 +7108,10 @@ paste_ceiling_or_floor:
                         AIMED_CEILINGFLOOR(xpanning) = tempxrepeat;
                     AIMED_CEILINGFLOOR(ypanning) = tempyrepeat;
 
-                    SET_PROTECT_BITS(AIMED_CEILINGFLOOR(stat), tempcstat, YAX_BIT_PROTECT|2);
+                    if (engineUsesEarlyCompatibility())
+                        SET_PROTECT_BITS(AIMED_CEILINGFLOOR(stat), tempcstat & V5_SECTOR_STAT_MASK, ~V5_SECTOR_STAT_MASK);
+                    else
+                        SET_PROTECT_BITS(AIMED_CEILINGFLOOR(stat), tempcstat, YAX_BIT_PROTECT|2);
 
                     sector[searchsector].visibility = tempvis;
                     sector[searchsector].lotag = templotag;
@@ -6908,7 +7126,7 @@ paste_ceiling_or_floor:
                 if (tilesiz[temppicnum].x <= 0 || tilesiz[temppicnum].y <= 0)
                 {
                     j = 0;
-                    for (k=0; k<MAXUSERTILES; k++)
+                    for (k=0; k<EditorTileLimit(); k++)
                         if (tilesiz[k].x > 0 && tilesiz[k].y > 0)
                         {
                             j = k;
@@ -6918,7 +7136,8 @@ paste_ceiling_or_floor:
                 }
 
                 sprite[searchwall].shade = tempshade;
-                sprite[searchwall].pal = temppal;
+                if (!engineUsesEarlyCompatibility())
+                    sprite[searchwall].pal = temppal;
 
                 if (somethingintab == SEARCH_SPRITE)
                 {
@@ -6932,7 +7151,8 @@ paste_ceiling_or_floor:
                     sprite[searchwall].yvel = tempyvel;
                     sprite[searchwall].zvel = tempzvel;
                     changespritestat(searchwall, tempstatnum);
-                    sprite[searchwall].blend = tempblend;
+                    if (!engineUsesEarlyCompatibility())
+                        sprite[searchwall].blend = tempblend;
                 }
                 else
                     correct_sprite_yoffset(searchwall);
@@ -6949,6 +7169,11 @@ paste_ceiling_or_floor:
         {
             if (ASSERT_AIMING && somethingintab < 255)
             {
+                if (engineUsesEarlyCompatibility() && (unsigned)temppicnum >= V5_MAXTILES)
+                {
+                    message("Clipboard tile exceeds the v5 tile limit.");
+                    return;
+                }
                 switch (searchstat)
                 {
                 case SEARCH_WALL:
@@ -6995,6 +7220,11 @@ paste_ceiling_or_floor:
         {
             if (AIMING_AT_SPRITE)
             {
+                if (engineUsesEarlyCompatibility())
+                {
+                    message("Sprite centering flags are not supported by v5 boards.");
+                    return;
+                }
                 sprite[searchwall].cstat ^= 128;
                 message("Sprite %d center bit %s",searchwall, ONOFF((sprite[searchwall].cstat&128)));
                 asksave = 1;
@@ -7028,10 +7258,13 @@ paste_ceiling_or_floor:
 #endif
                 AIMED_CEILINGFLOOR(xpanning) = 0;
             AIMED_CEILINGFLOOR(ypanning) = 0;
-            AIMED_CEILINGFLOOR(stat) &= ~2;
-            AIMED_CEILINGFLOOR(heinum) = 0;
+            if (!engineUsesEarlyCompatibility())
+            {
+                AIMED_CEILINGFLOOR(stat) &= ~2;
+                AIMED_CEILINGFLOOR(heinum) = 0;
+            }
 #ifdef YAX_ENABLE
-            if (bunchnum >= 0)
+            if (!engineUsesEarlyCompatibility() && bunchnum >= 0)
                 for (SECTORS_OF_BUNCH(bunchnum,!AIMING_AT_FLOOR, i))
                 {
                     SECTORFLD(i,stat, !AIMING_AT_FLOOR) &= ~2;
@@ -7063,7 +7296,8 @@ paste_ceiling_or_floor:
 
         if (ASSERT_AIMING)
         {
-            message("%s's size, panning and slope reset", Typestr[searchstat]);
+            message("%s's size and panning reset%s", Typestr[searchstat],
+                    engineUsesEarlyCompatibility() ? "" : " (including slope)");
             asksave = 1;
         }
     }
@@ -7079,6 +7313,11 @@ paste_ceiling_or_floor:
         {
             if (ASSERT_AIMING)
             {
+                if (engineUsesEarlyCompatibility() && !AIMING_AT_CEILING_OR_FLOOR)
+                {
+                    message("V5 wall and sprite palettes are inherited from the sector.");
+                    return;
+                }
                 Bsprintf(tempbuf, "%s pal: ", Typestr[searchstat]);
                 getnumberptr256(tempbuf, &AIMED_CF_SEL(pal), sizeof(uint8_t), M32_MAXPALOOKUPS, 0, NULL);
                 asksave = 1;
@@ -7104,7 +7343,12 @@ paste_ceiling_or_floor:
     if (PRESSED_KEYSC(D))   //Alt-D  (adjust sprite[].clipdist)
     {
         if (eitherALT && AIMING_AT_SPRITE)
-            sprite[searchwall].clipdist = getnumber256("Sprite clipdist: ", sprite[searchwall].clipdist, 255, 0);
+        {
+            if (engineUsesEarlyCompatibility())
+                message("Sprite clipdist is fixed at 32 in v5 boards.");
+            else
+                sprite[searchwall].clipdist = getnumber256("Sprite clipdist: ", sprite[searchwall].clipdist, 255, 0);
+        }
     }
 
     VM_OnEvent(EVENT_KEYS3D, -1);
@@ -7234,6 +7478,17 @@ NEXTSPRITE:
 }
 
 ////////// KEY PRESS HANDLER IN 2D MODE //////////
+static int16_t GetExtra16(char const *prompt, int16_t oldValue)
+{
+    int const value = getnumber16(prompt, oldValue, engineUsesEarlyCompatibility() ? -INT16_MIN : BTAG_MAX, 1);
+    if (engineUsesEarlyCompatibility() && value > INT16_MAX)
+    {
+        message("Extra exceeds the v5 signed 16-bit range.");
+        return oldValue;
+    }
+    return value;
+}
+
 static void Keys2d(void)
 {
     int32_t i=0, j, k;
@@ -7558,7 +7813,7 @@ static void Keys2d(void)
             {
                 i = pointhighlight-16384;
                 Bsprintf(tempbuf, "Sprite %d Extra: ", i);
-                sprite[i].extra = getnumber16(tempbuf, sprite[i].extra, BTAG_MAX, 1);
+                sprite[i].extra = GetExtra16(tempbuf, sprite[i].extra);
             }
             else if (linehighlight >= 0)
             {
@@ -7570,7 +7825,7 @@ static void Keys2d(void)
                 {
                     i = linehighlight;
                     Bsprintf(tempbuf,"Wall %d Extra: ",i);
-                    wall[i].extra = getnumber16(tempbuf,wall[i].extra,BTAG_MAX,1);
+                    wall[i].extra = GetExtra16(tempbuf, wall[i].extra);
                 }
             }
         }
@@ -7579,7 +7834,7 @@ static void Keys2d(void)
             if (tcursectornum >= 0)
             {
                 Bsprintf(tempbuf,"Sector %d Extra: ",tcursectornum);
-                sector[tcursectornum].extra = getnumber16(tempbuf,sector[tcursectornum].extra,BTAG_MAX,1);
+                sector[tcursectornum].extra = GetExtra16(tempbuf, sector[tcursectornum].extra);
             }
         }
     }
@@ -7980,6 +8235,9 @@ static void Keys2d(void)
 
 int32_t ExtPreSaveMap(void)
 {
+    if (engineUsesEarlyCompatibility())
+        return 0;
+
     int32_t numfixedsprites;
 
     numfixedsprites = fixspritesectors();
@@ -8076,14 +8334,16 @@ int32_t ExtPreInit(int32_t argc,char const * const * argv)
     }
 #endif
 
-    if (argc > 1 && !Bstrcmp(argv[1], "--roundtrip"))
+    bool const testGuards = argc > 1 && !Bstrcmp(argv[1], "--guard-roundtrip");
+    if (testGuards || (argc > 1 && !Bstrcmp(argv[1], "--roundtrip")))
     {
-        int const status = argc == 6 ? lameduke::runEditorRoundTrip(argv + 2) : 2;
+        int const status = argc == 6 ? lameduke::runEditorRoundTrip(argv + 2, testGuards) : 2;
         Bexit(status);
     }
     enginecompatibilitymode = ENGINE_19941230;
     loadboard_replace = LoadV5Board;
     saveboard_replace = SaveV5Board;
+    editorTopologyAllowed = V5TopologyAllowed;
     g_namesFileName = "DEFS.CON";
     G_AddDef("lameduke.def");
     g_useCwd = 1;
@@ -8136,7 +8396,7 @@ static int osdcmd_artdump(osdcmdptr_t parm)
 
     BFILE *f = Bfopen("tilesxxx.art", "wb");
     uint32_t first = 0;
-    uint32_t last = MAXUSERTILES-1;
+    uint32_t last = EditorTileLimit()-1;
     uint32_t numtiles = 0;
 
     if (parm->numparms >= 1)
@@ -8145,7 +8405,7 @@ static int osdcmd_artdump(osdcmdptr_t parm)
     if (parm->numparms >= 2)
         last = Batol(parm->parms[1]);
 
-    if (first >= MAXUSERTILES || last >= MAXUSERTILES)
+    if (first >= (unsigned)EditorTileLimit() || last >= (unsigned)EditorTileLimit())
     {
         Bfclose(f);
         return OSDCMD_SHOWHELP;
@@ -8487,6 +8747,11 @@ static int osdcmd_vars_pk(osdcmdptr_t parm)
 
     if (!Bstrcasecmp(parm->name, "corruptcheck_heinum"))
     {
+        if (engineUsesEarlyCompatibility())
+        {
+            message("%s", V5_SLOPE_MESSAGE);
+            return OSDCMD_OK;
+        }
         if (parm->numparms > 1)
             return OSDCMD_SHOWHELP;
 
@@ -9252,7 +9517,7 @@ int32_t parsetilegroups(scriptfile *script)
             int32_t i, j;
             if (scriptfile_getsymbol(script,&i)) break;
             if (scriptfile_getsymbol(script,&j)) break;
-            if (i < 0 || i > 9 || (unsigned)j >= MAXUSERTILES) break;
+            if (i < 0 || i > 9 || (unsigned)j >= (unsigned)EditorTileLimit()) break;
             prefixtiles[i] = j;
             break;
         }
@@ -9324,7 +9589,7 @@ int32_t parsetilegroups(scriptfile *script)
                 case T_TILE:
                 {
                     if (scriptfile_getsymbol(script,&i)) break;
-                    if (i >= 0 && i < MAXUSERTILES && tileGrp->nIds < MAX_TILE_GROUP_ENTRIES)
+                    if (i >= 0 && i < EditorTileLimit() && tileGrp->nIds < MAX_TILE_GROUP_ENTRIES)
                         tileGrp->pIds[tileGrp->nIds++] = i;
 //                    OSD_Printf("added tile %d to group %d\n",i,g);
                     break;
@@ -9334,7 +9599,7 @@ int32_t parsetilegroups(scriptfile *script)
                     int32_t j;
                     if (scriptfile_getsymbol(script,&i)) break;
                     if (scriptfile_getsymbol(script,&j)) break;
-                    if (i < 0 || i >= MAXTILES || (unsigned)j >= MAXUSERTILES) break;
+                    if (i < 0 || i >= MAXTILES || (unsigned)j >= (unsigned)EditorTileLimit()) break;
                     while (tileGrp->nIds < MAX_TILE_GROUP_ENTRIES && i <= j)
                     {
                         tileGrp->pIds[tileGrp->nIds++] = i++;
@@ -9368,7 +9633,7 @@ int32_t parsetilegroups(scriptfile *script)
                     {
                         if (!scriptfile_getsymbol(script,&i))
                         {
-                            if ((unsigned)i < MAXUSERTILES && tileGrp->nIds < MAX_TILE_GROUP_ENTRIES)
+                            if ((unsigned)i < (unsigned)EditorTileLimit() && tileGrp->nIds < MAX_TILE_GROUP_ENTRIES)
                                 tileGrp->pIds[tileGrp->nIds++] = i;
 //                            OSD_Printf("added tile %d to group %d\n",i,g);
                         }
@@ -9422,7 +9687,7 @@ int32_t parsetilegroups(scriptfile *script)
                     if (scriptfile_getnumber(script,&i)) break;
                     if (scriptfile_getsymbol(script,&j)) break;
 
-                    if (i>=33 && i<=126 && (unsigned)j<MAXUSERTILES)
+                    if (i>=33 && i<=126 && (unsigned)j<(unsigned)EditorTileLimit())
                         alphabets[numalphabets].pic[i-33] = j;
 
                     break;
@@ -9435,7 +9700,7 @@ int32_t parsetilegroups(scriptfile *script)
 
                     for (; *s; s++, i++)
                     {
-                        if (*s>=33 && *s<=126 && (unsigned)i<MAXUSERTILES)
+                        if (*s>=33 && *s<=126 && (unsigned)i<(unsigned)EditorTileLimit())
                             alphabets[numalphabets].pic[(*s)-33] = i;
                     }
                     break;
@@ -9461,7 +9726,7 @@ int32_t parsetilegroups(scriptfile *script)
                     if (scriptfile_getsymbol(script,&k)) break;
 
                     if (i>126 || j<33) break;
-                    for (; i<=j && k<MAXUSERTILES; i++, k++)
+                    for (; i<=j && k<EditorTileLimit(); i++, k++)
                     {
                         if (i>=33 && i<=126)
                             alphabets[numalphabets].pic[i-33] = k;
@@ -9722,6 +9987,11 @@ void ExtAnalyzeSprites(int32_t, int32_t, int32_t, int32_t, int32_t)
     {
         auto &spr = tsprite[i];
         spr.cstat &= ~CSTAT_SPRITE_YCENTER;
+        if ((unsigned)spr.sectnum < (unsigned)numsectors)
+        {
+            auto const &s = sector[spr.sectnum];
+            spr.pal = (s.ceilingstat & 1) ? s.ceilingpal : s.floorpal;
+        }
         if (nosprites == 2 || nosprites == 3)
             spr.xrepeat = 0;
     }
@@ -10142,6 +10412,18 @@ static void handlemed(int32_t dohex, const char *disp_membername, const char *ed
             printmessage16("%s", med_edittext);
             val = getnumber16(med_edittext, val, themax, flags);
 
+            if (engineUsesEarlyCompatibility() && !dohex)
+            {
+                int const minValue = thesizeof == 1 ? (sign ? INT8_MIN : 0) : (sign ? INT16_MIN : 0);
+                int const maxValue = thesizeof == 1 ? (sign ? INT8_MAX : UINT8_MAX) : INT16_MAX;
+                if ((thesizeof < 4 && (val < minValue || val > maxValue)) ||
+                    (themax >= 0 && val > themax && (flags & 2)))
+                {
+                    message("%s %d %s exceeds the v5 field range.", med_typename, med_thenum, edit_membername);
+                    return;
+                }
+            }
+
             if (thesizeof==sizeof(int8_t))
             {
                 if (sign)
@@ -10192,16 +10474,52 @@ static void med_handlecommon(int32_t xpos, int32_t ypos, int32_t *row, int32_t r
         med_editval = 1;
 }
 
+template <typename Field> static void EditV5Flags(Field &flags, int mask)
+{
+    uint16_t value = flags;
+    handlemed(1, "Flags (hex)", "Flags", &value, sizeof(value), UINT16_MAX, 0);
+    if (value == flags)
+        return;
+
+    if (mask == V5_SECTOR_STAT_MASK && (value & 2))
+        message("%s", V5_SLOPE_MESSAGE);
+    else if ((value & ~mask) || (mask == V5_SPRITE_CSTAT_MASK && !v5SpriteCstatValid(value)))
+        message("%s %d has flags with no v5 meaning.", med_typename, med_thenum);
+    else
+        flags = value;
+}
+
+static void ShowV5Property(char const *label, int value, char const *why)
+{
+    int const n = Bsprintf(med_disptext, "%s: %d", label, value);
+    for (int i = n; i < med_dispwidth; ++i)
+        med_disptext[i] = ' ';
+    if (med_editval)
+        message("%s", why);
+}
+
+static void V5SidecarEdited()
+{
+#if M32_UNDO
+    // The shared history snapshots only the modern Build records.
+    map_undoredo_free();
+#endif
+    asksave = 1;
+}
+
 static void EditHeightmap(int16_t &tile, uint8_t &enabled)
 {
     int16_t const previous = enabled ? tile : -1;
     int16_t value = previous;
-    handlemed(0, "Heightmap tile", "Heightmap tile (-1 disables)", &value, sizeof(value), 4095, 1);
-    if (value >= -1 && value != previous)
+    handlemed(0, "Heightmap tile", "Heightmap tile (-1 disables)", &value, sizeof(value), V5_MAXTILES - 1, 1);
+    if (value < -1)
+        message("Heightmap tile must be -1 or in the v5 tile range.");
+    else if (value != previous)
     {
         enabled = value >= 0 ? 2 : 0;
         if (enabled)
             tile = value;
+        V5SidecarEdited();
     }
 }
 
@@ -10264,6 +10582,10 @@ static void EditSectorData(int16_t sectnum)
             switch (row)
             {
             case 0:
+                if (engineUsesEarlyCompatibility())
+                    EditV5Flags(sector[sectnum].ceilingstat, V5_SECTOR_STAT_MASK);
+                else
+                {
 #ifdef YAX_ENABLE__COMPAT
                 i = sector[sectnum].ceilingstat&YAX_BIT;
 #endif
@@ -10273,6 +10595,7 @@ static void EditSectorData(int16_t sectnum)
                 sector[sectnum].ceilingstat &= ~YAX_BIT;
                 sector[sectnum].ceilingstat |= i;
 #endif
+                }
                 break;
             case 1:
                 i = Bsprintf(med_disptext,"(X,Y)pan: %d, %d",
@@ -10298,7 +10621,7 @@ static void EditSectorData(int16_t sectnum)
                 break;
             case 4:
                 handlemed(0, "Tile number", "Ceiling Tile Number", &sector[sectnum].ceilingpicnum,
-                          sizeof(sector[sectnum].ceilingpicnum), MAXUSERTILES-1, 0);
+                          sizeof(sector[sectnum].ceilingpicnum), EditorTileLimit()-1, 0);
                 break;
             case 5:
                 EditHeightmap(v5.ceilingheinum, v5.ceilingheightmap);
@@ -10314,6 +10637,10 @@ static void EditSectorData(int16_t sectnum)
             switch (row)
             {
             case 0:
+                if (engineUsesEarlyCompatibility())
+                    EditV5Flags(sector[sectnum].floorstat, V5_SECTOR_STAT_MASK);
+                else
+                {
 #ifdef YAX_ENABLE__COMPAT
                 i = sector[sectnum].ceilingstat&YAX_BIT;
 #endif
@@ -10323,6 +10650,7 @@ static void EditSectorData(int16_t sectnum)
                 sector[sectnum].ceilingstat &= ~YAX_BIT;
                 sector[sectnum].ceilingstat |= i;
 #endif
+                }
                 break;
 
             case 1:
@@ -10351,7 +10679,7 @@ static void EditSectorData(int16_t sectnum)
                 break;
             case 4:
                 handlemed(0, "Tile number", "Floor Tile Number", &sector[sectnum].floorpicnum,
-                          sizeof(sector[sectnum].floorpicnum), MAXUSERTILES-1, 0);
+                          sizeof(sector[sectnum].floorpicnum), EditorTileLimit()-1, 0);
                 break;
             case 5:
                 EditHeightmap(v5.floorheinum, v5.floorheightmap);
@@ -10404,6 +10732,10 @@ static void EditWallData(int16_t wallnum)
         switch (row)
         {
         case 0:
+            if (engineUsesEarlyCompatibility())
+                EditV5Flags(wall[wallnum].cstat, V5_WALL_CSTAT_MASK);
+            else
+            {
 #if !defined NEW_MAP_FORMAT
             i = wall[wallnum].cstat&YAX_NEXTWALLBITS;
 #endif
@@ -10413,14 +10745,18 @@ static void EditWallData(int16_t wallnum)
             wall[wallnum].cstat &= ~YAX_NEXTWALLBITS;
             wall[wallnum].cstat |= i;
 #endif
+            }
             break;
         case 1:
             handlemed(0, "Shade", "Shade", &wall[wallnum].shade,
                       sizeof(wall[wallnum].shade), 128, 1);
             break;
         case 2:
-            handlemed(0, "Pal", "Pal", &wall[wallnum].pal,
-                      sizeof(wall[wallnum].pal), M32_MAXPALOOKUPS, 0);
+        {
+            int const sectnum = sectorofwall(wallnum);
+            ShowV5Property("Sector palette", sectnum < 0 ? 0 : (int)sector[sectnum].floorpal,
+                           "V5 walls inherit the sector floor palette.");
+        }
             break;
         case 3:
             i = Bsprintf(med_disptext,"(X,Y)repeat: %d, %d",
@@ -10454,23 +10790,32 @@ static void EditWallData(int16_t wallnum)
             break;
         case 5:
             handlemed(0, "Tile number", "Tile number", &wall[wallnum].picnum,
-                      sizeof(wall[wallnum].picnum), MAXUSERTILES-1, 0);
+                      sizeof(wall[wallnum].picnum), EditorTileLimit()-1, 0);
             break;
 
         case 6:
             handlemed(0, "OverTile number", "OverTile number", &wall[wallnum].overpicnum,
-                      sizeof(wall[wallnum].overpicnum), MAXUSERTILES-1, 0);
+                      sizeof(wall[wallnum].overpicnum), EditorTileLimit()-1, 0);
             break;
         case 7:
+            ShowV5Property("Next sector 2", v5.nextsector, "V5 Next sector 2 follows Next wall 2.");
+            break;
         case 8:
         {
-            bool const isSector = row == 7;
-            auto &field = isSector ? v5.nextsector : v5.nextwall;
-            int16_t value = field;
-            char const *label = isSector ? "Next sector 2" : "Next wall 2";
-            handlemed(0, label, label, &value, sizeof(value), (isSector ? numsectors : numwalls) - 1, 1);
-            if (value >= -1)
-                field = value;
+            int16_t value = v5.nextwall;
+            handlemed(0, "Next wall 2", "Next wall 2 (-1 clears pair)", &value, sizeof(value), numwalls - 1, 1);
+            if (value != v5.nextwall)
+            {
+                int const target = (unsigned)value < (unsigned)numwalls ? sectorofwall(value) : -1;
+                if (value != -1 && target < 0)
+                    message("V5 alternate wall must belong to a sector, or be -1 to clear the pair.");
+                else
+                {
+                    v5.nextwall = value;
+                    v5.nextsector = target;
+                    V5SidecarEdited();
+                }
+            }
             break;
         }
         }
@@ -10623,20 +10968,27 @@ static void EditSpriteData(int16_t spritenum)
             switch (row)
             {
             case 0:
-                handlemed(1, "Flags (hex)", "Flags", &sprite[spritenum].cstat,
-                          sizeof(sprite[spritenum].cstat), 65535, 0);
+                EditV5Flags(sprite[spritenum].cstat, V5_SPRITE_CSTAT_MASK);
                 break;
             case 1:
                 handlemed(0, "Shade", "Shade", &sprite[spritenum].shade,
                           sizeof(sprite[spritenum].shade), 128, 1);
                 break;
             case 2:
-                handlemed(0, "Pal", "Pal", &sprite[spritenum].pal,
-                          sizeof(sprite[spritenum].pal), M32_MAXPALOOKUPS, 0);
+            {
+                int const sectnum = sprite[spritenum].sectnum;
+                int pal = 0;
+                if ((unsigned)sectnum < (unsigned)numsectors)
+                {
+                    auto const &s = sector[sectnum];
+                    pal = (s.ceilingstat & 1) ? s.ceilingpal : s.floorpal;
+                }
+                ShowV5Property("Sector palette", pal,
+                               "V5 sprites inherit the sector palette.");
+            }
                 break;
             case 3:
-                handlemed(0, "Blend", "Blend", &sprite[spritenum].blend,
-                          sizeof(sprite[spritenum].blend), MAXBLENDTABS, 0);
+                ShowV5Property("Blend", sprite[spritenum].blend, "V5 boards cannot store sprite blend.");
                 break;
             case 4:
             {
@@ -10662,19 +11014,12 @@ static void EditSpriteData(int16_t spritenum)
                              TrackerCast(sprite[spritenum].yoffset));
                 for (; i < med_dispwidth; i++) med_disptext[i] = ' ';
                 if (med_editval)
-                {
-                    Bsprintf(med_edittext,"Sprite %d X Offset: ",spritenum);
-                    printmessage16("%s", med_edittext);
-                    sprite[spritenum].xoffset = (char)getnumber16(med_edittext,(int32_t)sprite[spritenum].xoffset,128,1);
-                    Bsprintf(med_edittext,"Sprite %d Y Offset: ",spritenum);
-                    printmessage16("%s", med_edittext);
-                    sprite[spritenum].yoffset = (char)getnumber16(med_edittext,(int32_t)sprite[spritenum].yoffset,128,1);
-                }
+                    message("V5 boards cannot store per-sprite offsets.");
             }
             break;
             case 6:
                 handlemed(0, "Tile number", "Tile number", &sprite[spritenum].picnum,
-                          sizeof(sprite[spritenum].picnum), MAXUSERTILES-1, 0+2);
+                          sizeof(sprite[spritenum].picnum), EditorTileLimit()-1, 0+2);
                 break;
             }
         }
@@ -10691,23 +11036,22 @@ static void EditSpriteData(int16_t spritenum)
                 break;
             case 1:
                 handlemed(0, "X-Velocity", "X-Velocity", &sprite[spritenum].xvel,
-                          sizeof(sprite[spritenum].xvel), 65535, 1);
+                          sizeof(sprite[spritenum].xvel), -INT16_MIN, 1);
                 break;
             case 2:
                 handlemed(0, "Y-Velocity", "Y-Velocity", &sprite[spritenum].yvel,
-                          sizeof(sprite[spritenum].yvel), 65535, 1);
+                          sizeof(sprite[spritenum].yvel), -INT16_MIN, 1);
                 break;
             case 3:
                 handlemed(0, "Z-Velocity", "Z-Velocity", &sprite[spritenum].zvel,
-                          sizeof(sprite[spritenum].zvel), 65535, 1);
+                          sizeof(sprite[spritenum].zvel), -INT16_MIN, 1);
                 break;
             case 4:
                 handlemed(0, "Owner", "Owner", &sprite[spritenum].owner,
                           sizeof(sprite[spritenum].owner), MAXSPRITES-1, 1);
                 break;
             case 5:
-                handlemed(0, "Clipdist", "Clipdist", &sprite[spritenum].clipdist,
-                          sizeof(sprite[spritenum].clipdist), 255, 0);
+                ShowV5Property("Clipdist", sprite[spritenum].clipdist, "Sprite clipdist is fixed at 32 in v5 boards.");
                 break;
             case 6:
                 handlemed(0, "Extra", "Extra", &sprite[spritenum].extra,

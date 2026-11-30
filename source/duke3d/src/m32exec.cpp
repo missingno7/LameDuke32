@@ -25,6 +25,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "compat.h"
 
 #include "m32script.h"
+#include "buildv5.h"
 #include "m32def.h"
 
 #include "sounds_mapster32.h"
@@ -1814,13 +1815,26 @@ badindex:
                 int32_t dasectnum = Gv_GetVar(*insptr++), ret;
 
                 X_ERROR_INVALIDSECT(dasectnum);
-                if (Numsprites >= MAXSPRITES)
+                if (Numsprites >= (engineUsesEarlyCompatibility() ? V5_MAXSPRITES : MAXSPRITES))
                 {
                     M32_ERROR("Maximum number of sprites reached.");
                     continue;
                 }
 
                 ret = insertsprite(dasectnum, 0);
+                if (engineUsesEarlyCompatibility())
+                {
+                    if (ret < 0)
+                    {
+                        M32_ERROR("Could not insert a v5 sprite.");
+                        continue;
+                    }
+                    // A reused slot carries its previous contents.
+                    Bmemset(&sprite[ret], 0, sizeof(spritetype));
+                    sprite[ret].sectnum = dasectnum;
+                    sprite[ret].clipdist = 32;
+                    sprite[ret].owner = sprite[ret].extra = -1;
+                }
                 vm.spriteNum = ret;
                 vm.pSprite = &sprite[ret];
             }
@@ -1836,7 +1850,7 @@ badindex:
                 {
                     M32_ERROR("Tried to duplicate nonexistent sprite %d", ospritenum);
                 }
-                if ((tw==CON_DUPSPRITE && Numsprites >= MAXSPRITES) ||
+                if ((tw==CON_DUPSPRITE && Numsprites >= (engineUsesEarlyCompatibility() ? V5_MAXSPRITES : MAXSPRITES)) ||
                         (tw==CON_DUPSPRITE && spritesortcnt >= maxspritesonscreen))
                 {
                     M32_ERROR("Maximum number of sprites reached.");
@@ -2123,6 +2137,11 @@ badindex:
                 int32_t z=Gv_GetVar(*insptr++);
 
                 X_ERROR_INVALIDSECT(sectnum);
+                if (engineUsesEarlyCompatibility())
+                {
+                    M32_ERROR("%s", V5_SLOPE_MESSAGE);
+                    continue;
+                }
                 if (tw == CON_ALIGNFLORSLOPE)
                     alignflorslope(sectnum, x,y,z);
                 else
@@ -2983,59 +3002,115 @@ dodefault:
         }
 
         case CON_SIZEAT:
+        {
             insptr += 3;
             X_ERROR_INVALIDSP();
-            vm.pSprite->xrepeat = (uint8_t) Gv_GetVar(*(insptr-2));
-            vm.pSprite->yrepeat = (uint8_t) Gv_GetVar(*(insptr-1));
+            if (engineUsesEarlyCompatibility())
+            {
+                int const xr = Gv_GetVar(*(insptr-2)), yr = Gv_GetVar(*(insptr-1));
+                if ((unsigned)xr > UINT8_MAX || (unsigned)yr > UINT8_MAX)
+                {
+                    M32_ERROR("V5 cannot store sprite[%d] repeats (%d, %d).", vm.spriteNum, xr, yr);
+                    continue;
+                }
+                vm.pSprite->xrepeat = xr;
+                vm.pSprite->yrepeat = yr;
+            }
+            else
+            {
+                vm.pSprite->xrepeat = (uint8_t) Gv_GetVar(*(insptr-2));
+                vm.pSprite->yrepeat = (uint8_t) Gv_GetVar(*(insptr-1));
+            }
 #ifdef USE_STRUCT_TRACKERS
             if (vm.spriteNum != -1) spritechanged[vm.spriteNum]++;
 #endif
             continue;
+        }
 
         case CON_CSTAT:
+        {
             insptr += 2;
             X_ERROR_INVALIDSP();
-            vm.pSprite->cstat = (int16_t) *(insptr-1);
+            int const value = *(insptr-1);
+            if (engineUsesEarlyCompatibility() && !(v5SpriteCstatValid(value)))
+            {
+                M32_ERROR("V5 cannot store sprite[%d].cstat = %d.", vm.spriteNum, value);
+                continue;
+            }
+            vm.pSprite->cstat = value;
 #ifdef USE_STRUCT_TRACKERS
             if (vm.spriteNum != -1) spritechanged[vm.spriteNum]++;
 #endif
             continue;
+        }
 
         case CON_CSTATOR:
+        {
             insptr += 2;
             X_ERROR_INVALIDSP();
-            vm.pSprite->cstat |= (int16_t) Gv_GetVar(*(insptr-1));
+            int const value = Gv_GetVar(*(insptr-1));
+            if (engineUsesEarlyCompatibility() && !(v5SpriteCstatValid(value | vm.pSprite->cstat)))
+            {
+                M32_ERROR("V5 cannot store sprite[%d].cstat = %d.", vm.spriteNum, value);
+                continue;
+            }
+            vm.pSprite->cstat = vm.pSprite->cstat | value;
 #ifdef USE_STRUCT_TRACKERS
             if (vm.spriteNum != -1) spritechanged[vm.spriteNum]++;
 #endif
             continue;
+        }
 
         case CON_CLIPDIST:
+        {
             insptr += 2;
             X_ERROR_INVALIDSP();
-            vm.pSprite->clipdist = (uint8_t) Gv_GetVar(*(insptr-1));
+            int const value = Gv_GetVar(*(insptr-1));
+            if (engineUsesEarlyCompatibility() && !(value == 32))
+            {
+                M32_ERROR("V5 cannot store sprite[%d].clipdist = %d.", vm.spriteNum, value);
+                continue;
+            }
+            vm.pSprite->clipdist = value;
 #ifdef USE_STRUCT_TRACKERS
             if (vm.spriteNum != -1) spritechanged[vm.spriteNum]++;
 #endif
             continue;
+        }
 
         case CON_SPRITEPAL:
+        {
             insptr += 2;
             X_ERROR_INVALIDSP();
-            vm.pSprite->pal = Gv_GetVar(*(insptr-1));
+            int const value = Gv_GetVar(*(insptr-1));
+            if (engineUsesEarlyCompatibility() && !(value == 0))
+            {
+                M32_ERROR("V5 cannot store sprite[%d].pal = %d.", vm.spriteNum, value);
+                continue;
+            }
+            vm.pSprite->pal = value;
 #ifdef USE_STRUCT_TRACKERS
             if (vm.spriteNum != -1) spritechanged[vm.spriteNum]++;
 #endif
             continue;
+        }
 
         case CON_CACTOR:
+        {
             insptr += 2;
             X_ERROR_INVALIDSP();
-            vm.pSprite->picnum = Gv_GetVar(*(insptr-1));
+            int const value = Gv_GetVar(*(insptr-1));
+            if (engineUsesEarlyCompatibility() && !((unsigned)value < V5_MAXTILES))
+            {
+                M32_ERROR("V5 cannot store sprite[%d].picnum = %d.", vm.spriteNum, value);
+                continue;
+            }
+            vm.pSprite->picnum = value;
 #ifdef USE_STRUCT_TRACKERS
             if (vm.spriteNum != -1) spritechanged[vm.spriteNum]++;
 #endif
             continue;
+        }
 
         case CON_SPGETLOTAG:
             insptr++;

@@ -37,35 +37,65 @@ int32_t loadEditorBoard(const char *name, char fromwhere, vec3_t *where, int16_t
     for (int i = 0; i < numsectors; ++i)
         if (board.sectors[i].floorheightmap && (unsigned)board.sectors[i].floorheinum < LD_MAXTILES)
             sectorheightmaptile[i] = board.sectors[i].floorheinum;
+    // These palettes are derived during rendering in the 1994 engine.
+    for (int i = 0; i < numwalls; ++i)
+        wall[i].pal = 0;
+    for (int i = 0; i < MAXSPRITES; ++i)
+        if (sprite[i].statnum != MAXSTATUS)
+            sprite[i].pal = 0;
     return 0;
 }
 
 int32_t saveEditorBoard(const char *name, const vec3_t *where, int16_t angle, int16_t sect,
-                        const v5board_t &board)
+                        const v5board_t &board, char *error, size_t errorSize)
 {
-    if (numsectors > LD_MAXSECTORS || numwalls > LD_MAXWALLS || Numsprites > LD_MAXSPRITES || numyaxbunches)
-    {
-        LOG_F(ERROR, "Cannot save: board exceeds LameDuke v5 format limits.");
-        return -1;
-    }
-
     char destination[BMAX_PATH], temp[BMAX_PATH];
     char *filename;
     auto const length = GetFullPathNameA(name, sizeof(destination), destination, &filename);
     if (length == 0 || length >= sizeof(destination) || !filename)
+    {
+        Bsnprintf(error, errorSize, "Invalid map output path: %s.", name);
         return -1;
+    }
     std::string const directory(destination, filename - destination);
     if (!GetTempFileNameA(directory.c_str(), "m32", 0, temp))
+    {
+        Bsnprintf(error, errorSize, "Could not create temporary v5 output for %s.", name);
         return -1;
-    if (engineSaveBoardV5(temp, where, angle, sect, board) == 0 &&
-        MoveFileExA(temp, destination, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-        return 0;
-    LOG_F(ERROR, "Could not replace v5 map %s.", destination);
+    }
+
+    int const result = engineSaveBoardV5(temp, where, angle, sect, board, error, errorSize);
+    if (result == 0)
+    {
+        if (MoveFileExA(temp, destination, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            return 0;
+        Bsnprintf(error, errorSize, "Could not replace v5 map %s (Windows error %lu).", name, GetLastError());
+    }
     DeleteFileA(temp);
     return -1;
 }
 
-int runEditorRoundTrip(const char *const *paths)
+static bool testSaveRejection(const char *path, const vec3_t *where, int16_t angle, int16_t sect,
+                              const v5board_t &board)
+{
+    auto const rejects = [&](auto &field, int unsupported, char const *diagnostic) {
+        char error[512];
+        int const original = field;
+        field = unsupported;
+        int const result = saveEditorBoard(path, where, angle, sect, board, error, sizeof(error));
+        bool const intact = field == unsupported;
+        field = original;
+        if (result == -1 && intact && Bstrstr(error, diagnostic))
+            return true;
+        LOG_F(ERROR, "Expected an unchanged board and a %s save error.", diagnostic);
+        return false;
+    };
+    return rejects(sector[0].floorheinum, 128, "sector[0].floorheinum") &&
+           rejects(wall[0].cstat, 512, "wall[0].cstat") &&
+           rejects(sprite[0].blend, 1, "sprite[0].blend");
+}
+
+int runEditorRoundTrip(const char *const *paths, bool testGuards)
 {
     enginecompatibilitymode = ENGINE_19941230;
     if (enginePreInit())
@@ -75,18 +105,27 @@ int runEditorRoundTrip(const char *const *paths)
     int16_t angle, sect;
     v5board_t board;
     int const loaded = loadEditorBoard(paths[0], 0, &where, &angle, &sect, board);
+    char error[512]{};
     int status = loaded == -2 ? 4 : 1;
     if (loaded == 0 && numwalls > 0 && wall[0].x < INT32_MAX &&
-        saveEditorBoard(paths[1], &where, angle, sect, board) == 0)
+        (!testGuards || testEditorKeysAndVM(board)) &&
+        saveEditorBoard(paths[1], &where, angle, sect, board, error, sizeof(error)) == 0)
     {
+        if (testGuards && !testSaveRejection(paths[1], &where, angle, sect, board))
+        {
+            engineUnInit();
+            return 1;
+        }
         wall[0].x += 1;
-        if (saveEditorBoard(paths[2], &where, angle, sect, board) == 0 &&
+        if (saveEditorBoard(paths[2], &where, angle, sect, board, error, sizeof(error)) == 0 &&
             loadEditorBoard(paths[2], 0, &where, &angle, &sect, board) == 0)
         {
             wall[0].x -= 1;
-            status = saveEditorBoard(paths[3], &where, angle, sect, board) != 0;
+            status = saveEditorBoard(paths[3], &where, angle, sect, board, error, sizeof(error)) != 0;
         }
     }
+    if (status && error[0])
+        LOG_F(ERROR, "%s", error);
     engineUnInit();
     return status;
 }

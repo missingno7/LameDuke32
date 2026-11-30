@@ -948,7 +948,7 @@ int32_t CheckMapCorruption(int32_t printfromlev, uint64_t tryfixing)
             CORRUPTCHK_PRINT(5, CORRUPT_SECTOR|i, "SECTOR[%d]: wallptr+wallnum=%d out of range: numwalls=%d", i, endwall, numwalls);
 
         // inconsistent cstat&2 and heinum checker
-        if (corruptcheck_heinum)
+        if (corruptcheck_heinum && !engineUsesEarlyCompatibility())
         {
             const char *cflabel[2] = {"ceiling", "floor"};
 
