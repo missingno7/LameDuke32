@@ -8,6 +8,10 @@
 #include <sys/stat.h>
 #include "sounds.h"
 #include "ld_render_effects.h"
+#ifdef LAMEDUKE_NATIVE
+#include "../engine/build.h"
+#include "ld_clock.h"
+#endif
 
 /* Explicit trailing NULs preserve the original literal alignment. */
 char *sound_names[NUM_SOUNDS] = {
@@ -32,7 +36,6 @@ int sound_device_map[] = { -1, 0, 1, 3, 4, 7, 9, 10, 12 };
 extern struct sound_file sound_file_table[NUM_SOUNDS];
 extern unsigned char music_buffer[40000];
 extern char bootleg_cache[300000];
-extern struct sound_voice sound_voices[NUM_SOUNDS];
 
 /* BootLeg CacheMaster bookkeeping owned by this module. */
 long cache_sizes[128], cache_depth, cache_remaining;
@@ -41,6 +44,267 @@ char *cache_cursor;
 /* SETUP.DAT stores the music device in option[2]. */
 extern char option[];
 #define MusicDevice option[2]
+
+#ifdef LAMEDUKE_NATIVE
+static uint32_t sound_duration[NUM_SOUNDS];
+static struct ld_logical_voice active[LD_SOUND_VOICE_LIMIT];
+static int device_handle[LD_SOUND_VOICE_LIMIT];
+static int32_t last_handle;
+static unsigned active_count;
+static int sounds_loaded;
+static int reference_silent;
+
+static unsigned sound_priority(unsigned sound)
+{
+    return sound == 32 ? 255 : 0;
+}
+
+static uint32_t little16(const uint8_t *p)
+{
+    return p[0] | (uint32_t)p[1] << 8;
+}
+
+/* Measure the PCM blocks handled by MultiVoc. Accumulate in 32.32 tics and
+ * round up once at the end. Continuations inherit the preceding format. */
+static uint32_t voc_duration(const uint8_t *data, size_t length)
+{
+    if (length < 26 || memcmp(data, "Creative Voice File\x1a", 20))
+        return 0;
+    size_t offset = little16(data + 20);
+    if (offset < 26 || offset >= length)
+        return 0;
+
+    uint64_t elapsed = 0, repeat_start = 0;
+    unsigned rate = 0, frame_bytes = 0, repeats = 0, extended_rate = 0, channels = 0;
+    int in_repeat = 0, infinite = 0;
+    while (offset < length && data[offset]) {
+        if (length - offset < 4)
+            return 0;
+        unsigned type = data[offset];
+        size_t bytes = little16(data + offset + 1) | (size_t)data[offset + 3] << 16;
+        offset += 4;
+        if (bytes > length - offset || (extended_rate && type != 1))
+            return 0;
+        const uint8_t *block = data + offset;
+        offset += bytes;
+        switch (type) {
+        case 1:
+            if (bytes < 2 || (!extended_rate && block[1]))
+                return 0;
+            frame_bytes = extended_rate ? channels : 1;
+            rate = extended_rate ? extended_rate : 1000000u / (256u - block[0]);
+            extended_rate = 0;
+            bytes -= 2;
+            break;
+        case 2:
+            break;
+        case 3: case 4: case 5:
+            /* DOS and shared MultiVoc skip silence and metadata. */
+            continue;
+        case 6:
+            if (bytes != 2 || in_repeat)
+                return 0;
+            in_repeat = 1;
+            repeats = little16(block);
+            repeat_start = elapsed;
+            continue;
+        case 7: {
+            if (bytes || !in_repeat || elapsed == repeat_start)
+                return 0;
+            in_repeat = 0;
+            if (repeats == UINT16_MAX) {
+                infinite = 1;
+                continue;
+            }
+            uint64_t span = elapsed - repeat_start;
+            if (repeats && span > (UINT64_MAX - elapsed) / repeats)
+                return 0;
+            elapsed += span * repeats;
+            continue;
+        }
+        case 8:
+            if (bytes != 4 || block[2] || block[3] > 1)
+                return 0;
+            channels = block[3] + 1;
+            extended_rate = 256000000u / (channels * (65536u - little16(block)));
+            continue;
+        case 9:
+            if (bytes < 12 || block[5] < 1 || block[5] > 2 ||
+                !((block[4] == 8 && little16(block + 6) == 0) ||
+                  (block[4] == 16 && little16(block + 6) == 4)))
+                return 0;
+            rate = little16(block) | little16(block + 2) << 16;
+            frame_bytes = (block[4] / 8) * block[5];
+            bytes -= 12;
+            break;
+        default:
+            return 0;
+        }
+        if (!rate || bytes % frame_bytes)
+            return 0;
+        uint64_t duration = (((uint64_t)(bytes / frame_bytes) * LD_CLOCK_HZ) << 32) / rate;
+        if (duration > UINT64_MAX - elapsed)
+            return 0;
+        elapsed += duration;
+    }
+    if (in_repeat || extended_rate)
+        return 0;
+    uint64_t ticks = (elapsed >> 32) + ((uint32_t)elapsed != 0);
+    return infinite ? LD_SOUND_LOOP : (ticks < LD_SOUND_LOOP ? (uint32_t)ticks : 0);
+}
+
+static void mirror_start(unsigned slot)
+{
+    const struct ld_logical_voice *voice = &active[slot];
+    const struct sound_file *sample = &sound_file_table[voice->sound];
+    device_handle[slot] = ld_fx_play_voc_3d(sample->ptr, (uint32_t)sample->length, 0,
+                                           voice->angle, voice->distance,
+                                           sound_priority(voice->sound), voice->sound);
+}
+
+void ld_sound_refresh_device(void)
+{
+    ld_fx_stop_all_sounds();
+    memset(device_handle, 0, sizeof(device_handle));
+    if (ld_fx_device_active()) {
+        for (unsigned slot = 0; slot < active_count; ++slot)
+            mirror_start(slot);
+        pan3dsound();
+    }
+}
+
+static void finish_voice(unsigned slot)
+{
+    ld_render_effect_sound_finished(active[slot].sound);
+    if (device_handle[slot] > 0)
+        ld_fx_stop_sound(device_handle[slot]);
+    --active_count;
+    memmove(active + slot, active + slot + 1, (active_count - slot) * sizeof(*active));
+    memmove(device_handle + slot, device_handle + slot + 1,
+            (active_count - slot) * sizeof(*device_handle));
+    active[active_count] = (struct ld_logical_voice){0};
+    device_handle[active_count] = 0;
+}
+
+void ld_sound_advance(unsigned tics)
+{
+    for (unsigned slot = 0; slot < active_count;) {
+        uint32_t remaining = active[slot].remaining;
+        if (remaining != LD_SOUND_LOOP && remaining <= tics) {
+            finish_voice(slot);
+            continue;
+        }
+        if (remaining != LD_SOUND_LOOP)
+            active[slot].remaining -= tics;
+        ++slot;
+    }
+}
+
+void ld_sound_stop_all(void)
+{
+    while (active_count)
+        finish_voice(0);
+}
+
+void ld_sound_set_reference_silent(void)
+{
+    reference_silent = 1;
+}
+
+static int32_t allocate_handle(void)
+{
+    for (;;) {
+        unsigned sound;
+        unsigned slot;
+        last_handle = last_handle == INT32_MAX ? 1 : last_handle + 1;
+        for (sound = 0; sound < NUM_SOUNDS; ++sound)
+            if (sound_voices[sound].voice == last_handle)
+                break;
+        for (slot = 0; slot < active_count; ++slot)
+            if (active[slot].handle == last_handle)
+                break;
+        if (sound == NUM_SOUNDS && slot == active_count)
+            return last_handle;
+    }
+}
+
+static long start_logical_voice(short sound, unsigned angle, unsigned distance)
+{
+    if (!sound_duration[sound])
+        return 0;
+    if (active_count == LD_SOUND_VOICE_LIMIT) {
+        unsigned victim = 0;
+        for (unsigned slot = 1; slot < active_count; ++slot)
+            if (sound_priority(active[slot].sound) < sound_priority(active[victim].sound))
+                victim = slot;
+        if (sound_priority(sound) < sound_priority(active[victim].sound))
+            return 0;
+        finish_voice(victim);
+    }
+    unsigned slot = active_count++;
+    active[slot] = (struct ld_logical_voice){allocate_handle(), sound_duration[sound],
+                                            sound, angle, distance};
+    mirror_start(slot);
+    return active[slot].handle;
+}
+
+void ld_sound_capture(struct ld_sound_snapshot *state)
+{
+    memcpy(state->latest, sound_voices, sizeof(state->latest));
+    memcpy(state->active, active, sizeof(active));
+    state->last_handle = last_handle;
+    state->toggle = ud.SoundToggle;
+}
+
+int ld_sound_validate(const struct ld_sound_snapshot *state)
+{
+    unsigned copies[NUM_SOUNDS] = {0};
+    int empty = 0;
+    if (state->last_handle < 0)
+        return 0;
+    for (unsigned slot = 0; slot < LD_SOUND_VOICE_LIMIT; ++slot) {
+        const struct ld_logical_voice *voice = &state->active[slot];
+        if (!voice->handle) {
+            if (voice->remaining || voice->sound || voice->angle || voice->distance)
+                return 0;
+            empty = 1;
+            continue;
+        }
+        if (empty || voice->handle < 0 || !state->last_handle || voice->sound >= NUM_SOUNDS ||
+            voice->angle >= 128 || !voice->remaining ||
+            (voice->remaining == LD_SOUND_LOOP) != (sound_duration[voice->sound] == LD_SOUND_LOOP) ||
+            voice->remaining > sound_duration[voice->sound])
+            return 0;
+        for (unsigned previous = 0; previous < slot; ++previous)
+            if (state->active[previous].handle == voice->handle)
+                return 0;
+        for (unsigned sound = 0; sound < NUM_SOUNDS; ++sound)
+            if (state->latest[sound].voice == voice->handle && sound != voice->sound)
+                return 0;
+        ++copies[voice->sound];
+    }
+    for (unsigned sound = 0; sound < NUM_SOUNDS; ++sound) {
+        const struct sound_voice *latest = &state->latest[sound];
+        if (latest->num > 3 || latest->num > copies[sound] || latest->voice < 0 ||
+            (latest->num && !latest->voice) || (latest->voice && !state->last_handle) ||
+            latest->i < 0 || latest->i >= MAXSPRITES)
+            return 0;
+    }
+    return 1;
+}
+
+void ld_sound_restore(const struct ld_sound_snapshot *state)
+{
+    memcpy(sound_voices, state->latest, sizeof(state->latest));
+    memcpy(active, state->active, sizeof(active));
+    last_handle = state->last_handle;
+    ud.SoundToggle = state->toggle;
+    active_count = 0;
+    while (active_count < LD_SOUND_VOICE_LIMIT && active[active_count].handle)
+        ++active_count;
+    ld_sound_refresh_device();
+}
+#endif
 
 /* BootLeg CacheMaster: allocate size bytes from the LIFO arena (exits on overflow). */
 char *bootleg_cache_alloc(long size)
@@ -81,6 +345,12 @@ void bootleg_cache_reset(void)
 /* Initialise the BootLeg CacheMaster arena (300000 bytes). */
 void init_bootleg_cache(void)
 {
+#ifdef LAMEDUKE_NATIVE
+    sounds_loaded = 0;
+    reference_silent = 0;
+    memset(sound_file_table, 0, sizeof(sound_file_table));
+    memset(sound_duration, 0, sizeof(sound_duration));
+#endif
     cache_cursor = bootleg_cache;
     cache_depth = 0;
     cache_remaining = sizeof(bootleg_cache);
@@ -107,15 +377,24 @@ int USRHOOKS_FreeMem(char *ptr)
     return 0;
 }
 
-/* Load every VOC of sound_names into the BootLeg cache (startup, after FX_SetupCard). */
+/* Load every available VOC into the BootLeg cache. */
 void loadsounds(void)
 {
     long i, l;
     int fp;
     char *data;
 
+#ifdef LAMEDUKE_NATIVE
+    if (sounds_loaded)
+        return;
+    sounds_loaded = 1;
+#endif
     for (i = 0; i < NUM_SOUNDS; i++) {
+#ifdef LAMEDUKE_NATIVE
+        fp = open(sound_names[i], O_RDONLY | O_BINARY, S_IREAD);
+#else
         fp = open(sound_names[i], O_RDWR | O_BINARY, S_IREAD);
+#endif
         if (fp != -1) {
             l = filelength(fp);
 #ifdef LAMEDUKE_NATIVE
@@ -131,6 +410,7 @@ void loadsounds(void)
             sound_file_table[i].ptr = data;
 #ifdef LAMEDUKE_NATIVE
             sound_file_table[i].length = l;
+            sound_duration[i] = voc_duration((const uint8_t *)data, l);
 #endif
         }
     }
@@ -178,9 +458,14 @@ void xyzsound(short num, short i, long x, long y, long z)
 {
     short sndang, ca;
     long voice, dy, sndist, cy, cx;
+#ifndef LAMEDUKE_NATIVE
     short priority;
+#else
+    if (reference_silent)
+        return;
+#endif
 
-    if (ud.SoundToggle == 0 || sound_voices[num].num > 2)
+    if ((unsigned)num >= NUM_SOUNDS || ud.SoundToggle == 0 || sound_voices[num].num > 2)
         return;
 
     if (ud.camerasprite == -1) {
@@ -197,19 +482,15 @@ void xyzsound(short num, short i, long x, long y, long z)
     sndang = 2048 + ca - getangle(cx - x, dy);
     sndang &= 2047;
     sndist = klabs(cx - x) + klabs(dy);
-    priority = 0;
-    if (num == 32)
-        priority = 255;
-    else if (num == 17)
+    if (num == 17)
         sndist <<= 5;
     if ((sndist >> 6) > 255)
         return;
 
 #ifdef LAMEDUKE_NATIVE
-    voice = ld_fx_play_voc_3d(sound_file_table[num].ptr,
-                             (uint32_t)sound_file_table[num].length, 0,
-                             sndang >> 4, sndist >> 6, priority, num);
+    voice = start_logical_voice(num, sndang >> 4, sndist >> 6);
 #else
+    priority = num == 32 ? 255 : 0;
     voice = FX_PlayVOC3D(sound_file_table[num].ptr, 0, sndang >> 4,
                          sndist >> 6, priority, num);
 #endif
@@ -227,9 +508,21 @@ void spritesound(short number, short source)
 /* Stop sound num (its last voice). */
 void stopsound(short num)
 {
+#ifdef LAMEDUKE_NATIVE
+    if ((unsigned)num >= NUM_SOUNDS)
+        return;
+    for (unsigned slot = 0; slot < active_count; ++slot)
+        if (active[slot].handle == sound_voices[num].voice) {
+            finish_voice(slot);
+            break;
+        }
+    /* Preserve the original decrement after the synchronous stop callback. */
+    ld_render_effect_sound_finished(num);
+#else
     FX_StopSound(sound_voices[num].voice);
     if (sound_voices[(unsigned long)num].num > 0)
         sound_voices[(unsigned long)num].num--;
+#endif
 }
 
 /* Re-pan all playing sounds to their owners (call once per frame). */
@@ -239,6 +532,10 @@ void pan3dsound(void)
     short ca, sndang;
     long j;
 
+#ifdef LAMEDUKE_NATIVE
+    if (!ld_fx_device_active())
+        return;
+#endif
     if (ud.camerasprite == -1) {
         cx = ps[screenpeek].posx;
         cy = ps[screenpeek].posy;
@@ -256,13 +553,25 @@ void pan3dsound(void)
             sndang = 2048 + ca - getangle(cx - dx, cy - dy);
             sndang &= 2047;
             sndist = klabs(cx - dx) + klabs(cy - dy);
+#ifdef LAMEDUKE_NATIVE
+            for (unsigned slot = 0; slot < active_count; ++slot)
+                if (active[slot].handle == sound_voices[j].voice && device_handle[slot] > 0) {
+                    ld_fx_pan_3d(device_handle[slot], sndang >> 4, sndist >> 6);
+                    break;
+                }
+#else
             FX_Pan3D(sound_voices[j].voice, sndang >> 4, sndist >> 6);
+#endif
         }
     }
 }
 
-/* FX callback: a voice of sound num finished. */
+/* Legacy device callback entry point. Native completions advance in simulation. */
 void TestCallBack(long num)
 {
+#ifdef LAMEDUKE_NATIVE
+    (void)num;
+#else
     ld_render_effect_sound_finished(num);
+#endif
 }

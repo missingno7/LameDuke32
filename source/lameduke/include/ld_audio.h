@@ -12,9 +12,20 @@ void ld_audio_poll(void);
 /* Clear adapter callback state after both devices have stopped. */
 void ld_audio_reset(void);
 
+enum { LD_SOUND_VOICE_LIMIT = 4 };
+/* Select the silent DOS replay profile before entering its level. */
+void ld_sound_set_reference_silent(void);
+/* Advance at the simulation's lockclock update, before any sound consumers. */
+void ld_sound_advance(unsigned tics);
+/* Gameplay stop for level entry and the S-key toggle. */
+void ld_sound_stop_all(void);
+/* Recreate device playback for the current logical voices. */
+void ld_sound_refresh_device(void);
+
 int ld_fx_setup_card(int card, void *device);
 int ld_fx_init(int card, int voices, int channels, int bits, unsigned rate);
 int ld_fx_shutdown(void);
+int ld_fx_device_active(void);
 char *ld_fx_error_string(int error);
 int ld_fx_set_callback(void (*function)(unsigned long));
 void ld_fx_set_volume(int volume);

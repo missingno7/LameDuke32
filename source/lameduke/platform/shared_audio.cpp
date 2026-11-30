@@ -2,9 +2,9 @@
  * LameDuke's narrow adapter to the shared NBlood AudioLib.
  *
  * Keep the reconstructed game's C ABI out of AudioLib's FX_/MUSIC_ namespace.
- * AudioLib owns VOC decoding/repeat handling, voice allocation and mixing;
- * this file only translates sized native calls and routes callbacks safely
- * back to the game thread.
+ * AudioLib owns VOC decoding/repeat handling and mixing. This file tracks
+ * device handles and delivers optional device notifications on the game
+ * thread. The game schedules its logical voices separately.
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -267,6 +267,11 @@ extern "C" int ld_fx_shutdown(void)
     voice_limit = 0;
     ld_audio_poll();
     return status;
+}
+
+extern "C" int ld_fx_device_active(void)
+{
+    return fx_active;
 }
 
 extern "C" char *ld_fx_error_string(int error)

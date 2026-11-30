@@ -5,10 +5,40 @@
 
 #define NUM_SOUNDS 39
 
+#ifdef LAMEDUKE_NATIVE
+#include "ld_audio.h"
+
+#define LD_SOUND_LOOP UINT32_MAX
+
+struct ld_logical_voice {
+    int32_t handle;
+    uint32_t remaining;
+    uint8_t sound, angle, distance;
+};
+
+struct ld_sound_snapshot {
+    struct sound_voice latest[NUM_SOUNDS];
+    struct ld_logical_voice active[LD_SOUND_VOICE_LIMIT]; /* Oldest first, zero handles at the end. */
+    int32_t last_handle;
+    uint8_t toggle;
+};
+
+void ld_sound_capture(struct ld_sound_snapshot *state);
+int ld_sound_validate(const struct ld_sound_snapshot *state);
+void ld_sound_restore(const struct ld_sound_snapshot *state);
+#endif
+
 extern struct spritetype sprite[];
 extern struct player_struct ps[];
 extern short screenpeek;
 extern struct user_defs ud;
+extern struct sound_voice sound_voices[NUM_SOUNDS];
+
+void xyzsound(short num, short i, long x, long y, long z);
+void spritesound(short number, short source);
+void stopsound(short num);
+void pan3dsound(void);
+void TestCallBack(long num);
 
 extern void gameexit(char *message);
 extern int getangle(long x, long y);
