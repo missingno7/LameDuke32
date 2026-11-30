@@ -1,5 +1,6 @@
 #include "game_engine.h"
 #include "input.h"
+#include "view.h"
 
 namespace lameduke
 {
@@ -22,7 +23,7 @@ extern short sound_volume, music_volume, mouse_sensitivity;
 extern void FX_SetVolume(int32_t volume);
 extern void MUSIC_SetVolume(int32_t volume);
 #endif
-extern short menu_x, menu_y, menu_mouse, menu_drag, transition_zoom;
+extern short menu_x, menu_y, menu_mouse, menu_drag;
 extern short menu_zoom;
 
 int32_t lavanumdrops, lavanumframes;
@@ -43,9 +44,17 @@ char diz[500] =
 
 extern struct user_defs ud;         /* the 21-byte USERDEFS.TMP block defined by GLOBAL */
 
-/* dataown: one object, one name. Code uses the fields of GLOBAL's settings block ud directly; the unused
-   externs sound_volume, music_volume, mouse_sensitivity and transition_zoom above only keep this unit's
-   symbol slots (docs/BSS_LAYOUT.md). */
+namespace
+{
+bool liveMenu;
+uint32_t menuClock, menuStart;
+short menuShade;
+
+void draw_cursor()
+{
+    ld_menu_update_cursor(614, liveMenu ? menuShade : -1);
+}
+}
 
 #define SAVE_SLOTS "empty\nempty\nempty\nempty\nempty\nempty\nempty\nempty\nBack"
 
@@ -169,7 +178,7 @@ void draw_menu_slider(short x, short y, short *value, short shade)
 }
 
 /* Draw menu item text (big font) with the pointer line pulsing; returns the x after the last glyph. */
-int32_t menutext(int32_t x, int32_t y, const unsigned char *t, unsigned char s,
+static int32_t menutext(int32_t x, int32_t y, const unsigned char *t, unsigned char s,
     short cursor)
 {
     int glyph_advance;
@@ -191,7 +200,7 @@ int32_t menutext(int32_t x, int32_t y, const unsigned char *t, unsigned char s,
                 continue;
             }
             if (klabs(y - cursor + 8) < 8) {
-                shade = next_text_shade();
+                shade = liveMenu ? menuShade : next_text_shade();
                 if (menu_drag) shade -= 4;
             }
             else shade = base_shade;
@@ -243,7 +252,8 @@ int32_t probe(struct menu m)
 /* Draw a menu page (spinning title, items) and return its probe result. */
 int32_t draw_and_probe(struct menu m, unsigned char shade)
 {
-        if (menu_zoom < 8192 - 348) menu_zoom += 348; else menu_zoom = 8192;
+        if (!liveMenu)
+            menu_zoom = min(8192, menu_zoom + 348);
         rotatesprite(160L << 16, ((m).y - tilesiz[(m).tile].y / 2L - 8) << 16,
             ((int32_t)menu_zoom << 3) - 4096, menu_zoom, (m).tile);
     menutext(m.x, m.y, m.text, shade, menu_y);
@@ -278,7 +288,14 @@ init_cursor:
         menu_x = 160;
         menu_y = 100;
         menu_zoom = 0;
+        menuStart = menuClock;
+    }
 
+    if (liveMenu)
+    {
+        unsigned const step = (menuClock - menuStart) / LD_LIVE_TICS + 1;
+        menu_zoom = min(8192u, min(step, 24u) * 348u);
+        menuShade = ld_text_shade(step * 128);
     }
 
     switch (current_menu & 127)
@@ -298,7 +315,7 @@ init_cursor:
         case 6: ps[myconnectindex].gm = MODE_DEMO | MODE_GAME; break;
         case 7: current_menu = 60; break;
         }
-        ld_menu_update_cursor(614);
+        draw_cursor();
         break;
 
     case 1:
@@ -311,7 +328,7 @@ init_cursor:
         case 3: ps[0].volume = 2; current_menu = 2; break;
         case 4: ps[0].volume = 3; current_menu = 2; break;
         }
-        ld_menu_update_cursor(614);
+        draw_cursor();
         break;
 
     case 2:
@@ -323,7 +340,7 @@ init_cursor:
             ld_game_start_from_menu(choice - 1);
             return; // enterlevel completes before the final cursor update.
         }
-        ld_menu_update_cursor(614);
+        draw_cursor();
         break;
 
     case 10:
@@ -336,7 +353,7 @@ init_cursor:
         }
         if (slot_error)
             draw_slot_error();
-        ld_menu_update_cursor(614);
+        draw_cursor();
         break;
 
     case 20:
@@ -349,7 +366,7 @@ init_cursor:
         {
         case -2: case -1: case 1: current_menu = 0; break;
         }
-        ld_menu_update_cursor(614);
+        draw_cursor();
         break;
 
     case 30:
@@ -363,7 +380,7 @@ init_cursor:
         {
         case -2: case -1: case 5: current_menu = 0; break;
         }
-        ld_menu_update_cursor(614);
+        draw_cursor();
         break;
 
     case 40:
@@ -372,7 +389,7 @@ init_cursor:
         {
         case -2: case -1: case 1: current_menu = 0; break;
         }
-        ld_menu_update_cursor(614);
+        draw_cursor();
         break;
 
     case 50:
@@ -387,7 +404,7 @@ init_cursor:
         }
         if (slot_error)
             draw_slot_error();
-        ld_menu_update_cursor(614);
+        draw_cursor();
         break;
 
     case 60:
@@ -395,7 +412,12 @@ init_cursor:
         switch (choice)
         {
         case -2: case -1: current_menu = 0; break;
-        default: displayhighscores(); break;
+        default:
+            if (liveMenu)
+                ld_draw_high_scores(menuShade);
+            else
+                displayhighscores();
+            break;
         }
         return;
 
@@ -415,12 +437,35 @@ init_cursor:
         case 5: current_menu = 30; break;
         case 6: ps[myconnectindex].gm = MODE_DEMO; break;
         }
-        ld_menu_update_cursor(614);
+        draw_cursor();
         break;
 
     default:
         return;
     }
+}
+
+bool ld_live_menu_fullscreen()
+{
+    switch (current_menu & 127)
+    {
+    case 20:
+    case 40:
+    case 60:
+        return true;
+    default:
+        return false;
+    }
+}
+
+void ld_draw_live_menus(uint32_t now)
+{
+    if (ld_live_menu_fullscreen())
+        videoClearScreen(0);
+    menuClock = now;
+    liveMenu = true;
+    ld_view_draw_menus();
+    liveMenu = false;
 }
 
 /* Draw the spinning PAUSE sign (tile 1139) while the game is paused. */

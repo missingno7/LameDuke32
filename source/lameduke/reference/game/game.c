@@ -2150,26 +2150,31 @@ void domovethings(void)
 }
 
 
+static int bonus_confirmed(void)
+{
+    return menu_drag || keystatus[0x1c] || keystatus[0x9c] || keystatus[0x39] || keystatus[1];
+}
+
 /* Bonus/episode-map screen between levels. Duke Nukem 3D 1.5 keeps the name. */
 void dobonus(void)
 {
-    /* COMPILER_STEERED: declaration order selects the stack homes for these screen values. */
-    /* pct is read uninitialised when a level has no secret rooms; as a short it occupies the stack word the
-       original reads there (behavioural audit 2026-11-29: 26 of 321 runs awarded a different score as a long). */
-    short pct;
+    /* A missing denominator reuses the last percentage, if one was written. */
+    short pct = 0;
     short shade;
-    short start;
     short pulse;
+    uint32_t start = (uint32_t)totalclock;
+    uint32_t stop = 2048;
 
-    start = totalclock;
     menu_drag = 0;
-    while (menu_drag == 0 &&
-           (keystatus[0x1c] | keystatus[0x9c] | keystatus[0x39] | keystatus[1]) == 0 &&
-           start + 2048 > totalclock) {
+    for (uint32_t elapsed = 0;; elapsed += LD_LIVE_TICS) {
+        while ((uint32_t)totalclock - start < elapsed && !ld_quit_requested() && !bonus_confirmed())
+            ld_sleep(1);
+        if (bonus_confirmed() && (uint32_t)totalclock - start < stop)
+            stop = (uint32_t)totalclock - start;
+        if (ld_quit_requested() || elapsed >= stop)
+            break;
         pulse = next_text_shade();
         shade = (unsigned char)pulse;
-        if (keystatus[0x39])
-            start = totalclock - 2400;
         switch (ps[0].volume) {
         case 0:
             overwritesprite(0, 0, 1132, 0, 0, 0);
@@ -2196,7 +2201,7 @@ void dobonus(void)
         }
         if (ps[myconnectindex].gm == MODE_EOL) {
             gametext(32, 10, bonus_title, 0);
-            if (start + 240 < totalclock) {
+            if (elapsed > 240) {
                 if (ps[0].max_secret_rooms)
                     pct = (ps[0].secret_rooms * 100) / ps[0].max_secret_rooms;
                 minitext(60, 50, bonus_secrets, shade);
@@ -2206,7 +2211,7 @@ void dobonus(void)
                 minitext(140, 60, bonus_points, 0);
                 ps[screenpeek].score += (short)pct * 10000;
             }
-            if (start + 480 < totalclock) {
+            if (elapsed > 480) {
                 if (ps[0].max_squashable)
                     pct = (ps[0].squashable * 100) / ps[0].max_squashable;
                 minitext(60, 80, bonus_squashed, shade);
@@ -2216,7 +2221,7 @@ void dobonus(void)
                 minitext(140, 90, bonus_points, shade);
                 ps[screenpeek].score += (short)pct * 1000;
             }
-            if (start + 720 < totalclock) {
+            if (elapsed > 720) {
                 if (ps[0].max_actors_killed)
                     pct = (ps[0].actors_killed * 100) / ps[0].max_actors_killed;
                 minitext(60, 110, bonus_killed, shade);

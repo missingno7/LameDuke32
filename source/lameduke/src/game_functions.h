@@ -58,7 +58,7 @@ void getlabel(void);
 int32_t getoutputcirclesize(void);
 short getpacket(short *player, unsigned char *buffer);
 void getpackets(void);
-unsigned char getscorename(short row);
+unsigned char getscorename(short row, short shade);
 void guts(short i);
 void hitradius(short i, int32_t r, short hp);
 short ifhitbyweapon(short i);
@@ -140,8 +140,6 @@ void loadplayer(char spot);
 void loadsounds(void);
 void lotsofglass(short i, short n);
 void menus(void);
-int32_t menutext(int32_t x, int32_t y, const unsigned char *t, unsigned char s,
-    short cursor);
 int32_t minitext(int32_t x, int32_t y, const unsigned char *t, unsigned char s);
 void move_actor(short i, short p, int32_t x);
 void moveactors(void);
@@ -159,6 +157,8 @@ void myos(short x, short y, short tilenum, unsigned char shade,
 void newgame(unsigned char vn, unsigned char ln, unsigned char sk);
 short newscore(void);
 int32_t next_text_shade(void);
+int32_t ld_text_shade(unsigned phase);
+void ld_draw_high_scores(short shade);
 void nonsharedkeys(void);
 void nuke(int32_t x, int32_t y, int32_t z, short i);
 void numtext(int32_t x, int32_t sy, int32_t n, unsigned char s);

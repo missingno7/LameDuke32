@@ -6,6 +6,8 @@ namespace lameduke
 void ld_finish_enterlevel(unsigned char mode);
 bool ld_bonus_active();
 bool ld_bonus_frame(bool confirm);
+bool ld_live_menu_fullscreen();
+void ld_draw_live_menus(uint32_t now);
 void ld_game_start_from_menu(unsigned char skill);
 
 #define LD_GAME_FUNCTIONS(X) \

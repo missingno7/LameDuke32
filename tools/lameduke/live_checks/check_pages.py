@@ -1,0 +1,187 @@
+"""Capture and verify the live 4:3 pages in a 2560x1080 SDL window. Requires Pillow."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import sys
+
+
+def probe(request):
+    import gdb
+
+    inferior = gdb.selected_inferior()
+    directory = Path(request["directory"])
+    captures = {}
+
+    def evaluate(expression):
+        return gdb.parse_and_eval(expression)
+
+    def call(function, args=""):
+        return evaluate(f"{function}({args})")
+
+    def get(name):
+        return int(evaluate("lameduke::" + name))
+
+    def put(name, value):
+        gdb.execute(f"set variable lameduke::{name} = {value}")
+
+    def emit(scan, down):
+        event = bytearray(56)
+        struct.pack_into("<IIIB", event, 0, 0x300 if down else 0x301, 0, window, down)
+        struct.pack_into("<i", event, 16, scan)
+        push(event)
+
+    def push(event):
+        inferior.write_memory(buffer, event)
+        if int(evaluate(f"(int) SDL_PushEvent((void *) {buffer:#x})")) != 1:
+            raise RuntimeError("SDL_PushEvent failed")
+
+    def stop_at(function):
+        point = gdb.Breakpoint(function, temporary=True, internal=True)
+        gdb.execute("continue")
+        if point.is_valid():
+            raise RuntimeError(f"Exited before {function}")
+
+    def capture(name, draw=None):
+        before = set(directory.glob("lameduke*.png"))
+        if draw is not None:
+            call("lameduke::ld_view_request_screenshot")
+            draw()
+        elif int(call("videoCaptureScreen", '"lameduke0000.png", 0')) != 0:
+            raise RuntimeError(f"Could not capture {name}")
+        [path] = set(directory.glob("lameduke*.png")) - before
+        path.rename(directory / (name + ".png"))
+        captures[name] = name + ".png"
+
+    def poison(index):
+        call("videoClearScreen", str(index))
+
+    try:
+        gdb.execute("set confirm off")
+        gdb.execute("set pagination off")
+        gdb.execute("tbreak lameduke::ld_bonus_frame")
+        gdb.execute("run")
+        if (int(evaluate("xdim")), int(evaluate("ydim"))) != (2560, 1080):
+            raise RuntimeError("The live SDL session did not open at 2560x1080")
+        if int(evaluate("rendmode")) != request["render_mode"]:
+            raise RuntimeError("The requested renderer was unavailable")
+        inferior.write_memory(int(evaluate("&screenshot_dir")), directory.as_posix().encode() + b"\0")
+        window = int(evaluate("(unsigned) SDL_GetWindowID(sdl2GetWindow())"))
+        buffer = int(evaluate("(uintptr_t)(void *) malloc(56)"))
+        focus = bytearray(56)
+        struct.pack_into("<III", focus, 0, 0x200, 0, window)
+        focus[12] = 12  # SDL_WINDOWEVENT_FOCUS_GAINED
+        push(focus)
+
+        call("timerSetCallback", "0")
+        start = get("totalclock")
+        phase = get("hudpulse")
+        for frame in range(16):
+            put("totalclock", start + frame * 4)
+            poison(40 if frame % 2 else 80)
+            capture(f"intermission-{frame:02d}", lambda: call("lameduke::ld_bonus_frame", "false"))
+            # At every other sample, present extra frames on the same tic.
+            if frame % 2:
+                for _ in range(3):
+                    call("lameduke::ld_bonus_frame", "false")
+            if ((get("hudpulse") - phase) & 0xffff) != (frame + 1) * 128:
+                raise RuntimeError(f"Extra presentations advanced the intermission at frame {frame}")
+
+        emit(44, True)
+        stop_at("lameduke::getinput")
+        emit(44, False)
+        call("handleevents")
+        for sample, color in enumerate((40, 80)):
+            poison(color)
+            capture(f"entering-{sample}", lambda: call("lameduke::enterlevel", "2"))
+            poison(color)
+            put("keystatus[0x25]", 1)
+            capture(f"logo-{sample}", lambda: call("lameduke::nonsharedkeys"))
+        put("ps[0].gm", 4)
+        for name, page in (("help", 20), ("ordering", 40), ("menu-scores", 60)):
+            for sample, color in enumerate((40, 80)):
+                def draw_menu():
+                    call("lameduke::ld_draw_live_menus", str(4 * sample))
+                    call("lameduke::nextpage")
+
+                poison(color)
+                put("current_menu", page if sample == 0 else page | 128)
+                capture(f"{name}-{sample}", draw_menu)
+
+        put("ps[0].gm", 128)
+        stop_at("lameduke::(anonymous namespace)::runQuitScores()")
+        put("ps[0].score", 9000000)
+        for name in ("name-entry-0", "name-entry-1", "exit-scores-0", "exit-scores-1"):
+            if name == "exit-scores-0":
+                emit(40, True)
+            stop_at("videoClearScreen")
+            poison(40 if name.endswith("0") else 80)
+            stop_at("lameduke::nextpage")
+            capture(name)
+            if name == "exit-scores-0":
+                emit(40, False)
+                call("handleevents")
+    finally:
+        if inferior.pid:
+            gdb.execute("kill")
+        (directory / "captures.json").write_text(json.dumps(captures, indent=2) + "\n")
+
+
+def main():
+    from PIL import Image
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=Path, required=True)
+    parser.add_argument("--assets", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--gdb", default="C:/msys64/mingw64/bin/gdb.exe")
+    args = parser.parse_args()
+    for mode, render_mode, depth in (("classic", 0, 8), ("polymost", 3, 32)):
+        directory = args.output.resolve() / mode
+        directory.mkdir(parents=True)
+        profile = bytearray((args.assets / "USERDEFS.TMP").read_bytes())
+        profile[5:7] = b"\0\0"
+        (directory / "userdefs.tmp").write_bytes(profile)
+        (directory / "lameduke32.cfg").write_text(
+            f"[Screen Setup]\nScreenWidth = 2560\nScreenHeight = 1080\nScreenBPP = {depth}\nScreenMode = 0\n"
+            "[Sound Setup]\nSoundEnabled = 0\nMusicEnabled = 0\n", encoding="ascii")
+        startup = directory / "startup.cfg"
+        startup.write_text("ld_keys_classic\nwarp 1 1 2\n", encoding="ascii")
+        environment = dict(os.environ, LD_PAGE_CHECK=json.dumps(
+            {"directory": str(directory), "render_mode": render_mode}), SDL_AUDIODRIVER="dummy")
+        command = [args.gdb, "-q", "-nx", "-batch", "-ex", f"source {Path(__file__).resolve().as_posix()}",
+                   "--args", str(args.port.resolve()), "--data", str(args.assets.resolve()),
+                   "--userdir", str(directory), "--no-setup", "--windowed", "--" + mode, "--exec", str(startup)]
+        with (directory / "host.log").open("wb") as log:
+            subprocess.run(command, env=environment, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=90)
+        captures = json.loads((directory / "captures.json").read_text())
+        if len(captures) != 30:
+            raise RuntimeError(f"Incomplete {mode} captures. See {directory / 'host.log'}")
+        color = None
+        pulse_frames = set()
+        for name, filename in captures.items():
+            with Image.open(directory / filename) as image:
+                if image.size != (2560, 1080):
+                    raise RuntimeError(f"Unexpected size for {mode} {name}: {image.size}")
+                image = image.convert("RGB")
+                if color is None:
+                    color = image.getpixel((0, 0))
+                for left, right in ((0, 560), (2000, 2560)):
+                    if image.crop((left, 0, right, 1080)).getextrema() != tuple((c, c) for c in color):
+                        raise RuntimeError(f"Uncleared widescreen margin in {mode} {name}")
+                if name.startswith("intermission-"):
+                    pulse_frames.add(hashlib.sha256(image.crop((560, 0, 2000, 1080)).tobytes()).digest())
+        if len(pulse_frames) < 6:
+            raise RuntimeError(f"Missing visible intermission pulse in {mode}")
+        print(f"{mode}: {len(captures)} widescreen captures, cleared margins, {len(pulse_frames)} pulse shades")
+
+
+if "LD_PAGE_CHECK" in os.environ:
+    probe(json.loads(os.environ["LD_PAGE_CHECK"]))
+elif __name__ == "__main__":
+    sys.exit(main())

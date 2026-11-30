@@ -99,15 +99,41 @@ def probe(request):
         for field, value in (("secret_rooms", 1), ("max_secret_rooms", 2),
                              ("max_squashable", 0), ("actors_killed", 1), ("max_actors_killed", 4)):
             put("ps[0]." + field, value)
-        put("totalclock", 0)
-        clocks = [0, 240, 241, 241, 480, 481, 720, 721, 721]
+        start = 32760  # Cross the old signed-short start clock boundary.
+        put("totalclock", start)
+        clocks = [0, 240, 244, 480, 484, 720, 724, 2044]
+        initial_score = get("ps[0].score")
+        def hudpulse():
+            return int(evaluate(f"*(short *)&{prefix}hudpulse"))
+
+        initial_pulse = hudpulse()
         scores = []
+
+        def sample(elapsed, record=True):
+            pulse = (hudpulse() - initial_pulse) & 0xffff
+            expected_pulse = ((elapsed // 4 + 1) * 128) & 0xffff
+            if pulse != expected_pulse:
+                raise RuntimeError(f"At bonus tic {elapsed}: pulse {pulse}, expected {expected_pulse}")
+            score = get("ps[0].score") - initial_score
+            expected_score = sum(max(0, (elapsed - threshold) // 4) * points
+                                 for threshold, points in ((240, 500000), (480, 50000), (720, 25000)))
+            if score != expected_score:
+                raise RuntimeError(f"At bonus tic {elapsed}: score {score}, expected {expected_score}")
+            if record:
+                scores.append(score)
+
         if port:
             call("lameduke::enterlevel", "4")
             for clock in clocks:
-                put("totalclock", clock)
-                call("lameduke::ld_bonus_frame", "false")
-                scores.append(get("ps[0].score"))
+                for elapsed in (clock, clock + 1, clock + 3):
+                    put("totalclock", start + elapsed)
+                    if not bool(call("lameduke::ld_bonus_frame", "false")):
+                        raise RuntimeError(f"Bonus closed early at {elapsed}")
+                    sample(elapsed, record=elapsed == clock)
+            put("totalclock", start + 2048)
+            if bool(call("lameduke::ld_bonus_frame", "false")) or get("ps[0].score") != initial_score + scores[-1]:
+                raise RuntimeError("The bonus timer did not end at 2048 without an extra award")
+            call("lameduke::dobonus")
             emit(44, True)
             pump()
             confirm = int(call("lameduke::ld_input_keyboard_confirm"))
@@ -120,17 +146,15 @@ def probe(request):
         else:
             class BonusPage(gdb.Breakpoint):
                 def stop(self):
-                    scores.append(get("ps[0].score"))
-                    if len(scores) == len(clocks):
-                        put("keystatus[0x39]", 1)
-                    else:
-                        put("totalclock", clocks[len(scores)])
+                    elapsed = get("totalclock") - start
+                    if elapsed in clocks:
+                        sample(elapsed)
+                    put("totalclock", start + elapsed + 4)
                     return False
 
             page = BonusPage("nextpage", internal=True)
             call("enterlevel", "4")
             page.delete()
-            put("keystatus[0x39]", 0)
         return scores, position() + ammo()
 
     def warp(escape, scan):
@@ -235,7 +259,7 @@ def probe(request):
                 return False
 
         step = Step("lameduke::domovethings", internal=True)
-        draw = gdb.Breakpoint("lameduke::ld_view_logical_frame", internal=True)
+        draw = gdb.Breakpoint("lameduke::ld_view_present_requested", internal=True)
         try:
             # The inferior is paused at getinput after drawing a live frame.
             time.sleep(1.2)
@@ -246,7 +270,7 @@ def probe(request):
         if (len(steps) < 2 or any(tics != 4 for _, tics in steps)
                 or any(right[0] - left[0] != 4 for left, right in zip(steps, steps[1:]))):
             raise RuntimeError(f"Expected fixed catch-up steps after a stalled frame: {steps}")
-        print(f"Late frame: {len(steps)} consecutive four-tic updates before the next draw")
+        print(f"Late frame: {len(steps)} consecutive four-tic updates before the next presentation")
 
     def emit_text(character):
         text = bytearray(56)

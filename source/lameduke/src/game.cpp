@@ -1,6 +1,7 @@
 #include "game_engine.h"
 
 #include "config.h"
+#include "input.h"
 
 namespace lameduke
 {
@@ -570,13 +571,15 @@ void sync(void)
     }
 }
 
-/* Pulsing text shade for menus and HUD captions; each call advances the pulse. */
+int32_t ld_text_shade(unsigned phase)
+{
+    return (engineGetSineTable()[phase & 2047] >> 10) + 16;
+}
+
+/* Pulsing text shade for logical updates of menus and HUD captions. */
 int32_t next_text_shade(void)
 {
-    short phase;
-
-    phase = ld_render_effect_hud_pulse();
-    return (engineGetSineTable()[phase & 2047] >> 10) + 16;
+    return ld_text_shade(ld_render_effect_hud_pulse());
 }
 
 /* Draw the chat message and the active help quote, decrementing their timers. Later Duke: operatefta(). */
@@ -1400,8 +1403,12 @@ void nonsharedkeys(void)
         if (screenpeek == -1U)
             screenpeek = connecthead;
         if (ps[screenpeek].dimensionmode == 3) {
+            if (!ld_headless)
+                videoClearScreen(0);
             overwritesprite(0, 0, 1170, 0, 0, 0);
             nextpage();
+            if (!ld_headless)
+                videoClearScreen(0);
             overwritesprite(0, 0, 1170, 0, 0, 0);
             nextpage();
             setgamemode();
@@ -1758,33 +1765,35 @@ void domovethings(void)
 namespace
 {
 bool bonusActive;
-short bonusStart, bonusPct;
-bool bonusHasPct;
-}
+uint32_t bonusStart, bonusNextTic;
+short bonusPct, bonusShade;
+short bonusRowPct[3];
 
-/* Reference game.c:2151-2229, split at the loop's page boundary. */
-void dobonus(void)
+void advanceBonus(uint32_t elapsed)
 {
-    bonusStart = totalclock;
-    menu_drag = 0;
-    bonusHasPct = false;
-    bonusActive = true;
-}
+    bonusShade = next_text_shade();
+    if (ps[myconnectindex].gm != MODE_EOL)
+        return;
 
-bool ld_bonus_active()
-{
-    return bonusActive;
-}
-
-bool ld_bonus_frame(bool confirm)
-{
-    if (menu_drag != 0 || confirm || bonusStart + 2048 <= totalclock)
+    auto const &player = ps[0];
+    int const counts[] = {player.secret_rooms, player.squashable, player.actors_killed};
+    int const totals[] = {player.max_secret_rooms, player.max_squashable, player.max_actors_killed};
+    // The reference reuses one percentage word across rows and iterations.
+    for (unsigned row = 0; row < 3 && elapsed > 240 * (row + 1); ++row)
     {
-        bonusActive = false;
-        return false;
+        if (totals[row])
+            bonusPct = counts[row] * 100 / totals[row];
+        bonusRowPct[row] = bonusPct;
+        ps[screenpeek].score += bonusPct * (row == 0 ? 10000 : 1000);
     }
+}
 
-    short const shade = (unsigned char)next_text_shade();
+void drawIntermission()
+{
+    if (!ld_headless)
+        videoClearScreen(0);
+    ld_render_set_presenting(1);
+    short const shade = bonusShade;
     switch (ps[0].volume) {
     case 0:
         overwritesprite(0, 0, 1132, 0, 0, 0);
@@ -1803,52 +1812,58 @@ bool ld_bonus_frame(bool confirm)
         auto const *xy = &bonus_xy[i / 8][i % 8 * 2];
         overwritesprite(xy[0], xy[1], i == selected ? 1134 : 1133, shade, 0, 0);
     }
-    // RECON_FEEDBACK.md (Original-game bugs) and PORTABLE_STATE.md
-    // require explicit state for DOS stack residue. COMPATIBILITY.md
-    // identifies this reused signed word. An unwritten word awards nothing.
-    if (ps[myconnectindex].gm == MODE_EOL) {
+    if (ps[myconnectindex].gm == MODE_EOL)
+    {
         gametext(32, 10, textBytes(bonus_title), 0);
-        if (bonusStart + 240 < totalclock) {
-            if (ps[0].max_secret_rooms) {
-                bonusPct = (ps[0].secret_rooms * 100) / ps[0].max_secret_rooms;
-                bonusHasPct = true;
-            }
-            short const pct = bonusHasPct ? bonusPct : 0;
-            minitext(60, 50, bonus_secrets, shade);
-            numtext(60, 60, pct, shade);
-            minitext(72, 60, bonus_percent, shade);
-            numtext(100, 60, pct * 10000, shade);
-            minitext(140, 60, bonus_points, 0);
-            ps[screenpeek].score += pct * 10000;
-        }
-        if (bonusStart + 480 < totalclock) {
-            if (ps[0].max_squashable) {
-                bonusPct = (ps[0].squashable * 100) / ps[0].max_squashable;
-                bonusHasPct = true;
-            }
-            short const pct = bonusHasPct ? bonusPct : 0;
-            minitext(60, 80, bonus_squashed, shade);
-            numtext(60, 90, pct, shade);
-            minitext(72, 90, bonus_percent, shade);
-            numtext(100, 90, pct * 1000, shade);
-            minitext(140, 90, bonus_points, shade);
-            ps[screenpeek].score += pct * 1000;
-        }
-        if (bonusStart + 720 < totalclock) {
-            if (ps[0].max_actors_killed) {
-                bonusPct = (ps[0].actors_killed * 100) / ps[0].max_actors_killed;
-                bonusHasPct = true;
-            }
-            short const pct = bonusHasPct ? bonusPct : 0;
-            minitext(60, 110, bonus_killed, shade);
-            numtext(60, 120, pct, shade);
-            minitext(72, 120, bonus_percent, shade);
-            numtext(100, 120, pct * 1000, shade);
-            minitext(140, 120, bonus_points, shade);
-            ps[screenpeek].score += pct * 1000;
+        const char *const labels[] = {bonus_secrets, bonus_squashed, bonus_killed};
+        for (unsigned row = 0; row < 3 && bonusNextTic - LD_LIVE_TICS > 240 * (row + 1); ++row)
+        {
+            int const y = 60 + row * 30;
+            short const pct = bonusRowPct[row];
+            minitext(60, y - 10, labels[row], shade);
+            numtext(60, y, pct, shade);
+            minitext(72, y, bonus_percent, shade);
+            numtext(100, y, pct * (row == 0 ? 10000 : 1000), shade);
+            minitext(140, y, bonus_points, row == 0 ? 0 : shade);
         }
     }
+    ld_render_set_presenting(0);
     nextpage();
+}
+}
+
+void dobonus(void)
+{
+    bonusStart = totalclock;
+    bonusNextTic = 0;
+    bonusPct = 0;
+    menu_drag = 0;
+    bonusActive = true;
+}
+
+bool ld_bonus_active()
+{
+    return bonusActive;
+}
+
+bool ld_bonus_frame(bool confirm)
+{
+    uint32_t const elapsed = uint32_t(totalclock) - bonusStart;
+    confirm |= menu_drag != 0;
+    // Each overdue step sees its own time. Input exits before the step at
+    // which it is observed, as does the reference loop's Space guard.
+    while (bonusNextTic <= elapsed && bonusNextTic < 2048 &&
+           !(confirm && bonusNextTic == elapsed))
+    {
+        advanceBonus(bonusNextTic);
+        bonusNextTic += LD_LIVE_TICS;
+    }
+    if (confirm || elapsed >= 2048)
+    {
+        bonusActive = false;
+        return false;
+    }
+    drawIntermission();
     return true;
 }
 
@@ -1930,12 +1945,11 @@ void update_menu_cursor(short tile)
 /* High-score table. */
 void displayhighscores(void)
 {
-    short shade;
-    short value; /* COMPILER_STEERED: reuse the word holding the pulse for the table index. */
+    ld_draw_high_scores(next_text_shade());
+}
 
-    value = next_text_shade();
-    shade = (unsigned char)value;
-
+void ld_draw_high_scores(short shade)
+{
     minitext(30, 36, textBytes(score_rank_title), 0);
     minitext(50, 36, textBytes(score_quote_title), 0);
     minitext(270, 36, textBytes(score_score_title), 0);
@@ -1945,8 +1959,7 @@ void displayhighscores(void)
         for (i = 0; i < 12; i++) {
             if (i)
                 shade = 0;
-            value = i;
-            numtext(30, i * 11 + 50, value, 0);
+            numtext(30, i * 11 + 50, i, 0);
             minitext(50, i * 11 + 50, textBytes(score_names[i]), shade);
             numtext(270, i * 11 + 50, high_scores[i], shade);
         }

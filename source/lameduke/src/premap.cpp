@@ -954,6 +954,8 @@ void enterlevel(unsigned char g)
         return;
     }
 
+    if (!ld_headless)
+        videoClearScreen(0);
     overwritesprite(0, 0, 482, 0, 0, 0);
     minitext(170, 50, "Entering...", 0);
     minitext(174, 62, "Episode", 0);
@@ -1012,9 +1014,9 @@ short newscore(void)
 }
 
 /* Edit the high-score name on row; nonzero when entry is finished. */
-unsigned char getscorename(short row)
+unsigned char getscorename(short row, short shade)
 {
-    return strget(50, row * 11 + 50, next_text_shade(), 31) != 0;
+    return strget(50, row * 11 + 50, shade, 31) != 0;
 }
 
 } // namespace lameduke

@@ -386,7 +386,7 @@ bool ld_menu_take_key(MenuKey key)
     return pressed;
 }
 
-void ld_menu_update_cursor(short tile)
+void ld_menu_update_cursor(short tile, short shade)
 {
     menu_previous_buttons = menu_drag;
     menu_drag = MOUSE_GetButtons() & (M_LEFTBUTTON | M_RIGHTBUTTON);
@@ -399,6 +399,6 @@ void ld_menu_update_cursor(short tile)
     menu_y = clamp<int64_t>(menu_y + cursorRemainderY / kCursorScale, 0, 199);
     cursorRemainderX %= kCursorScale;
     cursorRemainderY %= kCursorScale;
-    myos(menu_x, menu_y, tile, next_text_shade(), 1);
+    myos(menu_x, menu_y, tile, shade < 0 ? next_text_shade() : shade, 1);
 }
 } // namespace lameduke

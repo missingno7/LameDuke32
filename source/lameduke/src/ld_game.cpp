@@ -194,8 +194,8 @@ void readMessage()
 /* Reference game.c:1633-1672. Keep the actual selection on Escape. */
 void drawWarpFrame()
 {
-    ld_view_logical_frame(screenpeek);
-    ld_view_present_requested(screenpeek);
+    ld_view_present(screenpeek);
+    ld_render_set_presenting(1);
     if (ld_menu_take_key(MenuKey::PageUp)) ++ps[0].volume;
     if (ld_menu_take_key(MenuKey::PageDown)) --ps[0].volume;
     if (ld_menu_take_key(MenuKey::Up)) ++ps[0].level;
@@ -207,6 +207,7 @@ void drawWarpFrame()
     gametext(100, 88, "Level", 0);
     gamenumber(210, 68, ps[0].volume + 1, 0);
     gamenumber(210, 87, ps[0].level + 1, 0);
+    ld_render_set_presenting(0);
     nextpage();
 }
 
@@ -217,22 +218,41 @@ void runQuitScores()
 
     KB_FlushKeyboardQueue();
     short const row = newscore();
-    ld_view_set_ui(nullptr);
-    if (row >= 0)
-    {
+    uint32_t scoreClock = liveNow() - LD_LIVE_TICS;
+    short shade = 0;
+    auto scoreFrame = [&] {
         while (!quitevent)
         {
             handleevents();
             S_Poll();
             if (quitevent)
-                return;
-            ld_view_logical_frame(screenpeek);
-            ld_view_present_requested(screenpeek);
-            displayhighscores();
+                break;
+            unsigned steps = (liveNow() - scoreClock) / LD_LIVE_TICS;
+            if (steps)
+            {
+                scoreClock += steps * LD_LIVE_TICS;
+                do
+                    shade = next_text_shade();
+                while (--steps);
+                ld_input_poll();
+                if (ld_input_take_action(gamefunc_Screenshot))
+                    ld_view_request_screenshot();
+                videoClearScreen(0);
+                ld_draw_high_scores(shade);
+                return true;
+            }
+            idle_waitevent_timeout(1);
+        }
+        return false;
+    };
+    if (row >= 0)
+    {
+        while (scoreFrame())
+        {
             ld_input_score_name(typemessage, typemessageleng, 31);
             keystatus[0x1c] = ::keyGetState(sc_Enter);
             keystatus[0x9c] = ::keyGetState(sc_kpad_Enter);
-            bool const finished = getscorename(row);
+            bool const finished = getscorename(row, shade);
             keystatus[0x1c] = keystatus[0x9c] = 0;
             if (finished)
             {
@@ -243,17 +263,12 @@ void runQuitScores()
         }
     }
 
-    do
+    while (scoreFrame())
     {
-        handleevents();
-        S_Poll();
-        if (quitevent)
-            return;
-        ld_view_logical_frame(screenpeek);
-        ld_view_present_requested(screenpeek);
-        displayhighscores();
         nextpage();
-    } while (!::keyGetState(sc_Escape) && !::keyGetState(sc_Space) && !::keyGetState(sc_Enter));
+        if (ld_input_keyboard_confirm())
+            break;
+    }
 }
 
 void pushSmokeKey(SDL_Scancode code, bool down)
@@ -409,7 +424,6 @@ int lameduke_run_game()
         {
             ld_input_poll();
             ld_menu_update_cursor(614);
-            nextpage();
             levelFromMenu = false;
         }
         liveClock = deadline = liveNow();
@@ -474,7 +488,7 @@ int lameduke_run_game()
         uint32_t const beforeEvents = liveNow();
         if (!live)
             liveClock = beforeEvents;
-        bool const due = bonus || warping || levelRequested ||
+        bool const due = bonus || levelRequested ||
                          (live ? beforeEvents - liveClock >= LD_LIVE_TICS
                                : int32_t(beforeEvents - deadline) >= 0);
         if (smokeTest && due)
@@ -512,10 +526,12 @@ int lameduke_run_game()
             continue;
         }
         uint32_t const now = liveNow();
+        uint32_t const previousDeadline = deadline;
         deadline = demo ? now + 1 : now + LD_LIVE_TICS;
-        if (focused && !bonus)
+        if (focused)
         {
-            if ((::keyGetState(sc_LeftAlt) || ::keyGetState(sc_RightAlt)) && ::keyGetState(sc_Enter))
+            if (!bonus && (::keyGetState(sc_LeftAlt) || ::keyGetState(sc_RightAlt)) &&
+                ::keyGetState(sc_Enter))
             {
                 frontendSetVideoMode(xres, yres, bpp, fullscreen ^ 1);
                 ld_input_clear();
@@ -523,7 +539,7 @@ int lameduke_run_game()
             ld_input_poll();
             if (ld_input_take_action(gamefunc_Screenshot))
                 ld_view_request_screenshot();
-            if (ld_input_take_action(gamefunc_Brightness))
+            if (!bonus && ld_input_take_action(gamefunc_Brightness))
             {
                 ud.brightness = (ud.brightness + 1) % 5;
                 videoSetPalette(ud.brightness, 0, 0);
@@ -600,8 +616,24 @@ int lameduke_run_game()
         }
 
         short const view = screenpeek;
-        ld_view_set_ui(demo ? ld_view_demo_hud : liveHud);
-        ld_view_logical_frame(view);
+        if (!demo && menu)
+        {
+            deadline = previousDeadline;
+            do
+            {
+                uint32_t const drawClock = liveNow();
+                deadline += LD_LIVE_TICS;
+                ld_view_set_ui(liveHud);
+                ld_view_logical_frame(view);
+                if (liveNow() - drawClock >= LD_LIVE_TICS)
+                    break;
+            } while (int32_t(now - deadline) >= 0);
+        }
+        else
+        {
+            ld_view_set_ui(demo ? ld_view_demo_hud : liveHud);
+            ld_view_logical_frame(view);
+        }
         bool const presented = ld_view_present_requested(view);
         if (demo && focused && ld_input_take_action(gamefunc_Menu))
         {
@@ -623,10 +655,17 @@ int lameduke_run_game()
             // Like Rednukem, consume the outstanding fixed steps after a draw.
             // If one step takes a full interval, give events and rendering a
             // turn and resume from this cursor on the next pass.
+            bool firstStep = true;
             do
             {
                 uint32_t const moveClock = liveNow();
                 liveClock += LD_LIVE_TICS;
+                if (!firstStep)
+                {
+                    ld_view_set_ui(liveHud);
+                    ld_view_logical_frame(view);
+                }
+                firstStep = false;
                 synctics = LD_LIVE_TICS;
                 domovethings();
                 timerUpdateClock();
@@ -643,6 +682,7 @@ int lameduke_run_game()
             }
         }
         bool const drawMenu = (player.gm & MODE_MENU) != 0;
+        bool const fullscreenMenu = drawMenu && ld_live_menu_fullscreen();
         if (drawMenu)
         {
             player.gm &= ~MODE_TYPE;
@@ -651,7 +691,7 @@ int lameduke_run_game()
                 ld_input_clear();
                 wasMenu = true;
             }
-            ld_view_draw_menus();
+            ld_draw_live_menus(now);
             liveClock = liveNow();
             if (levelRequested)
             {
@@ -659,7 +699,7 @@ int lameduke_run_game()
                 continue;
             }
         }
-        if (demo)
+        if (demo && !fullscreenMenu)
             ld_view_camera_icon(1);
         ld_view_finish_page(presented || drawMenu);
         pan3dsound();
