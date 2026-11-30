@@ -1,6 +1,6 @@
 /* Scripted render states. Linked only by tools/lameduke/render_coverage.py.
  * No historical operation is replaced. Each case exports pre/post LDC0001,
- * a raw classic framebuffer and a palette-bearing BMP through the host.
+ * a raw classic framebuffer and a palette-bearing PPM through the host.
  */
 #include "ld_platform.h"
 #include "../engine/build.h"
@@ -12,6 +12,9 @@
 #include "ld_runtime.h"
 #include "ld_validation.h"
 #include "ld_host.h"
+#ifdef LD_FIXTURE_RENDER_EFFECTS
+#include "ld_render_effects.h"
+#endif
 #ifdef LD_RENDER_COUNTERS
 #include "render_counter.h"
 #endif
@@ -71,6 +74,13 @@ static short add(short tile) {
 }
 static void visible(short i) {
     spritesortcnt=1; thesprite[0]=i; spritepicnum[0]=sprite[i].picnum;
+#ifdef LD_FIXTURE_RENDER_EFFECTS
+    /* The synthetic candidate replaces traversal's first sprite. Retain the
+     * historical palette slot and seed the new per-view flag copy from the
+     * same world flags the old drawmasks consumed. */
+    ld_render_sprites view=ld_render_current_sprites();
+    view.flags[0]=sprite[i].cstat;
+#endif
 }
 static void before(const char *label) {
     char name[160]; snprintf(name,sizeof name,"%s-pre",label); state(name);

@@ -12,8 +12,8 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 
-import native_build
 from canonical_trace import CANONICAL_EXTENTS, LDC, checked_steps
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -80,46 +80,119 @@ def demo(path,count=32):
 def digest(path): return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def build_harness(args,root):
-    plan=json.loads(args.plan.read_text())
+def load_plan(path):
+    """Locate the build cwd from plan paths, without changing any build products."""
+    path=path.resolve(strict=True)
+    plan=json.loads(path.read_text())
+    items=[Path(p) for data in plan['components'].values() for p in data['objects']]
+    relative=[p for p in items if not p.is_absolute()]
+    candidates=list(dict.fromkeys([path.parent,*path.parents,ROOT]))
+    cwd=next((p for p in candidates if (p/'source/lameduke').is_dir()
+              and all((p/item).is_file() for item in relative)),None)
+    if cwd is None:
+        raise FileNotFoundError(f'Cannot resolve build object paths from plan {path}; build the requested profile first')
+    objects=[(cwd/p).resolve(strict=True) for p in items]
+    env=os.environ.copy()
+    compilers={}
+    for kind in ('CC','CXX'):
+        command=list(plan['compilers'][kind]['command'])
+        name=command[0]
+        candidates=[cwd/Path(name)]
+        for lookup in (name,Path(name).name):
+            found=shutil.which(lookup)
+            if found: candidates.append(Path(found))
+        # The Python interpreter may be installed alongside the toolchain.
+        candidates.append(Path(sys.executable).parent/Path(name).name)
+        expected=plan['compilers'][kind].get('machine')
+        errors=[]
+        for candidate in dict.fromkeys(candidates):
+            if not candidate.is_file(): continue
+            local=dict(env,PATH=str(candidate.resolve().parent)+os.pathsep+env.get('PATH',''))
+            try:
+                machine=subprocess.check_output([str(candidate),*command[1:],'-dumpmachine'],cwd=cwd,
+                                                env=local,text=True,stderr=subprocess.STDOUT).strip()
+            except (OSError,subprocess.CalledProcessError) as error:
+                errors.append(str(error)); continue
+            if expected and machine!=expected:
+                errors.append(f'{candidate}: target {machine}, expected {expected}'); continue
+            compilers[kind]=[str(candidate.resolve()),*command[1:]]
+            env=local
+            break
+        else:
+            raise FileNotFoundError(f'Cannot find usable {kind} compiler {name!r} for {expected}: '+ '; '.join(errors))
+    link=list(plan['link_command'])
+    prefix=plan['compilers']['CXX']['command']
+    if link[:len(prefix)]!=prefix: raise ValueError('plan link command does not start with its CXX command')
+    flags=[]; i=len(prefix)
+    while i<len(link):
+        value=link[i]
+        if value=='-o': i+=2; continue
+        if not value.startswith('-') and (cwd/value).resolve() in objects:
+            i+=1; continue
+        flags.append(value); i+=1
+    return dict(plan=plan,path=path,cwd=cwd,objects=objects,compilers=compilers,env=env,link_flags=flags)
+
+
+def build_harness(args,root,context):
+    plan=context['plan']
     data=plan['components']['lameduke_game']
     obj=root/'render_fixtures.o'; exe=root/'render-fixtures.exe'
-    objects=[p for p in native_build.objects(plan) if p.name!='main.o']
+    objects=[p for p in context['objects'] if p.name!='main.o']
     flags=[]
+    if any(p.name=='render_effects.o' for p in objects): flags.append('-DLD_FIXTURE_RENDER_EFFECTS=1')
     if args.fixture_counters:
         build=args.output/'build'
         replacements={p.name:p for p in build.rglob('*.o')}
         objects=[replacements.get(p.name,p) for p in objects]
         objects.append(build/'render_counter.o')
-        flags=['-DLD_RENDER_COUNTERS=1','-I'+str(build)]
-    commands=[[*data['compile_c'],*flags,'-c',str(ROOT/'source/lameduke/tests/render_fixtures.c'),'-o',str(obj)],
-              [*plan['compilers']['CXX']['command'],str(obj),*map(str,objects),
-               '-o',str(exe),*native_build.link_flags(plan)]]
-    env=dict(os.environ,PATH=str(Path(plan['compilers']['CC']['command'][0]).parent)+os.pathsep+os.environ['PATH'])
+        flags+=['-DLD_RENDER_COUNTERS=1','-I'+str(build)]
+    cc=list(data['compile_c'])
+    prefix=plan['compilers']['CC']['command']
+    if cc[:len(prefix)]!=prefix: raise ValueError('plan compile command does not start with its CC command')
+    cc=[*context['compilers']['CC'],*cc[len(prefix):]]
+    commands=[]
+    if not args.portable_only:
+        commands+=[[*cc,*flags,'-c',str(ROOT/'source/lameduke/tests/render_fixtures.c'),'-o',str(obj)],
+                   [*context['compilers']['CXX'],str(obj),*map(str,objects),
+                    '-o',str(exe),*context['link_flags']]]
+    portable=args.exe.resolve(strict=True) if args.exe else root/'portable-runner.exe'
+    if not args.exe:
+        # Link the plan's existing main and every component, including render_effects.
+        # The checkpoint executable and all original objects remain untouched.
+        commands.append([*context['compilers']['CXX'],*map(str,context['objects']),
+                         '-o',str(portable),*context['link_flags']])
     receipt=[]
     for command in commands:
-        p=subprocess.run(command,cwd=ROOT,env=env,capture_output=True,text=True)
+        try:
+            p=subprocess.run(command,cwd=context['cwd'],env=context['env'],capture_output=True,text=True)
+        except OSError as error:
+            receipt.append(dict(command=command,cwd=str(context['cwd']),launch_error=str(error)))
+            (root/'build.json').write_text(json.dumps(receipt,indent=2)+'\n')
+            raise RuntimeError(f'Cannot launch {command[0]}: {error}') from error
         receipt.append(dict(command=command,exit_code=p.returncode,stdout=p.stdout,stderr=p.stderr))
         (root/'build.json').write_text(json.dumps(receipt,indent=2)+'\n')
         if p.returncode: raise RuntimeError(p.stderr)
-    return exe
+    return exe,portable
 
 
 def run(args):
     root=args.output/'fixtures'; root.mkdir(parents=True,exist_ok=True)
+    context=load_plan(args.plan)
+    harness,exe=build_harness(args,root,context)
     assets=args.assets.resolve(); receipt={'portable':[],'scripted':[],
         'plan':str(args.plan.resolve()),'plan_sha256':digest(args.plan),
         'fixture_source_sha256':digest(ROOT/'source/lameduke/tests/render_fixtures.c'),
         'generator_sha256':digest(Path(__file__))}
-    exe=(args.exe or args.output/'build/render-coverage.exe').resolve()
+    receipt['build_cwd']=str(context['cwd'])
+    receipt['portable_executable_sha256']=digest(exe)
     for scene in ('rotations','heightmap','mirrors'):
         target=root/'portable'/scene; user=target/'user'; overlay(user,assets,scene)
         dmo=target/'fixture.dmo'; demo(dmo)
         command=[str(exe),'--headless','--debug','--data',str(assets),'--userdir',str(user),'--demo',str(dmo),
                  '--canonical-out',str(target/'state.ldc'),'--schedule-out',str(target/'schedule.tsv'),
                  '--screenshot',str(target/'classic.ppm')]
-        env=dict(os.environ,LD_RC_OUT=str(target/'counts.tsv'))
-        p=subprocess.run(command,cwd=ROOT,env=env,capture_output=True,text=True,timeout=args.timeout)
+        env=dict(context['env'],LD_RC_OUT=str(target/'counts.tsv'))
+        p=subprocess.run(command,cwd=context['cwd'],env=env,capture_output=True,text=True,timeout=args.timeout)
         case=dict(scene=scene,command=command,exit_code=p.returncode,stdout=p.stdout,stderr=p.stderr)
         if p.returncode==0:
             first,last=None,None
@@ -139,14 +212,13 @@ def run(args):
         receipt['portable'].append(case)
         print('portable fixture',scene,p.returncode,flush=True)
     if not args.portable_only:
-        harness=build_harness(args,root)
         receipt['harness_sha256']=digest(harness)
         for name in ('rotations','sprites','cameras','walls','mirrors','heightmap','marker','ui','audio','feeds'):
             target=root/'scripted'/name; overlay(target,assets)
             dmo=target/'snapshot.dmo'; demo(dmo,2)
             command=[str(harness),str(assets),str(target),str(dmo),name]
-            env=dict(os.environ,LD_RC_OUT=str(target/'counts.tsv'))
-            p=subprocess.run(command,cwd=ROOT,env=env,capture_output=True,text=True,timeout=args.timeout)
+            env=dict(context['env'],LD_RC_OUT=str(target/'counts.tsv'))
+            p=subprocess.run(command,cwd=context['cwd'],env=env,capture_output=True,text=True,timeout=args.timeout)
             case=dict(case=name,command=command,exit_code=p.returncode,stdout=p.stdout,stderr=p.stderr,
                       artifacts={f.name:dict(bytes=f.stat().st_size,sha256=digest(f)) for f in target.iterdir()
                                  if f.suffix in ('.ldc','.idx','.ppm','.gotpic','.pal6')})
