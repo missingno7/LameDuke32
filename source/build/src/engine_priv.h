@@ -156,7 +156,7 @@ extern uint16_t ATTRIBUTE((used)) sqrtable[4096], ATTRIBUTE((used)) shlookup[409
 
 static FORCE_INLINE int32_t ksqrt_inline(uint32_t n)
 {
-    if (enginecompatibilitymode == ENGINE_19950829)
+    if (engineUsesEarlyCompatibility())
         return ksqrtasm_old(n);
     return nsqrtasm(n);
 }

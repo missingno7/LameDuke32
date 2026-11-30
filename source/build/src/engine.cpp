@@ -12499,6 +12499,7 @@ int32_t inside(int32_t x, int32_t y, int16_t sectnum)
             return (cnt1|cnt2)>>31;
         }
         return -1;
+    case ENGINE_19941230:
     case ENGINE_19950829:
         return inside_19950829(x, y, sectnum);
     default:
@@ -12578,7 +12579,7 @@ int32_t __fastcall ksqrtasm_old(uint32_t n)
 
 int32_t __fastcall ksqrt(uint32_t num)
 {
-    if (enginecompatibilitymode == ENGINE_19950829)
+    if (engineUsesEarlyCompatibility())
         return ksqrtasm_old(num);
     return nsqrtasm(num);
 }
@@ -12776,7 +12777,7 @@ int32_t cansee(int32_t x1, int32_t y1, int32_t z1, int16_t orig_sect1, int32_t x
     }
 #endif
 
-    if (enginecompatibilitymode == ENGINE_19950829)
+    if (engineUsesEarlyCompatibility())
         return cansee_19950829(x1, y1, z1, sect1, x2, y2, z2, sect2);
     int32_t dacnt, danum;
     const int32_t x21 = x2-x1, y21 = y2-y1, z21 = z2-z1;
