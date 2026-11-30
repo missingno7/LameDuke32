@@ -49,7 +49,7 @@ extern unsigned char keys[17];
 extern volatile unsigned char keystatus[256];
 extern long turn_velocity, strafe_velocity, forward_velocity;
 extern char tempbuf[];
-extern long frameplace;
+extern intptr_t frameplace;
 extern short screenpeek;
 extern short myconnectindex;
 extern short tilesizx[4096];
@@ -89,7 +89,8 @@ extern short connecthead, connectpoint2[], randomstash;
 extern short camerasprite, camsprite, gamepaused, numplayers, numsectors, numwalls;
 extern unsigned char show2dsprite[512], show2dwall[1024];
 extern unsigned char parallaxtype, visibility, option[];
-extern long waloff[4096], totalclock, lockclock, randomseed;
+extern intptr_t waloff[4096];
+extern long totalclock, lockclock, randomseed;
 extern short numanimwalls, tilesizy[4096];
 
 extern long krand(void);
@@ -111,13 +112,13 @@ extern void operatesectors(short sect, short i);
 extern void activatewarpelevators(short i, short direction);
 extern void spritesound(long sound, short i);
 extern void stopsound(long sound);
-extern void rotatepoint(long x, long y, long pivot_x, long pivot_y, long ang,
-    long *result_x, long *result_y);
+extern void rotatepoint(long pivotx, long pivoty, long x, long y, short angle,
+    int32_t *outx, int32_t *outy);
 extern int clipinsidebox(long x, long y, short w, long distance);
 extern int cansee(long x1, long y1, long z1, short sect1,
     long x2, long y2, long z2, short sect2);
-extern void clipmove(long *x, long *y, long *z, short *sect,
-    long vx, long vy, long radius, long ceil_dist, long floor_dist, long cliptype);
+extern int clipmove(int32_t *x, int32_t *y, int32_t *z, short *sectnum,
+    long xv, long yv, long radius, long ceilingclearance, long floorclearance, char cliptype);
 extern void dragpoint(short w, long x, long y);
 
 extern void setview(long left, long top, long right, long bottom);
@@ -130,7 +131,7 @@ extern void checkhitswitch(short w);
 extern void loadtile(long tile);
 extern void nextpage(void);
 extern void FX_StopAllSounds(void);
-extern int loadboard(char *name, long *x, long *y, long *z, short *ang, short *sect);
+extern int loadboard(char *name, int32_t *x, int32_t *y, int32_t *z, short *ang, short *sect);
 extern void precache(void);
 extern void allignwarpelevators(void);
 extern void playmusic(const char *name);
@@ -149,7 +150,7 @@ extern long ksgn(long value);
 extern long klabs(long value);
 #pragma aux klabs = "test eax,eax" "jns skipnegate" "neg eax" "skipnegate:" \
     parm nomemory [eax];
-extern void copybuf(void *source, void *dest, long count);
+extern void copybuf(intptr_t source, intptr_t dest, long count);
 /* Ken's 1994 copybuf (BUIL0422) has no modify clause: the callers reload their loop state. */
 #pragma aux copybuf = "rep movsd" parm [esi] [edi] [ecx];
 
@@ -728,14 +729,14 @@ void spawn(long j, short pn)
 /* Offsets advance by eight rows per iteration in each buffer. */
 #define COPY_CAMERA_WINDOW(tile, row, dest)                                                  \
     for (; row < 320 * 95; dest += 96 * 8, row += 320 * 8) {                                 \
-        copybuf((void *)(frameplace + row), (void *)(waloff[tile] + dest), 24);              \
-        copybuf((void *)(frameplace + row + 320), (void *)(waloff[tile] + dest + 96), 24);   \
-        copybuf((void *)(frameplace + row + 640), (void *)(waloff[tile] + dest + 192), 24);  \
-        copybuf((void *)(frameplace + row + 960), (void *)(waloff[tile] + dest + 288), 24);  \
-        copybuf((void *)(frameplace + row + 1280), (void *)(waloff[tile] + dest + 384), 24); \
-        copybuf((void *)(frameplace + row + 1600), (void *)(waloff[tile] + dest + 480), 24); \
-        copybuf((void *)(frameplace + row + 1920), (void *)(waloff[tile] + dest + 576), 24); \
-        copybuf((void *)(frameplace + row + 2240), (void *)(waloff[tile] + dest + 672), 24); \
+        copybuf(frameplace + row, waloff[tile] + dest, 24);              \
+        copybuf(frameplace + row + 320, waloff[tile] + dest + 96, 24);   \
+        copybuf(frameplace + row + 640, waloff[tile] + dest + 192, 24);  \
+        copybuf(frameplace + row + 960, waloff[tile] + dest + 288, 24);  \
+        copybuf(frameplace + row + 1280, waloff[tile] + dest + 384, 24); \
+        copybuf(frameplace + row + 1600, waloff[tile] + dest + 480, 24); \
+        copybuf(frameplace + row + 1920, waloff[tile] + dest + 576, 24); \
+        copybuf(frameplace + row + 2240, waloff[tile] + dest + 672, 24); \
     }
 
 /* Render a 96x96 view from (x,y,z,ang,sect) into tile tilenume (viewscreens, mirror). */

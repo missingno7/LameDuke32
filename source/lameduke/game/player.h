@@ -47,8 +47,8 @@ extern void checkhitswitch(short wall);
 extern void checkhitwall(short wall, long x, long y, long z, short weapon);
 extern short findplayer(short i, long *distance);
 extern void updatesector(long x, long y, short *sectnum);
-extern void clipmove(long *x, long *y, long *z, short *sectnum, long xv, long yv,
-    long radius, long ceiling_dist, long floor_dist, long cliptype);
+extern int clipmove(int32_t *x, int32_t *y, int32_t *z, short *sectnum,
+    long xv, long yv, long radius, long ceilingclearance, long floorclearance, char cliptype);
 extern void getzrange(long x, long y, long z, short sectnum, long *cz, long *ch,
     long *fz, long *fh, long distance, long cliptype);
 extern void stopsound(short sound);

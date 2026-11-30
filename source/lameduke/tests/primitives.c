@@ -1,5 +1,4 @@
-/* Standalone Win32/x86 check for the portable replacements. Build with the
-   same i686 flags as the native port, together with engine/primitives.c. */
+/* Standalone Windows check for the portable replacements. */
 #include "pragmas.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,7 +7,7 @@
 #include <windows.h>
 
 char gotpic[4096 >> 3];
-long asm1, asm2, asm3, asm4;
+intptr_t asm1, asm2, asm3, asm4;
 void ld_mouse_read(short *x,short *y,short *buttons) { *x=0; *y=0; *buttons=0; }
 int ld_save_screenshot(const char *path) { (void)path; return 0; }
 
@@ -74,7 +73,8 @@ static void arithmetic(void)
 static void raster(void)
 {
     unsigned char tile[16], palette[512], screen[64], trans[65536];
-    uint32_t vplc4[4], vinc4[4], buf4[4], pal4[4];
+    long vplc4[4], vinc4[4];
+    intptr_t buf4[4], pal4[4];
 
     /* The four planes are independent and use VGA's MSB-first bit order. */
     set_gc(1,15); set_gc(8,255);
@@ -105,44 +105,46 @@ static void raster(void)
     for(unsigned i=0;i<512;i++) palette[i]=(unsigned char)((i>>8)*40u+(i&255u)+10u);
     for(unsigned i=0;i<65536;i++) trans[i]=(unsigned char)((i>>8)^(i&255));
 
-    sethlinesizes(2,2,(long)tile); setpalookupaddress((long)palette);
+    sethlinesizes(2,2,(intptr_t)tile); setpalookupaddress((intptr_t)palette);
     asm1=1L<<30; asm2=0; asm3=4;
-    hlineasm64(0,0,0,0,0,(long)screen);
+    hlineasm64(0,0,0,0,0,(intptr_t)screen);
     check("hline tex column 0",0,screen[0],10);
     check("hline tex column 1",1,screen[1],14);
     check("hline tex column 2",2,screen[2],18);
     check("hline tex column 3",3,screen[3],22);
-    memset(screen,0,sizeof screen); asm3=4; hlineasm64(0,0,1,0,0,(long)screen);
+    memset(screen,0,sizeof screen); asm3=4; hlineasm64(0,0,1,0,0,(intptr_t)screen);
     check("hline shade row",0,screen[0],50);
 
     memset(screen,0,sizeof screen); msethlineshift(2,2);
-    asm1=1L<<30; asm2=0; asm3=(long)palette;
-    mhline((long)tile,0,3L<<16,0,0,(long)screen);
+    asm1=1L<<30; asm2=0; asm3=(intptr_t)palette;
+    mhline((intptr_t)tile,0,3L<<16,0,0,(intptr_t)screen);
     check("masked hline column 0",0,screen[0],10);
     check("masked hline column 1",1,screen[1],14);
     check("masked hline column 2",2,screen[2],18);
     check("masked hline column 3",3,screen[3],22);
     memset(screen,0,sizeof screen); asm1=1L<<30;
-    mhline((long)tile,(long)0xc0000000u,3L<<16,0,0,(long)screen);
+    mhline((intptr_t)tile,(long)0xc0000000u,3L<<16,0,0,(intptr_t)screen);
     check("masked negative x start",0,screen[0],22);
     check("masked negative x wrap",1,screen[1],10);
     memset(screen,0,sizeof screen); asm1=0; asm2=1L<<30;
-    mhline((long)tile,0,3L<<16,0,(long)0xc0000000u,(long)screen);
+    mhline((intptr_t)tile,0,3L<<16,0,(long)0xc0000000u,(intptr_t)screen);
     check("masked negative y start",0,screen[0],13);
     check("masked negative y wrap",1,screen[1],10);
 
     memset(screen,0,sizeof screen); setvlinebpl(4);
-    check("vline final coordinate",0,vlineasm1(1L<<30,(long)palette,(2<<8)+30,0,(long)tile,(long)screen),3L<<30);
+    check("vline final coordinate",0,vlineasm1(1L<<30,(intptr_t)palette,(2<<8)+30,0,(intptr_t)tile,(intptr_t)screen),3L<<30);
     check("vline row 0",0,screen[0],10);
     check("vline row 1",1,screen[4],11);
     check("vline row 2",2,screen[8],12);
     memset(screen,0,sizeof screen);
-    vlineasm1(-(1L<<30),(long)palette,(2<<8)+30,3L<<30,(long)tile,(long)screen);
+    vlineasm1(-(1L<<30),(intptr_t)palette,(2<<8)+30,3L<<30,(intptr_t)tile,(intptr_t)screen);
     check("vline negative row 0",0,screen[0],13);
     check("vline negative row 1",1,screen[4],12);
-    for(unsigned i=0;i<4;i++) { vplc4[i]=i<<30; vinc4[i]=1u<<30; buf4[i]=(uint32_t)tile; pal4[i]=(uint32_t)palette; }
+    for(unsigned i=0;i<4;i++) { vplc4[i]=i<<30; vinc4[i]=1u<<30; buf4[i]=(intptr_t)tile; pal4[i]=(intptr_t)palette; }
     memset(screen,0,sizeof screen);
-    check("vline4 final destination",0,vlineasm4((long)vplc4,(long)vinc4,(2<<8)+30,(long)buf4,(long)pal4,(long)screen),(long)(screen+12));
+    intptr_t end = vlineasm4(vplc4,vinc4,(2<<8)+30,buf4,pal4,(intptr_t)screen);
+    if (end != (intptr_t)(screen+12) || asm2 != (intptr_t)vplc4)
+        fail("vline4 preserves full destination and coordinate addresses",0,0,1);
     check("vline4 first column",0,screen[0],10);
     check("vline4 fourth column",1,screen[3],13);
     check("vline4 second row",2,screen[4],11);
@@ -150,19 +152,19 @@ static void raster(void)
     check("vline4 updates coordinate lane 3",4,vplc4[3],6u<<30);
 
     tile[0]=255; tile[1]=7; tile[2]=255;
-    memset(screen,99,sizeof screen); asm1=0; asm2=1L<<30; asm3=(long)palette;
-    mvlineasm1(1L<<30,(long)palette,(2<<8)+30,0,(long)tile,(long)screen);
+    memset(screen,99,sizeof screen); asm1=0; asm2=1L<<30; asm3=(intptr_t)palette;
+    mvlineasm1(1L<<30,(intptr_t)palette,(2<<8)+30,0,(intptr_t)tile,(intptr_t)screen);
     check("masked transparent first",0,screen[0],99);
     check("masked opaque",1,screen[4],17);
     check("masked transparent last",2,screen[8],99);
 
-    fixtransluscence((long)trans); tile[0]=1; memset(screen,2,sizeof screen);
-    tvlineasm1(1L<<30,(long)palette,0,0,(long)tile,(long)screen);
+    fixtransluscence((intptr_t)trans); tile[0]=1; memset(screen,2,sizeof screen);
+    tvlineasm1(1L<<30,(intptr_t)palette,0,0,(intptr_t)tile,(intptr_t)screen);
     check("translucent lookup",0,screen[0],(11^2));
 
     memset(screen,99,sizeof screen); tile[0]=3; tile[1]=255; tile[2]=5;
     asm1=4; asm2=0; asm3=0; asm4=4;
-    spritevline(1L<<16,0,2,0,(long)tile,(long)screen);
+    spritevline(1L<<16,0,2,0,(intptr_t)tile,(intptr_t)screen);
     check("sprite line first",0,screen[0],3);
     check("sprite line transparent",1,screen[4],99);
     check("sprite line advances through transparent",2,screen[8],5);
@@ -174,17 +176,17 @@ static void memory_primitives(void)
 {
     unsigned char bytes[16]={0}, overlap[8]={1,2,3,4,5,6,7,8};
     uint32_t dwords[5]={1,2,3,4,5};
-    clearbufbyte((long)bytes,7,0x11223344L);
+    clearbufbyte((intptr_t)bytes,7,0x11223344L);
     check("clear byte 0",0,bytes[0],0x44);
     check("clear byte 1",1,bytes[1],0x44);
     check("clear word tail",2,bytes[2],0x33);
     check("clear dword byte",3,bytes[3],0x44);
     check("clear dword high byte",6,bytes[6],0x11);
-    copybuf((long)dwords,(long)(dwords+1),3);
+    copybuf((intptr_t)dwords,(intptr_t)(dwords+1),3);
     check("rep movsd forward overlap",0,dwords[1],1);
     check("rep movsd propagated overlap",1,dwords[3],1);
     overlap[0]=1; overlap[1]=2; overlap[2]=3; overlap[3]=4;
-    copybufbyte((long)overlap,(long)(overlap+1),3);
+    copybufbyte((intptr_t)overlap,(intptr_t)(overlap+1),3);
     check("rep movsb forward overlap",0,overlap[3],1);
 }
 

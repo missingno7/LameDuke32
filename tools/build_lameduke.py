@@ -72,7 +72,7 @@ def main() -> int:
     parser.add_argument("--release", action="store_true")
     parser.add_argument("--clean", action="store_true")
     parser.add_argument("--compile-only", action="store_true")
-    parser.add_argument("--test-primitives", action="store_true", help="build/run the x86 arithmetic and raster contract checks")
+    parser.add_argument("--test-primitives", action="store_true", help="build/run the x86/x64 arithmetic and raster contract checks")
     parser.add_argument("--test-platform", action="store_true", help="build/run asset and user-overlay path checks")
     parser.add_argument("--test-compat", action="store_true", help="build/run call-site legacy compatibility adapter checks")
     parser.add_argument("--test-player-rays", action="store_true", help="build/run PLAYER hitscan result handling at O0 and O2")
@@ -86,11 +86,11 @@ def main() -> int:
     parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
     args = parser.parse_args()
     compiler = shutil.which(args.cc) or args.cc
-    # GCC's cc1 and the linked x86 executable need the matching MSYS2 DLLs.
+    # GCC's cc1 and the linked executable need the matching MSYS2 DLLs.
     os.environ["PATH"] = str(Path(compiler).resolve().parent) + os.pathsep + os.environ.get("PATH", "")
     machine = subprocess.check_output([compiler, "-dumpmachine"], text=True).strip()
-    if not machine.startswith(("i686-", "i386-")) or "mingw" not in machine:
-        parser.error("bootstrap requires i686-w64-mingw32 GCC; pointer-bearing records are not x64-safe yet")
+    if not machine.startswith(("i686-", "i386-", "x86_64-")) or "mingw" not in machine:
+        parser.error("requires i686 or x86_64 MinGW-w64 GCC")
     if args.clean:
         native_build.build(compiler, args.release, args.jobs, "cleanlameduke")
         return 0
@@ -98,7 +98,7 @@ def main() -> int:
     common = ["-std=gnu99", "-DLAMEDUKE_NATIVE=1", "-g", "-O2" if args.release else "-O0",
               "-funsigned-char", "-fwrapv", "-fno-strict-aliasing", "-fcommon",
               "-Wno-unknown-pragmas", "-Wno-implicit-function-declaration",
-              "-Wno-implicit-int", "-Wno-int-conversion", "-Wno-incompatible-pointer-types",
+              "-Wno-implicit-int", "-Werror=int-conversion", "-Werror=incompatible-pointer-types",
               "-Werror=pointer-to-int-cast", "-Werror=int-to-pointer-cast",
               "-I" + str(SOURCE / "include"), "-I" + str(SOURCE / "engine"),
               "-I" + str(SOURCE / "game"),

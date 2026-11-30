@@ -19,7 +19,7 @@ static int read_count(int file, short *value, unsigned maximum)
     *value = (short)count;
     return 1;
 }
-static int read_position(int file, long *value)
+static int read_position(int file, int32_t *value)
 {
     uint8_t wire[4];
     if (read(file, wire, 4) != 4) return 0;
@@ -35,13 +35,16 @@ static int read_short(int file, short *value)
     return 1;
 }
 
-int loadboard(char *filename, long *x, long *y, long *z, short *angle, short *sect)
+int loadboard(char *filename, int32_t *x, int32_t *y, int32_t *z, short *angle, short *sect)
 {
     uint8_t wire[LD_V5_SPRITE_BYTES];
+    int32_t version;
     short numsprites, i;
     int file = open(filename, O_BINARY|O_RDWR, S_IREAD);
     if (file == -1) { mapversion = 5; return -1; }
-    if (!read_position(file, &mapversion) || mapversion != 5) goto fail;
+    if (!read_position(file, &version)) goto fail;
+    mapversion = version;
+    if (mapversion != 5) goto fail;
 
     initspritelists();
     memset(show2dsprite, 0, sizeof(show2dsprite));

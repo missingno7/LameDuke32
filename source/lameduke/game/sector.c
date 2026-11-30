@@ -220,7 +220,7 @@ void animatewalls(void)
     if ((gotpic[570 >> 3] & 4) > 0)
         mirror = 1;
     if ((gotpic[49 >> 3] & 2) > 0 && waloff[49] != -1)
-        movelava(waloff[49]);
+        movelava((unsigned char *)waloff[49]);
 
     for (p = 0; p < numanimwalls; p++) {
         i = animwall[p].wallnum;

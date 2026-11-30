@@ -574,13 +574,13 @@ void movelava(unsigned char *dapic)
 
         /* Back up dapic with 1 pixel extra on each boundary
            (to prevent anding for wrap-around) */
-    offs = ((long)dapic);
-    offs2 = (LAVASIZ + 2) + 1 + ((long)lavabakpic);
+    const unsigned char *source = dapic;
+    unsigned char *dest = lavabakpic + LAVASIZ + 3;
     for (x = 0; x < LAVASIZ; x++)
     {
-        copybuf((void *)offs, (void *)offs2, LAVASIZ >> 2);
-        offs += LAVASIZ;
-        offs2 += LAVASIZ + 2;
+        copybuf((intptr_t)source, (intptr_t)dest, LAVASIZ >> 2);
+        source += LAVASIZ;
+        dest += LAVASIZ + 2;
     }
     for (y = 0; y < LAVASIZ; y++)
     {
@@ -608,7 +608,7 @@ void movelava(unsigned char *dapic)
     for (x = LAVASIZ - 1; x >= 0; x--)
     {
         offs = (x + 1) * (LAVASIZ + 2) + 1;
-        ptr = (unsigned char *)((x << LAVALOGSIZ) + (long)dapic);
+        ptr = dapic + (x << LAVALOGSIZ);
 
         zx = ((x + lavanumframes) & (LAVASIZ - 1));
 

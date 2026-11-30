@@ -40,8 +40,8 @@ extern int deletesprite(short i);
 extern int changespritestat(short i, short stat);
 extern long movesprite(short i, long dx, long dy, long dz, long radius,
     long ceilingclearance, long floorclearance, short cliptype, long tics);
-extern void rotatepoint(long pivotx, long pivoty, long x, long y, long angle,
-    long *outx, long *outy);
+extern void rotatepoint(long pivotx, long pivoty, long x, long y, short angle,
+    int32_t *outx, int32_t *outy);
 extern void dragpoint(short w, long x, long y);
 extern int getangle(long x, long y);
 extern short getincangle();
@@ -69,8 +69,8 @@ extern void operatesectors(short sect, short i);
 extern void operateactivators(short lotag);
 extern void operatemasterswitches(short lotag);
 
-extern void clipmove(long *x, long *y, long *z, short *sectnum,
-    long xv, long yv, long radius, long ceilingclearance, long floorclearance, long cliptype);
+extern int clipmove(int32_t *x, int32_t *y, int32_t *z, short *sectnum,
+    long xv, long yv, long radius, long ceilingclearance, long floorclearance, char cliptype);
 
 /* Original Build intrinsic from Ken Silverman's BUIL0615/PRAGMAS.H. */
 extern long klabs(long x);

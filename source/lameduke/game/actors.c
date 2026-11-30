@@ -180,7 +180,7 @@ void spawn_blood(short i, short at, short ang, short speed)
 /* Move sector effector i and drag its walls (msx/msy from T2, angle T3). */
 void ms(short i)
 {
-    long tx, ty;
+    int32_t tx, ty;
     short sn, startwall, w, endwall;
     int32_t j;
 

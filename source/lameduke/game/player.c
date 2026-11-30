@@ -124,7 +124,6 @@ void shoot(short i, short atwith, unsigned char impact)
     long sx;
     long sy;
     long sz;
-    long j;
     long distance;
     short sect;
     if (impact) {
@@ -136,7 +135,7 @@ void shoot(short i, short atwith, unsigned char impact)
         hitwall = -1;
         hitscan(sprite[i].x, sprite[i].y, sprite[i].z, sprite[i].sectnum,
             sintable[(sprite[i].ang + 512) & 2047], sintable[sprite[i].ang & 2047], 0,
-            &sect, &hitwall, &j, &sx, &sy, &sz);
+            &sect, &hitwall, &hitspr, &sx, &sy, &sz);
         if (sect < 0)
             return;
         if (ksqrt((sprite[i].x - sx) * (sprite[i].x - sx)
@@ -205,7 +204,7 @@ void shoot(short i, short atwith, unsigned char impact)
             /* EGS receives the height before this decrement. */
             old_sz = sz;
             sz -= 2048;
-            j = EGS(sect, sx, sy, old_sz, 0, 46, -16, 0, 0, sa, 32, 0, i, 4);
+            EGS(sect, sx, sy, old_sz, 0, 46, -16, 0, 0, sa, 32, 0, i, 4);
             const int32_t *actor_header = ld_con_actor_header(CLUB);
             if (actor_header)
                 sprite[i].extra = actor_header[0];
