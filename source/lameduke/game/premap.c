@@ -83,7 +83,6 @@ typedef char player_size_check[sizeof(struct player_struct) == 176 ? 1 : -1];
 extern struct player_struct ps[17];
 extern char demo_filename[], demo_missing[];
 
-extern int32_t hittype[4096][5];
 extern long msx[1024], msy[1024];
 long tempwallptr;                     /* PREMAP _BSS at 2:0ac60 (gamesplit/dataown evidence) */
 extern short connecthead, connectpoint2[], randomstash;
@@ -253,11 +252,12 @@ void spawn(long j, short pn)
         LD_ACTOR_SCALAR(hittype[i][0]) = 0;
         if (s >= 265 && s <= 269)
             s = 265;
-        const long *actor_header = ld_con_actor_header(s);
+        const int32_t *actor_header = ld_con_actor_header(s);
         if (actor_header) {
+            uint32_t header_word = (uint32_t)(actor_header - script);
             sprite[i].extra = actor_header[0];
-            LD_ACTOR_SCRIPT(hittype[i][4], actor_header + 1);
-            LD_ACTOR_SCRIPT(hittype[i][1], actor_header + 2);
+            LD_ACTOR_SCRIPT(hittype[i][4], header_word + 1);
+            LD_ACTOR_SCRIPT(hittype[i][1], header_word + 2);
             if (s != 57)
                 sprite[i].hitag = actor_header[3];
         } else {
@@ -368,7 +368,7 @@ void spawn(long j, short pn)
         sprite[i].cstat |= 0x40;
         sprite[i].picnum += 2;
         sprite[i].z = sector[sect].ceilingz + 12288;
-        LD_ACTOR_SCALAR(hittype[i][4]) = tempwallptr;
+        LD_ACTOR_SCALAR(hittype[i][4]) = (int32_t)tempwallptr;
         msx[tempwallptr] = sprite[i].x;
         msy[tempwallptr] = sprite[i].y;
         msx[tempwallptr + 2] = sprite[i].z;
@@ -568,7 +568,7 @@ void spawn(long j, short pn)
         case 23:
             sprite[i].xrepeat = sprite[i].yrepeat = 64;
             sprite[i].shade = 0;
-            LD_ACTOR_SCALAR(hittype[i][1]) = tempwallptr;
+            LD_ACTOR_SCALAR(hittype[i][1]) = (int32_t)tempwallptr;
             for (s = 0; s < numsectors; s++)
                 if (sector[s].hitag == sprite[i].hitag) {
                     msx[tempwallptr] = s;
@@ -654,7 +654,7 @@ void spawn(long j, short pn)
         case 0: case 2: case 5: case 6: case 14: case 15: case 16: case 25: case 26:
             startwall = sector[sect].wallptr;
             endwall = startwall + sector[sect].wallnum - 1;
-            LD_ACTOR_SCALAR(hittype[i][1]) = tempwallptr;
+            LD_ACTOR_SCALAR(hittype[i][1]) = (int32_t)tempwallptr;
             for (s = startwall; s <= endwall; s++) {
                 msx[tempwallptr] = wall[s].x - sprite[i].x;
                 msy[tempwallptr] = wall[s].y - sprite[i].y;
@@ -808,7 +808,7 @@ void resetplayer(short snum)
     ps[snum].somethingonplayer = -1;
     ps[snum].holoduke_on = -1;
     ps[snum].weapon_clock = 0;
-    const long *actor_header = ld_con_actor_header(283);
+    const int32_t *actor_header = ld_con_actor_header(283);
     if (actor_header)
         ps[snum].health = (short)actor_header[0];
     else

@@ -4,7 +4,6 @@
    Hard-coded tiles are DEFS.CON names; everything else is handed to the CON interpreter execute(). BINARY_DERIVED. */
 
 #include "actors.h"
-#include "ld_actor_state.h"
 
 /* Ken's PRAGMAS.H sign helper, also used by PREMAP. */
 extern long ksgn(long value);
@@ -161,7 +160,7 @@ void ms(short i)
 {
     long tx, ty;
     short sn, startwall, w, endwall;
-    long j;
+    int32_t j;
 
     sprite[i].x += (sprite[i].xvel * sintable[(sprite[i].ang + 512) & 2047]) >> 14;
     sn = sprite[i].sectnum;
@@ -789,11 +788,11 @@ wait:
                 sprite[i].ang = getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y);
             }
         } else if (sprite[i].picnum == HEAVYHBOMB) {
-            /* l: the owner's player (hittype[-1] for an ownerless bomb). */
-            l = hittype[sprite[i].owner][0];
+            /* The owner's player (hittype[-1] for an ownerless bomb). */
+            int32_t player = hittype[sprite[i].owner][0];
             j = ifsquished(i, p);
             if (j >= 0 && sprite[i].extra < 0)
-                ps[l].hbomb_on = 0;
+                ps[player].hbomb_on = 0;
             FALL(&sprite[i]);
             if (sprite[i].xvel > 0) {
                 sprite[i].xvel -= 4;
@@ -802,7 +801,7 @@ wait:
             } else
                 sprite[i].xvel = 0;
             MOVE_ALONG(i, sprite[i].zvel, 0);
-            if (ps[l].hbomb_on == 0 && ps[l].i == sprite[i].owner) {
+            if (ps[player].hbomb_on == 0 && ps[player].i == sprite[i].owner) {
                 sprite[i].yvel++;
                 if (sprite[i].xrepeat || sprite[i].yrepeat) {
                     sprite[i].xrepeat = sprite[i].yrepeat = 0;

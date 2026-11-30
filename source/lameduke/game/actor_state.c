@@ -1,5 +1,6 @@
-#include <stdio.h>
-#include "ld_platform.h"
+#include <inttypes.h>
+#include <limits.h>
+#include "ld_host.h"
 #include "ld_actor_state.h"
 #include "ld_con_ref.h"
 
@@ -11,6 +12,7 @@ static unsigned unresolved_count;
 
 static unsigned cell_index(const int32_t *slot)
 {
+    /* Check the slot address before using its offset to index the tag table. */
     uintptr_t base = (uintptr_t)hittype, address = (uintptr_t)slot;
     uintptr_t offset = address-base;
     if (address < base || offset >= sizeof(hittype) || offset % sizeof(int32_t))
@@ -44,8 +46,9 @@ int32_t ld_actor_from_script(int32_t *destination, uint32_t word)
 {
     unsigned index = cell_index(destination);
     ld_con_value observation;
-    if (word >= LD_CON_SCRIPT_WORDS ||
-        ld_con_observe_script_word(word, &observation) == LD_CON_OBSERVATION_INVALID)
+    if (word >= LD_CON_SCRIPT_WORDS)
+        ld_fatal("actor-cell source is outside the script buffer");
+    if (ld_con_observe_script_word(word, &observation) == LD_CON_OBSERVATION_INVALID)
         ld_fatal("actor-cell source has inconsistent CON metadata");
     int32_t value = script[word];
     cell_types[index] = ld_con_compiled_metadata()->words[word];
@@ -63,10 +66,12 @@ const int32_t *ld_actor_script_span(unsigned row, unsigned cell, uint32_t words)
         return script + type.value;
     if (type.kind == LD_CON_SCALAR && hittype[row][cell] == 0)
         return NULL;
-    if (unresolved_count++ == 0)
-        fprintf(stderr, "actor row %u cell %u (kind %u, value %ld) is not a script reference "
-                "spanning %u words; treated as null\n", row, cell, (unsigned)type.kind,
-                (long)hittype[row][cell], (unsigned)words);
+    if (unresolved_count == 0)
+        fprintf(stderr, "actor row %u cell %u (kind %" PRIu32 ", value %" PRId32
+                ") cannot resolve a script span of %" PRIu32 " words and is treated as null\n",
+                row, cell, type.kind, hittype[row][cell], words);
+    if (unresolved_count < UINT_MAX)
+        ++unresolved_count;
     return NULL;
 }
 
@@ -93,8 +98,9 @@ int ld_actor_import_cell(unsigned row, unsigned cell, ld_con_value type, int32_t
 {
     ld_con_value observation;
     if (row >= LD_ACTOR_ROWS || cell >= LD_ACTOR_CELLS) return 0;
-    if (ld_actor_observe_value(type, (uint32_t)bits, ld_con_reference_base(),
-                               sizeof(int32_t), &observation) == LD_CON_OBSERVATION_INVALID)
+    if (type.kind == LD_ACTOR_UNCLASSIFIED ||
+        (type.kind == LD_CON_SCRIPT_REFERENCE && type.value >= LD_CON_SCRIPT_WORDS) ||
+        ld_actor_observe_value(type, (uint32_t)bits, &observation) == LD_CON_OBSERVATION_INVALID)
         return 0;
     cell_types[row*LD_ACTOR_CELLS+cell] = type;
     hittype[row][cell] = bits;
@@ -110,8 +116,7 @@ int ld_actor_observe_cell(unsigned row, unsigned cell, ld_con_value *out)
 {
     const ld_con_value *type = ld_actor_cell_type(row, cell);
     if (!type) return LD_CON_OBSERVATION_INVALID;
-    return ld_actor_observe_value(*type, (uint32_t)hittype[row][cell],
-                                  ld_con_reference_base(), sizeof(int32_t), out);
+    return ld_actor_observe_value(*type, (uint32_t)hittype[row][cell], out);
 }
 
 int ld_actor_validate(unsigned *flat_index)

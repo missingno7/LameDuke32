@@ -2,6 +2,7 @@
 #define GAMEDEF_H
 
 #include "records.h"
+#include "ld_actor_state.h"
 #include "ld_con_ref.h"
 
 #define MAXTILES 4096
@@ -25,7 +26,7 @@ enum con_opcode {
     CON_IFSPAWNEDBY, NUMKEYWORDS
 };
 
-/* Native actor scratch row. CON stores script addresses in the move and action cells. */
+/* CON's roles for the five scratch cells. Action and move references carry projected bits. */
 enum actor_cell {
     ACTOR_MOVE_COUNT, ACTOR_MOVE_PTR, ACTOR_ACTION_COUNT,
     ACTOR_ACTION_FRAME, ACTOR_ACTION_PTR
@@ -33,7 +34,6 @@ enum actor_cell {
 
 extern struct spritetype sprite[MAXSPRITES];
 extern struct sectortype sector[1024];
-extern int32_t hittype[MAXSPRITES][5];
 extern struct player_struct ps[17];
 extern short sintable[2048];
 extern char tempbuf[];

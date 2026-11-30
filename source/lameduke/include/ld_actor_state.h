@@ -12,8 +12,7 @@ extern "C" {
 /* Shared value kinds 0..2 describe scalars, CON references and address
  * expressions. Kind 3 records an external write without type provenance. */
 ld_con_value ld_actor_modified_type(ld_con_value previous);
-int ld_actor_observe_value(ld_con_value type, uint64_t raw, uint64_t script_base,
-                          uint32_t word_bytes, ld_con_value *out);
+int ld_actor_observe_value(ld_con_value type, uint32_t bits, ld_con_value *out);
 
 /* Fixed-width actor cells. A reference cell holds the same 32 bits as the CON
  * word it was copied from; its identity is the provenance tag below. The
@@ -29,12 +28,16 @@ int32_t ld_actor_from_script(int32_t *destination, uint32_t word_index);
 /* Dereference an action/move cell. Returns the script words for a tagged
  * reference whose full span fits, else NULL. Scalar zero is the historical
  * null. Any other value (address-like scalar, expression, unclassified,
- * reference without the span) is reported once and behaves as null. */
+ * reference without the span) behaves as null. The first unresolved read
+ * emits a diagnostic, and the count includes subsequent unresolved reads. */
 const int32_t *ld_actor_script_span(unsigned row, unsigned cell, uint32_t words);
 unsigned ld_actor_unresolved_count(void);
 void ld_actor_legacy_read_result(int bytes_read);
-/* Native save boundary: exact bits and provenance for each cell. Import
- * validates a reference against the compiled image and fails otherwise. */
+/* Native save boundary. Export returns the stored bits and provenance.
+ * Import accepts scalar/expression tags with zero payload and reference tags
+ * with an in-buffer index and matching projected bits. It returns zero for
+ * invalid coordinates, malformed tags, mismatched bits or unclassified
+ * cells, leaving the destination untouched. */
 void ld_actor_export_cell(unsigned row, unsigned cell, ld_con_value *type, int32_t *bits);
 int ld_actor_import_cell(unsigned row, unsigned cell, ld_con_value type, int32_t bits);
 const ld_con_value *ld_actor_cell_type(unsigned row, unsigned cell);
