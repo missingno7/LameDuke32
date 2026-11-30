@@ -161,12 +161,12 @@ def build_statusbar_fixture(plan_path: Path, output: Path) -> Path:
     import render_fixtures
     context = render_fixtures.load_plan(plan_path)
     plan = context["plan"]
-    source = ROOT / "source/lameduke/tests/capture_statusbar_fixture.c"
+    source = ROOT / "source/lameduke/reference/tests/capture_statusbar_fixture.c"
     build = output / "fixture-build"
     build.mkdir(parents=True, exist_ok=True)
     obj = build / "capture_statusbar_fixture.o"
     exe = build / "capture-statusbar-fixture.exe"
-    data = plan["components"]["lameduke_game"]
+    data = context["reference"]
     prefix = plan["compilers"]["CC"]["command"]
     compile_args = list(data["compile_c"])
     if compile_args[:len(prefix)] != prefix:

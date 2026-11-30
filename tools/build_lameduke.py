@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build through GNUmakefile, or orchestrate LameDuke regression harnesses."""
+"""Build the validation reference or orchestrate its regression harnesses."""
 from __future__ import annotations
 import argparse
 import hashlib
@@ -13,7 +13,7 @@ import tempfile
 from lameduke import native_build
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "source" / "lameduke"
+SOURCE = ROOT / "source" / "lameduke" / "reference"
 OBJECTS = ROOT / "obj" / "lameduke"
 SHARED_MOUSE = ROOT / "source" / "build" / "src" / "winmouse.c"
 SHARED_MOUSE_HEADER = ROOT / "source" / "build" / "include" / "winmouse.h"
@@ -92,7 +92,7 @@ def main() -> int:
     if not machine.startswith(("i686-", "i386-", "x86_64-")) or "mingw" not in machine:
         parser.error("requires i686 or x86_64 MinGW-w64 GCC")
     if args.clean:
-        native_build.build(compiler, args.release, args.jobs, "cleanlameduke")
+        native_build.build(compiler, args.release, args.jobs, "cleanlameduke-reference")
         return 0
     OBJECTS.mkdir(parents=True, exist_ok=True)
     common = ["-std=gnu99", "-DLAMEDUKE_NATIVE=1", "-g", "-O2" if args.release else "-O0",
@@ -111,14 +111,14 @@ def main() -> int:
         subprocess.run(command, check=True)
         return subprocess.run([str(test_exe)], check=False).returncode
     if args.test_input:
-        plan = native_build.build(compiler, args.release, args.jobs, "lameduke-video")
+        plan = native_build.build(compiler, args.release, args.jobs, "lameduke-reference-video")
         metadata = plan["components"]["ldbridge"]
         test_exe = OBJECTS / "sdl-input-test.exe"
         shared_tests = SHARED_MOUSE.parent.parent / "tests"
         command = [*metadata["compile_cxx"], str(SOURCE / "tests" / "sdl_input.cpp"),
                    str(shared_tests / "softsurface.cpp"),
                    *(str(p) for p in native_build.objects(plan, tuple(
-                       name for name in plan["components"] if name not in ("lameduke_game", "ldplatform", "ldaudio")))
+                       name for name in plan["components"] if name not in ("ldreference_game", "ldplatform", "ldaudio")))
                      if p.name != "shared_audio.o"),
                    "-o", str(test_exe), "-Wl,--wrap=SDL_SetRelativeMouseMode", *native_build.link_flags(plan)]
         subprocess.run(command, check=True)
@@ -152,7 +152,7 @@ def main() -> int:
         subprocess.run(command, check=True)
         return subprocess.run([str(test_exe)], check=False).returncode
     if args.test_platform:
-        plan = native_build.build(compiler, args.release, args.jobs, "lameduke-counter")
+        plan = native_build.build(compiler, args.release, args.jobs, "lameduke-reference-counter")
         test_exe = OBJECTS / "platform-test.exe"
         objects = []
         for name, source in (("paths", SOURCE / "tests" / "platform_paths.c"),
@@ -236,18 +236,18 @@ def main() -> int:
         print("LameDuke IDIV overflow trap checks passed", flush=True)
         return 0
     if args.test_audio_assets:
-        plan = native_build.build(compiler, args.release, args.jobs, "lameduke-audio")
+        plan = native_build.build(compiler, args.release, args.jobs, "lameduke-reference-audio")
         metadata = plan["components"]["ldbridge"]
         test_exe = OBJECTS / "audio-integration-test.exe"
         command = [*metadata["compile_cxx"], str(SOURCE / "tests" / "audio_integration.cpp"),
                    *(str(p) for p in native_build.objects(plan, tuple(
-                       name for name in plan["components"] if name not in ("lameduke_game", "ldplatform")))
+                       name for name in plan["components"] if name not in ("ldreference_game", "ldplatform")))
                      if p.name != "shared_sdl.o"),
                    "-o", str(test_exe), *native_build.link_flags(plan)]
         subprocess.run(command, check=True)
         return subprocess.run([str(test_exe), str(args.test_audio_assets.resolve())],
                               check=False).returncode
-    target = "lameduke-objects" if args.compile_only or args.test_attract_assets else "lameduke32"
+    target = "lameduke-reference-objects" if args.compile_only or args.test_attract_assets else "lameduke-reference"
     plan = native_build.build(compiler, args.release, args.jobs, target)
     if args.compile_only:
         return 0
@@ -259,7 +259,7 @@ def main() -> int:
                         "-o", str(harness)], check=True)
         objects = [obj for obj in native_build.objects(plan)
                    if obj != ROOT / plan["components"]["ldplatform"]["objects"][
-                       plan["components"]["ldplatform"]["sources"].index("source/lameduke/platform/main.c")]]
+                       plan["components"]["ldplatform"]["sources"].index("source/lameduke/reference/platform/main.c")]]
         command = [*plan["compilers"]["CXX"]["command"], "-g", str(harness),
                    *(str(obj) for obj in objects), "-o", str(test_exe), *native_build.link_flags(plan)]
         subprocess.run(command, check=True)

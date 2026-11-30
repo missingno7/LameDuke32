@@ -12,7 +12,7 @@ import tempfile
 import native_build
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "source/lameduke"
+SOURCE = ROOT / "source/lameduke/reference"
 BASELINE = "bceb0823731556414e6679fe318825c78a28963e"
 
 def sha(path):
@@ -54,8 +54,8 @@ def main():
             'short oracle_animatesect[512]; long *oracle_animateptr[512];\n'+old)
         for release in (False,True):
             mode = "release" if release else "debug"
-            plan = native_build.build(str(cc),release,8,"lameduke-objects",{"PRETTY_OUTPUT":"0"})
-            command = plan["components"]["lameduke_game"]["compile_c"]
+            plan = native_build.build(str(cc),release,8,"lameduke-reference-objects",{"PRETTY_OUTPUT":"0"})
+            command = plan["components"]["ldreference_game"]["compile_c"]
             test_obj, old_obj, exe = out/(mode+".o"),out/(mode+"-oracle.o"),out/(mode+".exe")
             run([*command,"-c",SOURCE/"tests/animation_state.c","-o",test_obj])
             run([*command,"-c",oracle,"-o",old_obj])

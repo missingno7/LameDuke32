@@ -36,13 +36,13 @@ def run_case(command, context, log, audio_driver=None):
 def build(context, output):
     plan = context["plan"]
     prefix = plan["compilers"]["CC"]["command"]
-    compile_c = plan["components"]["lameduke_game"]["compile_c"]
+    compile_c = context["reference"]["compile_c"]
     if compile_c[:len(prefix)] != prefix:
         raise ValueError("Unexpected CC prefix in build plan")
     compiler = [*context["compilers"]["CC"], *compile_c[len(prefix):]]
     obj = output / "logical_audio.o"
     exe = output / "logical_audio.exe"
-    run_case([*compiler, "-c", ROOT / "source/lameduke/tests/logical_audio.c", "-o", obj],
+    run_case([*compiler, "-c", ROOT / "source/lameduke/reference/tests/logical_audio.c", "-o", obj],
              context, output / "compile.log")
     objects = [p for p in context["objects"] if p.name != "main.o"]
     run_case([*context["compilers"]["CXX"], obj, *objects, *context["link_flags"], "-o", exe],
@@ -129,7 +129,7 @@ def main():
     results = {}
     for index, path in enumerate(args.plan):
         context = load_plan(path)
-        flags = context["plan"]["components"]["lameduke_game"]["compile_c"]
+        flags = context["reference"]["compile_c"]
         arch = context["plan"]["compilers"]["CC"]["machine"].split("-")[0]
         profile = "debug" if "-O0" in flags else "release"
         work = output / f"{arch}-{profile}"

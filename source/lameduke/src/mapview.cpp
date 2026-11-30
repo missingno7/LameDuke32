@@ -1,8 +1,9 @@
+#include "lameduke.h"
+
 #include "build.h"
 #include "control.h"
 #include "keyboard.h"
 #include "osd.h"
-#include "palette.h"
 #include "renderlayer.h"
 #include "screenshot.h"
 #include "timer.h"
@@ -11,45 +12,9 @@
 #include <string>
 #include <vector>
 
-#ifdef LAMEDUKE_REPLAY
-namespace lameduke
-{
-int runHeadlessReplay(int argc, const char *const *argv);
-}
-#endif
-
-const char *AppProperName = "LameDuke";
-const char *AppTechnicalName = "lameduke-spike";
-
-#if defined RENDERTYPESDL && !defined __APPLE__ && !defined EDUKE32_TOUCH_DEVICES
-extern "C" {
-static Uint8 iconPixel[] = { 0, 0, 0, 0 };
-struct sdlappicon sdlappicon = { 1, 1, iconPixel };
-}
-#endif
-
-// This viewer has no startup dialog.
-#ifdef STARTUP_SETUP_WINDOW
-int32_t startwin_open(void) { return 0; }
-int32_t startwin_close(void) { return 0; }
-int32_t startwin_puts(const char *) { return 0; }
-int32_t startwin_settitle(const char *) { return 0; }
-int32_t startwin_idle(void *) { return 0; }
-int32_t startwin_run(void) { return 0; }
-bool startwin_isopen(void) { return false; }
-#endif
-
-void app_crashhandler(void) {}
-void faketimerhandler(void) {}
-const char *G_DefaultDefFile(void) { return "lameduke.def"; }
-extern "C" void M32RunScript(const char *) {}
-#ifdef POLYMER
-void G_Polymer_UnInit(void) {}
-#endif
-
 namespace
 {
-constexpr char kConfig[] = "lameduke-spike.cfg";
+constexpr char kConfig[] = "lameduke32.cfg";
 constexpr int kTimerRate = 120;
 
 struct VideoMode
@@ -145,7 +110,7 @@ int consoleQuit(osdcmdptr_t)
 
 void registerConsole()
 {
-    OSD_SetVersion("LameDuke shared-engine spike", 0, 0);
+    OSD_SetVersion("LameDuke", 0, 0);
     OSD_CaptureKey(sc_Tilde);
     OSD_RegisterFunction("vidmode", "vidmode <width> <height> [8|32] [fullscreen 0|1]", consoleVideoMode);
     OSD_RegisterFunction("restartvid", "restartvid: reapply the current video mode", osdcmd_restartvid);
@@ -169,108 +134,6 @@ void saveConfig()
     OSD_WriteCvars(file);
     buildvfs_fputs(line, file);
     buildvfs_fclose(file);
-}
-
-bool loadArt()
-{
-    constexpr char kArtPattern[] = "TILES%03i.ART";
-    for (int i = 0; i < 8; ++i)
-    {
-        char name[16];
-        Bsnprintf(name, sizeof(name), kArtPattern, i);
-        auto const file = kopen4load(name, 0);
-        if (file == buildvfs_kfd_invalid)
-        {
-            LOG_F(ERROR, "Missing %s", name);
-            return false;
-        }
-        if (kfilelength(file) < 16)
-        {
-            kclose(file);
-            LOG_F(ERROR, "Truncated ART header in %s", name);
-            return false;
-        }
-        artheader_t header;
-        if (artReadHeader(file, name, &header) != 0)
-            return false;
-        kclose(file);
-    }
-    return artLoadFiles(kArtPattern, 32 << 20) == 0;
-}
-
-bool loadTables()
-{
-    auto const file = kopen4load("TABLES.DAT", 0);
-    if (file == buildvfs_kfd_invalid)
-        return false;
-
-    constexpr int kTableBytes = 2 * 4096 + 320 * 2 + 3 * 1024;
-    int16_t sine[2048], angles[320];
-    bool const valid = kfilelength(file) == kTableBytes &&
-                       !kread_and_test(file, sine, sizeof(sine)) &&
-                       !klseek_and_test(file, 4096, SEEK_CUR) &&
-                       !kread_and_test(file, angles, sizeof(angles));
-    kclose(file);
-    if (valid)
-    {
-        for (auto &value : sine)
-            value = B_LITTLE16(value);
-        for (auto &value : angles)
-            value = B_LITTLE16(value);
-        engineSet19941230Tables(sine, angles);
-    }
-    return valid;
-}
-
-bool loadLookups()
-{
-    auto const file = kopen4load("LOOKUP.DAT", 0);
-    if (file == buildvfs_kfd_invalid)
-        return false;
-
-    uint8_t count;
-    bool valid = !kread_and_test(file, &count, sizeof(count)) &&
-                 kfilelength(file) == 1 + count * 257;
-    for (int i = 0; valid && i < count; ++i)
-    {
-        uint8_t paletteIndex;
-        char remap[256];
-        valid = !kread_and_test(file, &paletteIndex, sizeof(paletteIndex)) &&
-                paletteIndex > 0 &&
-                !kread_and_test(file, remap, sizeof(remap));
-        if (valid)
-            paletteMakeLookupTable(paletteIndex, remap, 0, 0, 0, 0);
-    }
-    kclose(file);
-    return valid;
-}
-
-bool initializeContent(const char *assets, const char *userdir = nullptr)
-{
-    if (addsearchpath(assets) != 0 || (userdir && addsearchpath(userdir) != 0) || enginePreInit() != 0)
-        return false;
-
-    enginecompatibilitymode = ENGINE_19941230;
-    if (!loadArt() || engineInit() != 0 || enginePostInit() != 0)
-    {
-        LOG_F(ERROR, "Could not initialize Build content: %s", engineerrstr);
-        engineUnInit();
-        return false;
-    }
-    if (!loadTables() || !loadLookups())
-    {
-        LOG_F(ERROR, "Missing or invalid TABLES.DAT or LOOKUP.DAT.");
-        engineUnInit();
-        return false;
-    }
-    palettePostLoadLookups();
-
-    auto *sky = tileSetupSky(0);
-    sky->lognumtiles = 3;
-    sky->horizfrac = 65536;
-    parallaxtype = 0;
-    return true;
-
 }
 
 bool loadMap(const char *name, Camera &camera)
@@ -405,22 +268,6 @@ bool captureMap(const char *name, const Camera &camera)
 }
 }  // namespace
 
-#ifdef LAMEDUKE_REPLAY
-namespace lameduke
-{
-bool initializeHeadlessFrontend(const char *assets, const char *userdir)
-{
-    SDL_SetHintWithPriority(SDL_HINT_VIDEODRIVER, "dummy", SDL_HINT_OVERRIDE);
-    if (!initializeContent(assets, userdir))
-        return false;
-    if (videoSetGameMode(0, 640, 480, 8, 1) == 0)
-        return true;
-    engineUnInit();
-    return false;
-}
-} // namespace lameduke
-#endif
-
 int osdcmd_restartvid(osdcmdptr_t)
 {
     if (in3dmode())
@@ -431,14 +278,9 @@ int osdcmd_restartvid(osdcmdptr_t)
     return OSDCMD_OK;
 }
 
-int app_main(int argc, char const *const *argv)
+int lameduke::runMapViewer(int argc, char const *const *argv)
 {
     const char *assets = ".";
-#ifdef LAMEDUKE_REPLAY
-    for (int i = 1; i < argc; ++i)
-        if (!strcmp(argv[i], "--headless"))
-            return lameduke::runHeadlessReplay(argc, argv);
-#endif
 
     const char *captureDir = nullptr;
     int depth = 0;
@@ -463,10 +305,8 @@ int app_main(int argc, char const *const *argv)
         {
             LOG_F(INFO, "%s [--assets directory] [--classic|--polymost] [--fullscreen] "
                         "[--capture directory] MAP [MAP ...]", AppTechnicalName);
-#ifdef LAMEDUKE_REPLAY
             LOG_F(INFO, "%s --headless --demo FILE [--data directory] "
                         "[--canonical-out FILE] [--schedule-out FILE]", AppTechnicalName);
-#endif
             return arg == "--help" ? 0 : 1;
         }
     }
@@ -478,7 +318,7 @@ int app_main(int argc, char const *const *argv)
         return 1;
     }
 
-    OSD_SetLogFile("lameduke-spike.log");
+    OSD_SetLogFile("lameduke32.log");
     wm_setapptitle(AppProperName);
     if (!initializeContent(assets))
         return 1;

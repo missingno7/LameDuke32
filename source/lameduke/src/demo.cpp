@@ -1,4 +1,5 @@
 #include "game_engine.h"
+#include "lameduke.h"
 
 #include <vector>
 
@@ -8,10 +9,20 @@ namespace lameduke
 
 extern int32_t lockclock;
 extern user_defs ud;
-bool initializeHeadlessFrontend(const char *assets, const char *userdir);
 bool canonicalOpen(const char *path, uint32_t count);
 bool canonicalStep(uint32_t cursor, const uint8_t input[8]);
 bool canonicalClose();
+
+static bool initializeHeadlessFrontend(const char *assets, const char *userdir)
+{
+    SDL_SetHintWithPriority(SDL_HINT_VIDEODRIVER, "dummy", SDL_HINT_OVERRIDE);
+    if (!initializeContent(assets, userdir))
+        return false;
+    if (videoSetGameMode(0, 640, 480, 8, 1) == 0)
+        return true;
+    engineUnInit();
+    return false;
+}
 
 int runHeadlessReplay(int argc, const char *const *argv)
 {

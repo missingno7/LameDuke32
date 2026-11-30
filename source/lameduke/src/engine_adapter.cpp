@@ -302,13 +302,12 @@ void fill_dwords(void *dest, uint32_t value, uint32_t count)
     for (uint32_t i = 0; i < count; ++i)
         memcpy(bytes + i*4, &value, sizeof value);
 }
-void clearbuf(intptr_t dest, int32_t count, int32_t value) { fill_dwords(reinterpret_cast<void *>(dest), value, count); }
 void clearbufbyte(intptr_t dest, int32_t count, int32_t value) { memset(reinterpret_cast<void *>(dest), value, count); }
 void copybufbyte(intptr_t source, intptr_t dest, int32_t count)
 {
     memmove(reinterpret_cast<void *>(dest), reinterpret_cast<const void *>(source), count);
 }
-void copybuf(intptr_t source, intptr_t dest, int32_t count) { copybufbyte(source, dest, count*4); }
+void ld_copybuf(intptr_t source, intptr_t dest, int32_t count) { copybufbyte(source, dest, count*4); }
 
 void ld_fatal(const char *message) { fprintf(stderr, "%s\n", message); exit(3); }
 void ld_pump_events() {}

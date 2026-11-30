@@ -144,8 +144,6 @@ void permanentwritesprite(int32_t x, int32_t y, int32_t tile, int32_t shade,
                           int32_t x1, int32_t y1, int32_t x2, int32_t y2);
 void nextpage();
 void int5();
-void copybuf(intptr_t source, intptr_t dest, int32_t count);
-void clearbuf(intptr_t dest, int32_t count, int32_t value);
 void copybufbyte(intptr_t source, intptr_t dest, int32_t count);
 void clearbufbyte(intptr_t dest, int32_t count, int32_t value);
 } // namespace lameduke

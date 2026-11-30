@@ -30,7 +30,7 @@ def main() -> int:
     receipt = {"source_sha256": sha256(source), "status": "running", "cases": []}
     try:
         for backend in ("WIN", "SDL"):
-            plan = native_build.build(args.cc, args.release, 8, "lameduke-host",
+            plan = native_build.build(args.cc, args.release, 8, "lameduke-reference-host",
                                       {"RENDERTYPE": backend})
             component = plan["components"]["counter"]
             exe = output / (backend.lower() + ".exe")
@@ -73,7 +73,7 @@ def main() -> int:
     finally:
         # Leave the regular product's declared profile selected, without
         # publishing or rebuilding the game during a service-only test.
-        native_build.build(args.cc, args.release, 8, "lameduke-counter")
+        native_build.build(args.cc, args.release, 8, "lameduke-reference-counter")
         (output / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
         print(output / "receipt.json", flush=True)
     return 0

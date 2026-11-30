@@ -356,7 +356,7 @@ USE_MIMALLOC := 1
 
 # Historical world profile. Toolchain/platform detection and component rules
 # remain shared; these capabilities have not migrated to native services yet.
-ifeq (1,$(LAMEDUKE_BUILD))
+ifeq (1,$(LAMEDUKE_REFERENCE_BUILD))
     RELEASE := 0
     NOASM := 1
     CPLUSPLUS := 0
@@ -484,7 +484,7 @@ endif
 
 ########## End Toggles, Begin Construction ##########
 
-ifeq (1,$(LAMEDUKE_BUILD))
+ifeq (1,$(LAMEDUKE_REFERENCE_BUILD))
     LTO := 0
     ifeq (0,$(RELEASE))
         OPTLEVEL := 0

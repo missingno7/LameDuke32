@@ -11,13 +11,18 @@ import sys
 from compare_canonical import compare, load_fields
 
 
+SHIPPED_DEMOS = tuple(f"MYDEMO_{number}" for number in range(8))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=Path, default=Path("lameduke-spike.exe"))
+    parser.add_argument("--port", type=Path, default=Path("lameduke32.exe"))
     parser.add_argument("--oracle", type=Path, required=True)
     parser.add_argument("--assets", type=Path, required=True)
     parser.add_argument("--reference-work", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--all", action="store_true",
+                        help="replay all eight shipped demos and 75 unique additional recordings")
     parser.add_argument("--demo", action="append", type=int, choices=range(8))
     parser.add_argument("--capture-list", type=Path,
                         help="text file listing the additional recording IDs, one per line")
@@ -29,13 +34,39 @@ def main():
                         help="reuse successful oracle output from an earlier run with identical inputs")
     args = parser.parse_args()
     assets = args.assets.resolve()
-    fields = load_fields(args.reference_work.resolve())
+    reference_work = args.reference_work.resolve()
     out = args.output.resolve()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    if args.all and (args.demo or args.capture or args.capture_list):
+        parser.error("--all cannot be combined with demo or capture selection")
+    if args.capture and not args.capture_list:
+        parser.error("--capture requires --capture-list")
+    if args.capture_list and (not args.capture_root or args.demo):
+        parser.error("--capture-list requires --capture-root and selects only additional recordings")
+    capture_root = (args.capture_root or reference_work / "replay").resolve()
+    if any(out.is_relative_to(path) or path.is_relative_to(out)
+           for path in (assets, reference_work, capture_root)):
+        parser.error("--output must be separate from assets and reference work")
+    fields = load_fields(reference_work)
     cases = []
-    if args.capture_list:
-        if not args.capture_root or args.demo:
-            parser.error("additional replay requires --capture-root")
-        names = args.capture_list.read_text(encoding="utf-8-sig").splitlines()
+    if args.all or not args.capture_list:
+        for number in args.demo or range(len(SHIPPED_DEMOS)):
+            name = SHIPPED_DEMOS[number]
+            cases.append((name, assets / f"{name}.DMO", (), False))
+    if args.all or args.capture_list:
+        if args.all:
+            # The original capture tree also contains the eight shipped demos
+            # and certsample, a duplicate of certN2.route.
+            excluded = {"certsample", *(f"cert{i}" for i in range(len(SHIPPED_DEMOS)))}
+            names = sorted((path.name for path in capture_root.glob("cert*")
+                            if path.is_dir() and path.name not in excluded), key=str.casefold)
+            if len(names) != 75 or "certN2.route" not in names:
+                parser.error(f"expected 75 unique additional recordings in {capture_root}, found {len(names)}")
+        else:
+            names = args.capture_list.read_text(encoding="utf-8-sig").splitlines()
+        if len({name.casefold() for name in names}) != len(names):
+            parser.error("capture IDs must be unique")
         if args.capture and set(args.capture) - set(names):
             parser.error("unknown capture ID")
         for name in names:
@@ -43,7 +74,7 @@ def main():
                 continue
             if not name or Path(name).name != name or name in (".", ".."):
                 parser.error(f"invalid capture ID {name!r}")
-            original = args.capture_root.resolve() / name / "o"
+            original = capture_root / name / "o"
             inputs = json.loads((original / "inputs.json").read_text(encoding="utf-8"))
             alias, = (alias for alias in inputs["aliases"] if alias.upper().endswith(".DMO"))
             overlay = original / "overlay"
@@ -57,10 +88,8 @@ def main():
             if set(switches) - {"/d"}:
                 parser.error(f"unsupported startup switches for {name}: {switches}")
             cases.append((name, overlay / alias, staged, "/d" in switches))
-    else:
-        for number in args.demo or range(8):
-            name = f"MYDEMO_{number}"
-            cases.append((name, assets / f"{name}.DMO", (), False))
+    if not cases:
+        parser.error("no recordings selected")
 
     def run(case):
         name, demo, aliases, debug = case
@@ -98,6 +127,9 @@ def main():
                     marker.touch()
             report = compare(*traces, demo, *schedules, fields)
             report["schedule_bytes_equal"] = schedules[0].read_bytes() == schedules[1].read_bytes()
+            if report["status"] == "equal" and not report["schedule_bytes_equal"]:
+                report["status"] = "divergent"
+                report["error"] = "schedule bytes differ"
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             report["error"] = str(error)
         finally:

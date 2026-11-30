@@ -1,22 +1,51 @@
 # LameDuke32 validation tools
 
-## Common product build and receipts
+## Module and reference builds
 
-`tools/build_lameduke.py` invokes GNUmakefile/Common.mak through `native_build.py`.
-Source selection, compiler flags, dependencies and linking belong to the make
-graph; Python retains test orchestration and build metadata. `build_metadata.py`
-records the effective components/commands, compiler versions, source/header/object
-hashes and executable hash. Debug/release profiles remain separate, and normal
-make dependency files track historical nested source directories as well as
-shared headers. `--clean` preserves archived executables and validation receipts.
-Component membership is derived from the calculated dependency graph, including
-transitive AudioLib dependencies. Receipts capture both C and C++ commands.
-Role-component command reporting now follows the same parent-component lookup
-as the actual object recipes. This corrects earlier `lameduke_game` manifest
-defaults; product compilation already used the correct historical C flags.
-New CON and v5 harnesses consume that command directly. Historical receipts
-remain retained with their original hashes; the correction's object/binary
-equivalence evidence is recorded in the validation guide.
+The `lameduke` make target produces the shared-engine `lameduke32.exe` from
+`source/lameduke/src` and `rsrc`. Build the validation reference from
+`source/lameduke/reference` with the separate `lameduke-reference` make target.
+The Python wrapper builds that target and retains the reference test commands.
+
+```powershell
+$env:PATH = 'C:\msys64\mingw64\bin;' + $env:PATH
+$makeOptions = @('SHELL=cmd.exe', 'HAVE_SH=0',
+  'CC=C:/msys64/mingw64/bin/gcc.exe', 'CXX=C:/msys64/mingw64/bin/g++.exe')
+mingw32-make -j8 lameduke RELEASE=0 obj=obj/lameduke-module-debug @makeOptions
+Copy-Item .\lameduke32.exe .\obj\lameduke-module-debug\lameduke32.exe
+mingw32-make -j8 lameduke RELEASE=1 obj=obj/lameduke-module-release @makeOptions
+python -B tools\build_lameduke.py --cc C:/msys64/mingw64/bin/gcc.exe --release
+```
+
+The wrapper publishes `lameduke32-reference.exe`. Reference objects,
+configuration, executables and receipts live under
+`obj/lameduke/reference/native{32,64}/{debug,release}/`. The selected
+reference receipt is also published as `obj/lameduke/reference/build.json`.
+`--clean` clears the reference build profiles and preserves archived evidence.
+
+## Module checkpoint
+
+```powershell
+python -B tools\lameduke\run_checkpoint.py module `
+  --debug-exe obj/lameduke-module-debug/lameduke32.exe `
+  --release-exe ./lameduke32.exe --oracle ./lameduke32-reference.exe `
+  --assets D:/Prog/lameduke_recon/assets `
+  --reference-work D:/Prog/lameduke_recon/build/workers/exeval/f2 `
+  --output-root obj/lameduke/module-checkpoint
+```
+
+The gate runs `replay_shared.py --all --discard-traces` for each profile.
+It requires exact canonical state and byte-identical schedules for all eight
+shipped demos and 75 unique additional recordings. The output directory
+retains the executable hashes, logs, schedules and per-recording reports.
+`--reference-work` supplies the field catalogue and the original `replay/`
+tree. Use `--capture-root` when those recordings are stored separately.
+
+For a quick comparison, run `replay_shared.py` with `--demo N` and an
+explicit `--oracle`. Its default `--port` is `lameduke32.exe`. With no
+recording selection it runs the eight shipped demos. For a reference
+relocation check, pass the rebuilt `lameduke32-reference.exe` as `--port`
+and the archived reference as `--oracle`.
 
 ## Music and chat reference checks
 
@@ -136,9 +165,8 @@ Software contracts check 1:1/up/downscaling, 15/16/24/32bpp, RGB masks, odd pitc
 and output bounds. Existing native Windows mouse and modern Raw Input tests
 remain for the other supported frontend.
 
-`make lameduke-video` builds the same world-independent services with either
-MinGW bitness. The full game and historical harnesses still require i686;
-the general Python wrapper retains that guard. The x64 SDL harness command and
+`make lameduke-reference-video` builds the same world-independent services
+with either MinGW bitness. The x64 SDL harness command and
 results are retained in `obj/lameduke/sdl2-x64-tests.json`.
 `--test-audio-assets DIR` opens real AudioLib SDL PCM and Windows MIDI devices.
 Neither a headless demo nor these host checks certifies sound-enabled DOS state
@@ -254,7 +282,7 @@ accepted DOS capture:
 
 ```powershell
 & C:\msys64\mingw64\bin\python.exe -B tools\lameduke\run_demo_suite.py `
-  --exe .\lameduke32.exe `
+  --exe .\lameduke32-reference.exe `
   --assets D:\Prog\lameduke_recon\assets `
   --output obj/lameduke/validation/shipped `
   --reference-work D:\Prog\lameduke_recon\build\workers\audit-rerun2\exe
@@ -294,7 +322,7 @@ slime-gate route:
 
 ```powershell
 & C:\msys64\mingw64\bin\python.exe -B tools\lameduke\run_additional_recordings.py `
-  --exe .\lameduke32.exe `
+  --exe .\lameduke32-reference.exe `
   --assets D:\Prog\lameduke_recon\assets `
   --reference-work D:\Prog\lameduke_recon\build\workers\exeval\f2 `
   --output obj\lameduke\validation\additional-shared-debug `
@@ -319,7 +347,7 @@ Check the 29 playable version-5 maps:
 
 ```powershell
 & C:\msys64\mingw64\bin\python.exe -B tools\lameduke\run_map_sweep.py `
-  --exe .\lameduke32.exe `
+  --exe .\lameduke32-reference.exe `
   --assets D:\Prog\lameduke_recon\assets `
   --output obj/lameduke/validation/maps
 ```
@@ -364,7 +392,6 @@ snapshot and every cursor, plus all 92 extent widths, field definitions, and
 compared symbol bases. The current receipt is in
 `obj/lameduke/dos-reader-crosscheck.json`.
 
-Build and command-line details are in the [port README](../../source/lameduke/README.md).
 Known renderer-kernel or memory-layout defects are documented in
 [reconstruction feedback](../../docs/lameduke/RECON_FEEDBACK.md).
 
@@ -388,8 +415,8 @@ original assets:
 The pilot tests voice stop/natural-completion callbacks, MIDI pause/continue,
 and shutdown. Its build log and hashed receipt go under
 `obj/lameduke/shared-audio/pilot`. It omits optional SF2 and compressed codecs;
-normal port builds keep their defaults. The game build now links this core
-through its production compatibility adapter. To test that adapter's authored
+normal port builds keep their defaults. The reference build links this core
+through its compatibility adapter. To test that adapter's authored
 loops, original voice rules, callback delivery and MIDI device lifecycle:
 
 ```powershell
@@ -419,7 +446,7 @@ source/header/probe/executable hashes and original asset digests.
 Production asset loading is a later C-bridge integration step. SSI and
 compressed ZIP are not exercised by this pilot.
 
-## Checkpoint orchestration
+## Reference checkpoint orchestration
 
 ```powershell
 & C:\msys64\mingw64\bin\python.exe -B tools\lameduke\run_checkpoint.py --label LABEL --output-root obj\checkpoints\LABEL --debug-exe obj\lameduke\lameduke32-LABEL-debug.exe --release-exe obj\lameduke\lameduke32-LABEL-release.exe --baseline-label PREVIOUS
@@ -456,7 +483,7 @@ x86/x64 canonical traces. Build x64 with
 
 ## Resolution, FOV and scene captures
 
-`lameduke32.exe` accepts these options:
+`lameduke32-reference.exe` accepts these options:
 
 * `--resolution WxH`, the render target (default: classic 320x200);
 * `--fov DEG`, the horizontal field of view at 4:3 (30–150; the

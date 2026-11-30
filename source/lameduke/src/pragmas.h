@@ -71,7 +71,6 @@ static inline int32_t ld_scale_div(int32_t a, int32_t b, int32_t c)
 }
 #undef scale
 #define scale(a,b,c) ld_scale_div((a),(b),(c))
-#define mulscale(a,b,c) ld_scale((a),(b),((unsigned)(c)&31u))
 #define doublemulscale(a,b,c,d,e) ld_doublemulscale((a),(b),(c),(d),((unsigned)(e)&31u))
 #define divscale(a,b,c) ld_divscale((a),(b),((unsigned)(c)&31u))
 #define optimul(a,b) ld_mul32((a),(b))
@@ -79,17 +78,8 @@ static inline int32_t ld_scale_div(int32_t a, int32_t b, int32_t c)
 #define mul80(a) ld_mul32((a),80)
 #define mul640(a) ld_mul32((a),640)
 
-#define LD_MULSCALE_FIXED(n) static inline int32_t mulscale##n(int32_t a,int32_t b) { return ld_scale(a,b,n); }
 #define LD_DOUBLEMULSCALE_FIXED(n) static inline int32_t doublemulscale##n(int32_t a,int32_t b,int32_t c,int32_t d) { return ld_doublemulscale(a,b,c,d,n); }
 #define LD_DIVSCALE_FIXED(n) static inline int32_t divscale##n(int32_t a,int32_t b) { return ld_divscale(a,b,n); }
-LD_MULSCALE_FIXED(1) LD_MULSCALE_FIXED(2) LD_MULSCALE_FIXED(3) LD_MULSCALE_FIXED(4)
-LD_MULSCALE_FIXED(5) LD_MULSCALE_FIXED(6) LD_MULSCALE_FIXED(7) LD_MULSCALE_FIXED(8)
-LD_MULSCALE_FIXED(9) LD_MULSCALE_FIXED(10) LD_MULSCALE_FIXED(11) LD_MULSCALE_FIXED(12)
-LD_MULSCALE_FIXED(13) LD_MULSCALE_FIXED(14) LD_MULSCALE_FIXED(15) LD_MULSCALE_FIXED(16)
-LD_MULSCALE_FIXED(17) LD_MULSCALE_FIXED(18) LD_MULSCALE_FIXED(19) LD_MULSCALE_FIXED(20)
-LD_MULSCALE_FIXED(21) LD_MULSCALE_FIXED(22) LD_MULSCALE_FIXED(23) LD_MULSCALE_FIXED(24)
-LD_MULSCALE_FIXED(25) LD_MULSCALE_FIXED(26) LD_MULSCALE_FIXED(27) LD_MULSCALE_FIXED(28)
-LD_MULSCALE_FIXED(29) LD_MULSCALE_FIXED(30) LD_MULSCALE_FIXED(31) LD_MULSCALE_FIXED(32)
 LD_DOUBLEMULSCALE_FIXED(1) LD_DOUBLEMULSCALE_FIXED(2) LD_DOUBLEMULSCALE_FIXED(3) LD_DOUBLEMULSCALE_FIXED(4)
 LD_DOUBLEMULSCALE_FIXED(5) LD_DOUBLEMULSCALE_FIXED(6) LD_DOUBLEMULSCALE_FIXED(7) LD_DOUBLEMULSCALE_FIXED(8)
 LD_DOUBLEMULSCALE_FIXED(9) LD_DOUBLEMULSCALE_FIXED(10) LD_DOUBLEMULSCALE_FIXED(11) LD_DOUBLEMULSCALE_FIXED(12)
@@ -106,7 +96,6 @@ LD_DIVSCALE_FIXED(17) LD_DIVSCALE_FIXED(18) LD_DIVSCALE_FIXED(19) LD_DIVSCALE_FI
 LD_DIVSCALE_FIXED(21) LD_DIVSCALE_FIXED(22) LD_DIVSCALE_FIXED(23) LD_DIVSCALE_FIXED(24)
 LD_DIVSCALE_FIXED(25) LD_DIVSCALE_FIXED(26) LD_DIVSCALE_FIXED(27) LD_DIVSCALE_FIXED(28)
 LD_DIVSCALE_FIXED(29) LD_DIVSCALE_FIXED(30) LD_DIVSCALE_FIXED(31) LD_DIVSCALE_FIXED(32)
-#undef LD_MULSCALE_FIXED
 #undef LD_DOUBLEMULSCALE_FIXED
 #undef LD_DIVSCALE_FIXED
 
@@ -115,11 +104,9 @@ static inline int32_t umax(int32_t a,int32_t b) { return ld_u32(a) > ld_u32(b) ?
 
 void fill_dwords(void *dest, uint32_t value, uint32_t count);
 
-/* Replacements for byte/dword string instructions. Counts preserve the
-   original unit: clearbuf/copybuf use dwords, their byte variants use bytes. */
-void clearbuf(intptr_t dst, int32_t dword_count, int32_t value);
+/* Counts preserve their original units. */
 void clearbufbyte(intptr_t dst, int32_t byte_count, int32_t value);
-void copybuf(intptr_t src, intptr_t dst, int32_t dword_count);
+void ld_copybuf(intptr_t src, intptr_t dst, int32_t dword_count);
 void copybufbyte(intptr_t src, intptr_t dst, int32_t byte_count);
 int32_t readpixel(intptr_t address);
 void drawpixel(intptr_t address, int32_t value);
@@ -134,8 +121,6 @@ void limitrate(void);
 int32_t groudat(int32_t x, int32_t y, intptr_t base);
 intptr_t drawslab(intptr_t dst, int32_t count, int32_t color, int32_t stride);
 void qinterpolate(intptr_t dst, int32_t count, int32_t value, int32_t increment);
-void qinterpolatedown16(intptr_t dst, int32_t count, int32_t value, int32_t increment);
-void qinterpolatedown16short(intptr_t dst, int32_t count, int32_t value, int32_t increment);
 void setgotpic(int32_t tile);
 void sethlinesizes(int32_t logx,int32_t logy,intptr_t tile);
 void sethlinechainsizes(int32_t logx,int32_t logy,intptr_t tile);

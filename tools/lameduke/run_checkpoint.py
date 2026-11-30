@@ -1,4 +1,4 @@
-"""Run and audit the complete LameDuke32 native-validation checkpoint."""
+"""Run the reference validation checkpoint or the shared-engine module gate."""
 from __future__ import annotations
 
 import argparse
@@ -15,6 +15,7 @@ import time
 
 sys.dont_write_bytecode = True
 from dos_trace import steps as dos_steps, symbols as dos_symbols
+from replay_shared import SHIPPED_DEMOS
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -302,8 +303,75 @@ def add_error(summary, message):
     summary.setdefault("errors", []).append(message)
 
 
+def module_main(argv) -> int:
+    parser = argparse.ArgumentParser(description="Gate both LameDuke module profiles against the reference.")
+    parser.add_argument("--debug-exe", type=Path, required=True)
+    parser.add_argument("--release-exe", type=Path, required=True)
+    parser.add_argument("--oracle", type=Path, default=ROOT / "lameduke32-reference.exe")
+    parser.add_argument("--assets", type=Path, default=DEFAULT_ASSETS)
+    parser.add_argument("--reference-work", type=Path, default=DEFAULT_ADDITIONAL_REFERENCE)
+    parser.add_argument("--capture-root", type=Path, help="defaults to replay/ under --reference-work")
+    parser.add_argument("--output-root", type=Path, required=True)
+    parser.add_argument("--jobs", type=int, default=3, help="concurrent recordings per profile")
+    args = parser.parse_args(argv)
+
+    builds = {}
+    for name, path in (("debug", args.debug_exe), ("release", args.release_exe), ("oracle", args.oracle)):
+        path = path.resolve()
+        if not path.is_file():
+            parser.error(f"{name} executable does not exist: {path}")
+        builds[name] = {"path": str(path), "sha256": sha256(path)}
+    if len({build["sha256"] for build in builds.values()}) != len(builds):
+        parser.error("debug, release, and reference must be distinct executables")
+    output = args.output_root.resolve()
+    if output.exists() and (not output.is_dir() or any(output.iterdir())):
+        parser.error(f"--output-root must be fresh or empty: {output}")
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    assets, reference_work = args.assets.resolve(), args.reference_work.resolve()
+    capture_root = (args.capture_root or reference_work / "replay").resolve()
+    for path in (assets, reference_work, capture_root):
+        if not path.is_dir() or overlaps(output, path):
+            parser.error(f"missing source directory or overlapping output: {path}")
+
+    summary = {"format": "LameDuke32 module checkpoint v1", "status": "running",
+               "builds": builds, "profiles": {}}
+    summary_path = output / "summary.json"
+    write_json(summary_path, summary)
+    for profile in ("debug", "release"):
+        replay_dir = output / profile
+        command = [sys.executable, "-B", str(ROOT / "tools/lameduke/replay_shared.py"),
+                   "--port", builds[profile]["path"], "--oracle", builds["oracle"]["path"],
+                   "--assets", str(assets), "--reference-work", str(reference_work),
+                   "--capture-root", str(capture_root), "--output", str(replay_dir),
+                   "--jobs", str(args.jobs), "--all", "--discard-traces"]
+        record = run_logged(command, ROOT, output / "logs" / f"{profile}.log", 83 * 2 * 180 + 60)
+        receipt = replay_dir / "results.json"
+        results = load_json(receipt) if receipt.is_file() else {}
+        equal = {name for name, report in results.items() if report["status"] == "equal"
+                 and report["schedule"]["equal"] is True and report["schedule_bytes_equal"] is True}
+        shipped = len(equal.intersection(SHIPPED_DEMOS))
+        additional = len(equal.difference(SHIPPED_DEMOS))
+        passed = record["exit_code"] == 0 and len(results) == 83 and shipped == 8 and additional == 75
+        summary["profiles"][profile] = {
+            "passed": passed, "cases": len(results), "shipped_equal": shipped, "additional_equal": additional,
+            "failures": sorted(results.keys() - equal), "exit_code": record["exit_code"],
+            "receipt": str(receipt) if receipt.is_file() else None, "log": record["log"],
+        }
+        write_json(summary_path, summary)
+        print(f"{profile}: {shipped}/8 shipped, {additional}/75 additional", flush=True)
+    passed = all(result["passed"] for result in summary["profiles"].values())
+    summary["status"] = "complete" if passed else "failed"
+    write_json(summary_path, summary)
+    print(summary_path, flush=True)
+    return 0 if passed else 1
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+    if sys.argv[1:2] == ["module"]:
+        return module_main(sys.argv[2:])
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     epilog="Use 'module --help' for the production module gate.")
     parser.add_argument("--label", required=True, help="checkpoint label used in output paths")
     parser.add_argument("--output-root", type=Path, required=True,
                         help="fresh or empty directory for raw captures, logs and summary.json")
