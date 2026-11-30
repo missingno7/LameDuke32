@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "percentiles": [
+    "p50",
+    "p99",
+    "max"
+  ],
+  "recordings": {
+    "HM1": {
+      "frames": 76,
+      "changed_fraction": [
+        0.05126563,
+        0.05126563,
+        0.05126563
+      ],
+      "largest_high_contrast": [
+        23.0,
+        94.0,
+        94.0
+      ],
+      "witnesses": "eNqLYwCBBgYOVAIZaDIQBGyElXARVsJJWAkzYSUqhJX4wBho/ibNIibCSuQIK9ElrMSOsJIICOXAwIJMjCoZVUJLJR4osliBDOG0Kz6qZFTJqJJRJaNKhqcSAGPeHuM="
+    },
+    "HM2": {
+      "frames": 68,
+      "changed_fraction": [
+        0.09003125,
+        0.12076563,
+        0.12076563
+      ],
+      "largest_high_contrast": [
+        46.0,
+        112.0,
+        112.0
+      ],
+      "witnesses": "eNorYGBgYmBQQCeQQTIQNzBwoBKoQIiBIBAnrESSsBJHCOXAwAIn0EEAphIWNCV2hC2yIKzElrASRcJKzAkr0SasRG9UyagSGFCjSm4cVUJLJT5AzMjAIAAnsJd1KMUyWSUDEUrkqZKktAgrIaLcDYVQjA24lYRBKMMGYJAYYA+XUSWjSuivBAB9ISUW"
+    },
+    "HM3": {
+      "frames": 146,
+      "changed_fraction": [
+        0.00090625,
+        0.04676562,
+        0.0544375
+      ],
+      "largest_high_contrast": [
+        2.0,
+        200.0,
+        291.0
+      ],
+      "witnesses": "eNrtlzkOwjAURMfBYhFCiuioiERJQ0FFgxFwCAp2aDgFR6GjoucIHIuwRCRkGYSMJcBPyjR+8bddOD8NIQEFP3qQbiTgQsBn7z9KSqinQPAmcMAWRaTEjRIoDlckV4pcyWspdAzKpe+9wGcpc6WqZdNWsYp5xWKx/BYdrpyAUIOQHKYYIFo5ebmSLFjwQnqUHeiRGVuLMeWF1m9060cf8dYsMLUjY8z4ubygWCz/jfiutWzgXe67cDxT57O0uVLjyjJztIUcMEwZDF1MTV6ooeV/usuVClf6mWd/ZQxPOlD3SOx5JlyZcmXGlXlMibVCC64subLiyhqecODeI/GbZJVPKmcDVDJU"
+    }
+  }
+}

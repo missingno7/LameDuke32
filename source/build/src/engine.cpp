@@ -4780,12 +4780,13 @@ static void classicDrawHeightmap_19941230(int bunch, int sectnum)
     if (!texture || !heights)
         return;
 
-    auto const *palette = palookup[sec.floorpal] ? palookup[sec.floorpal] : palookup[0];
+    auto const *palette = palookup[globalpal] ? palookup[globalpal] : palookup[0];
     double const vertical = 8.0 * xdimenscale / viewingrange;
     double const horizontal = double(viewingrange) / (65536.0 * halfxdimen);
     double const cosine = cosglobalang / 16384.0, sine = singlobalang / 16384.0;
     double const eyeX = globalposx, eyeY = globalposy;
     double const base = double(sec.floorz) - globalposz;
+    bool const historical = classicProjection_19941230();
 
     for (int scan = bunchfirst[bunch]; scan >= 0; scan = bunchp2[scan])
     {
@@ -4802,13 +4803,14 @@ static void classicDrawHeightmap_19941230(int bunch, int sectnum)
             if (top >= bottom)
                 continue;
 
-            double const lateral = (x + .5 - halfxdimen) * horizontal;
+            double const lateral = (x + (historical ? 0. : .5) - halfxdimen) * horizontal;
             double const rayX = cosine - sine * lateral, rayY = sine + cosine * lateral;
             double const denominator = rayX * edgeY - rayY * edgeX;
             if (denominator == 0)
                 continue;
             double const exit = edgeCross / denominator;
-            double entry = 1.0;
+            double entry = historical ? 5. / 64. : 1.;
+            int entryWall = -1;
             if (exit <= entry)
                 continue;
 
@@ -4827,21 +4829,50 @@ static void classicDrawHeightmap_19941230(int bunch, int sectnum)
                 double const along = (px * rayY - py * rayX) / cross;
                 double const depth = (px * dy - py * dx) / cross;
                 if (along >= 0 && along < 1 && depth > entry && depth < exit - .001)
+                {
                     entry = depth;
+                    entryWall = w;
+                }
+            }
+
+            double sampleDepth = entry + .0001;
+            if (historical && entryWall >= 0)
+            {
+                // Grouvline seeds its first texel from the preceding wall's
+                // interpolated reciprocal depth. At a portal on a cell edge
+                // this can select the cell just before the geometric entry.
+                auto const &p = wall[entryWall];
+                auto const &q = wall[p.point2];
+                int x1, y1, x2, y2;
+                if (get_screen_coords(get_rel_coords(q.x - globalposx, q.y - globalposy),
+                                      get_rel_coords(p.x - globalposx, p.y - globalposy), &x1, &y1, &x2, &y2)
+                    && y1 > 0 && y2 > 0 && x >= x1 && x <= x2)
+                {
+                    constexpr int reciprocalScale = 1 << 27;
+                    int const start = reciprocalScale / (y1 >> 8);
+                    int const advance = (reciprocalScale / (y2 >> 8) - start) / (x2 - x1 + 1);
+                    int const reciprocal = (start + (x - x1) * advance) >> 6;
+                    if (reciprocal > 0)
+                    {
+                        double const seed = (reciprocalScale / reciprocal + 1) / 64.;
+                        if (fabs(seed - entry) < 16.)
+                            sampleDepth = seed;
+                    }
+                }
             }
 
             double const advanceX = rayX ? 16.0 / fabs(rayX) : HUGE_VAL;
             double const advanceY = rayY ? 16.0 / fabs(rayY) : HUGE_VAL;
             int const stepX = rayX < 0 ? -1 : 1, stepY = rayY < 0 ? -1 : 1;
-            int cellX = int(floor((eyeX + rayX * (entry + .0001)) / 16.0));
-            int cellY = int(floor((eyeY + rayY * (entry + .0001)) / 16.0));
+            int cellX = int(floor((eyeX + rayX * sampleDepth) / 16.0));
+            int cellY = int(floor((eyeY + rayY * sampleDepth) / 16.0));
             double nextX = rayX ? ((cellX + (stepX > 0)) * 16.0 - eyeX) / rayX : HUGE_VAL;
             double nextY = rayY ? ((cellY + (stepY > 0)) * 16.0 - eyeY) / rayY : HUGE_VAL;
 
             int const shade = getpalookup(int(entry * globalvisibility / 65536.0), sec.floorshade);
             while (entry < exit && top < bottom)
             {
-                double const end = min(exit, min(nextX, nextY));
+                double const end = max(entry, min(exit, min(nextX, nextY)));
                 unsigned const offset = ((cellX & 63) << 6) | (cellY & 63);
                 double const z = base - (heights[offset] << 8);
                 int const edgeY = int(clamp(globalhoriz + z * vertical / (z < 0 ? entry : max(entry, end)),
@@ -4878,11 +4909,7 @@ static void classicDrawBunches(int32_t bunch)
         andwstat2 &= wallmost(dplc,z,sectnum,(uint8_t)1);
     }
 
-    bool const heightmap = enginecompatibilitymode == ENGINE_19941230 && sectorheightmaptile[sectnum] >= 0
-        && (unsigned)sec->floorpicnum < MAXTILES && tilesiz[sec->floorpicnum].x > 0
-        && tilesiz[sec->floorpicnum].y > 0 && tilesiz[sec->floorpicnum].x * tilesiz[sec->floorpicnum].y >= 4096
-        && (unsigned)sectorheightmaptile[sectnum] < MAXTILES
-        && tilesiz[sectorheightmaptile[sectnum]].x == 64 && tilesiz[sectorheightmaptile[sectnum]].y == 64;
+    bool const heightmap = validHeightmapTiles_19941230(sectnum);
 
     if (heightmap && halfxdimen > 0)
         classicDrawHeightmap_19941230(bunch, sectnum);
@@ -4983,6 +5010,10 @@ static void classicDrawBunches(int32_t bunch)
         }
     }
 
+
+    // V5 grouvline inherits the palette left by the preceding bunch's walls.
+    if (enginecompatibilitymode == ENGINE_19941230)
+        globalpal = sec->floorpal;
 
     //DRAW WALLS SECTION!
     for (z=bunchfirst[bunch]; z>=0; z=bunchp2[z])
@@ -12874,8 +12905,9 @@ int32_t videoSetGameMode(char davidoption, int32_t daupscaledxdim, int32_t daups
 #ifdef USE_OPENGL
     if (nogl) dabpp = 8;
 #endif
-    daupscaledxdim = max(640, daupscaledxdim);
-    daupscaledydim = max(400, daupscaledydim);
+    bool const nativeV5Polymost = enginecompatibilitymode == ENGINE_19941230 && dabpp > 8;
+    daupscaledxdim = max(nativeV5Polymost ? 320 : 640, daupscaledxdim);
+    daupscaledydim = max(nativeV5Polymost ? 200 : 400, daupscaledydim);
 
     if (in3dmode() && videomodereset == 0 && (davidoption == fullscreen) && (r_displayindex == g_displayindex)
         && (xres == daupscaledxdim) && (yres == daupscaledydim) && (bpp == dabpp) && (upscalefactor == daupscalefactor))

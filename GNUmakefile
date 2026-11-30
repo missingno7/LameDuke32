@@ -1283,6 +1283,7 @@ lameduke_game_objs := \
     ld_random.cpp \
     mapview.cpp \
     menues.cpp \
+    menus.cpp \
     net.cpp \
     osdcmds.cpp \
     paths.cpp \

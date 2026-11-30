@@ -5,10 +5,12 @@
 #include "config.h"
 
 #include <array>
+#include <ctime>
 #include <string>
 
 namespace lameduke
 {
+#include "ld_game.h"
 #include "ld_savegame.h"
 #include "sounds.h"
 
@@ -752,6 +754,7 @@ static void install(const struct snapshot *s)
         vscrn(0);
     }
     ld_sound_restore(&s->sound);
+    ld_game_reset_restored_view();
     ld_restart_level_music();
 }
 
@@ -891,6 +894,37 @@ static int read_slot(FILE *file, struct snapshot *state)
     }
     free(bytes);
     return success;
+}
+
+ld_savegame_slot_status ld_savegame_slot_metadata(unsigned slot, ld_savegame_metadata *metadata)
+{
+    if (slot >= LD_SAVEGAME_SLOTS || !*CONFIG_UserDirectory())
+        return LD_SLOT_INVALID;
+
+    char name[13];
+    slot_filename(name, slot, "lds");
+    auto *file = fopen((std::string(CONFIG_UserDirectory()) + "/" + name).c_str(), "rb");
+    if (!file)
+        return errno == ENOENT ? LD_SLOT_EMPTY : LD_SLOT_INVALID;
+
+    char previousError[sizeof(error_text)];
+    memcpy(previousError, error_text, sizeof(error_text));
+    auto *state = static_cast<snapshot *>(calloc(1, sizeof(snapshot)));
+    bool const valid = state && read_slot(file, state);
+    if (valid)
+    {
+        metadata->episode = state->players[0].volume;
+        metadata->level = state->players[0].level;
+        metadata->time[0] = 0;
+        struct stat info;
+        if (fstat(fileno(file), &info) == 0)
+            if (auto const *time = localtime(&info.st_mtime))
+                strftime(metadata->time, sizeof(metadata->time), "%Y-%m-%d %H:%M", time);
+    }
+    free(state);
+    fclose(file);
+    memcpy(error_text, previousError, sizeof(error_text));
+    return valid ? LD_SLOT_VALID : LD_SLOT_INVALID;
 }
 
 int ld_savegame_read(unsigned slot)

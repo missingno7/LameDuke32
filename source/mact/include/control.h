@@ -187,6 +187,7 @@ void CONTROL_DefineFlag( int which, int toggle );
 void CONTROL_ClearAssignments( void );
 // void CONTROL_GetFunctionInput( void );
 void CONTROL_GetInput( ControlInfo *info );
+void CONTROL_PeekMouseInput(ControlInfo *info);
 void CONTROL_ClearButton( int whichbutton );
 void CONTROL_ClearAllButtons( void );
 bool CONTROL_Startup(controltype which, int32_t ( *TimeFunction )( void ), int32_t ticspersecond);

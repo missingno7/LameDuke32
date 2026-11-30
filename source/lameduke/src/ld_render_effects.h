@@ -28,6 +28,7 @@ struct ld_sprite_appearance {
     short picnum;
     char palette;
     unsigned char flags;
+    uint32_t generation;
 };
 
 typedef struct {
@@ -57,7 +58,10 @@ typedef struct {
 void ld_render_capture_overlay(ld_overlay_draw *commands, unsigned capacity);
 unsigned ld_render_end_overlay(void);
 void ld_render_draw_overlay(const ld_overlay_draw *commands, unsigned count);
-void ld_render_pass(ld_view_pass *pass, int logical);
+void ld_render_draw_view_overlay(const ld_overlay_draw *commands, unsigned count,
+                                const ld_overlay_draw *previous, unsigned previous_count, int ratio);
+void ld_render_pass(ld_view_pass *pass, int logical, int smoothratio = 65536, short player = -1,
+                    int32_t mouseYaw = 0, int32_t mousePitch = -1, bool immediateYaw = false);
 void ld_render_snapshot_sprites(short angle, const ld_render_sprites &view);
 void ld_render_set_presenting(int enabled);
 /* These two bytes are also covered by the effect replay and purity proofs. */

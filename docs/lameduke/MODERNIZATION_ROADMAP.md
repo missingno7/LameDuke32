@@ -340,7 +340,7 @@ automatic private fallbacks when a new shared service fails.
 | **5a. Render-effects boundary** | Move every simulation-affecting render operation (wall/lava/camera animation, render-time RNG draws, actor-cell and sprite-flag writes, tile-use feed, render-time sound requests, clock freezes) behind one deterministic logical-frame event, separated from presentation. Inventory in [RENDER_EFFECTS.md](RENDER_EFFECTS.md). | Under the original reference schedule, extracted events reproduce the pre-extraction state at every simulation return; all 83 classifications and schedules unchanged; no new masks. |
 | **5b. Resolution- and framerate-independent gameplay** | Logical visibility/tile-use decoupled from the output viewport and cache residency; native command schedule with a fixed effect event per update; logical audio completion independent of devices. | Same commands give identical canonical state/RNG with zero, one, repeated or skipped draws and at several resolutions/aspects; original DMO profile retains its recorded schedule. Document any unavoidable semantic decision with raw evidence. |
 | **5c. Modern software renderer** | Dynamic target size/pitch/row lookup, true higher resolutions, widescreen with calibrated Hor+ FOV, HUD/UI scaling and correct aspect, reusing shared projection/aspect, HUD-anchoring and presentation code. | Classic 320x200 output matches the pre-change reference; water ripples (tile 49), the tile-572 reflection, mirrors/camera tiles and heightmaps keep their authored look at every resolution; no fixed-320 indexing outside an explicit classic profile. |
-| **6. Interpolation and independent presentation** | Interpolate presentation snapshots without modifying authoritative state; independent frame pacing. | Identical command streams produce identical state at low/high/variable FPS. Verify discontinuities, teleports, moving sectors, cameras and focus/pause behavior; avoid interpolation across invalidated references. |
+| **6. Interpolation and independent presentation** | **Done.** Both renderers interpolate 3D snapshots over the fixed 30 Hz simulation. Play uses independent frame pacing. Menus and 2D pages retain fixed cadence. | The moving-sector and actor probe verifies intermediate poses, and the module gate verifies gameplay and replay schedules. See [VALIDATION.md](VALIDATION.md). |
 | **7. Adapted Polymost** | Modern hardware renderer in the NBlood/Rednukem/EDuke32 philosophy: shared `polymost.cpp` adapted in place through a narrow v5 input seam, fed only by presentation snapshots. Palette emulation, optional smooth shading, filtering/anisotropy, fog, high resolution/widescreen/FOV, interpolation and texture replacement. See [POLYMOST_PLAN.md](POLYMOST_PLAN.md) (checkpoints CP1–CP6; raynorpat/lameduke used as a technical reference). | Recognizable, faithful art, geometry and LameDuke effects (water rings, water reflection, mirror/camera screens, heightmaps, skies). Pixel equality with software is not required; the software renderer stays the exact reference. Canonical traces and schedules identical with software, Polymost or no presentation; renderer switching and GL recreation recover; other ports keep building. |
 | **Editor track: LameMapster32** | Feasibility work after milestone 0; implementation after portable v5 world/I/O/content services are stable. Can run beside milestones 3–7. | Lossless no-edit v5 round trips, preservation of unknown fields and both neighbor pairs, valid edited topology, historical heightmap/effect support and playtest through the same content/level request. Do not silently convert to v7. Basic editing is not gated on Polymost. |
 
@@ -445,20 +445,20 @@ oracle:
    is opt-in. The shared frontend follows the other ports' conventions,
    including the PCExhumed launcher and initial video defaults.
 
-4. **Interpolation and decoupled rendering.** Use shared interpolation and
-   independent presentation pacing over the fixed-tic simulation.
-5. **Port-style menus.** Use the Duke3D/Rednukem framework
-   (`source/rr/src/menus.cpp`), retaining LameDuke's page styling as
-   Rednukem retains RR's. Include:
-   * video (resolution, renderer, fullscreen), sound, mouse (sensitivity,
-     aiming, invert), controller, both keyboard layouts and full remapping;
-   * a user-map browser for `.map` files and the other ports' default behavior;
-   * the framework's full-window mouse cursor;
-   * native `.lds` save metadata and thumbnails with level and time, and
-     consistent slot numbering across the menus, console and filenames.
-     Saving to the first slot currently writes `game0000.lds` and restoring
-     works, but the menu can still show the slot as empty;
-   * demo recording in live play.
+4. **Interpolation and decoupled rendering.** *Done.* Shared frame pacing
+   presents live 3D independently of the four-tic simulation. Interpolation
+   covers player view, planes, wall coordinates and sprites. Mouse aiming
+   updates the local view between commands. Menus and 2D pages use fixed
+   pacing, including the menu over the attract demo.
+5. **Port-style menus.** *Done.* The Duke3D/Rednukem framework uses
+   LameDuke's page art and fonts with these features:
+   * video, sound, mouse and controller options, both keyboard layouts and
+     a persistent two-column binding editor;
+   * a full-window pointer and a VFS browser that starts user maps through
+     the regular New Game flow;
+   * thumbnail-free native `.lds` slot lists with episode, level and time.
+     The menu and console use the same zero-based slot numbers and filenames;
+   * native demo recording from the fixed-update command stream.
 6. **LameMapster32.** In progress on the editor track above.
 7. **DEF and texture replacement.** Integrate the shared material and
    replacement path.
@@ -508,8 +508,34 @@ the migration without gating it.
    * References: Ken's historical engine sources, our matching reconstruction and
      raynorpat's implementation.
    * Validation: real heightmap test maps checked against the original DOS
-     executable, the reference build and both shared renderers. A lane started
-     this on 2026-12-01.
+     executable, the reference build and both shared renderers. Done 2026-12-01:
+     `tools/lameduke/fixtures/heightmap`, `run_checkpoint.py --heightmap-check`.
+   * Historical editor behaviour, from Ken's own archive
+     (`lameduke_recon/external/x/kenbuild-20241213/kenbuild-related-archives-20241213`):
+     - `buildold_12_30_94/BUILD.TXT`, the editor of LameDuke's date, documents
+       it. In 3D mode **G** toggles "Groudraw (floor with height mapping)" on
+       the floor (`floorstat ^= 2`). **Alt-V** is "Height selection", the
+       tile picker like **V** but writing the groudraw height map tile into
+       `floorheinum`. **E** un-expands floor and ceiling tiles. The 2D sector
+       info shows `heinum` as "Bump-map number". Before 1994-08, **H** selected
+       the height tile; Ken moved it to Alt-V when H became the hitscan bit.
+     - `BUIL0422/BUILD.C` and `buil1995/BUILD.C` show the implementation (H/G
+       handlers and the "Bump-map number" display).
+     - The same snapshot ships `BUILD.EXE`, which can run in the DOS emulator as
+       a behavioural reference, and Ken's v4 boards (KLAB, NUKELAND, SUBWAY
+       and others). Those are a v4 corpus and may contain authored groudraw
+       sectors.
+     - Ken's later `BUILD2.TXT` (1995) records that slopes reused "the useless
+       groudraw fields" `ceilingheinum`/`floorheinum` as signed slope values.
+       That is the boundary between heightmap and slope semantics.
+     - LameMapster32 mapping: in early compatibility mode, bind G and Alt-V as
+       Ken did where Mapster32 keys don't conflict. Otherwise use the nearest
+       Mapster32 convention and document it. Label `heinum` as the
+       bump/height-map tile in the sector UI. Extend the existing F7 sector
+       dialog rows the editor lane added, instead of a new panel.
+   * v4 references in the same archive: `CONVMAP4.C` and `CONVMAP5.C` in
+     `buil1995/` and `BUILDBAK/` (Ken's v3→v4 and v4→v5 converters), with
+     `CONVMAP0-3.C` in `BUIL0422/`.
 
 The earlier milestone plan for the standalone engine (5c follow-ups,
 POLYMOST_PLAN's adapter seam) is superseded where it assumed a separate

@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 from compare_canonical import compare, load_fields
-from compare_presentation import MODES, compare as compare_presentation
+from compare_presentation import MODES, compare as compare_presentation, compare_interpolated
 
 
 SHIPPED_DEMOS = tuple(f"MYDEMO_{number}" for number in range(8))
@@ -99,16 +99,22 @@ def replay_command(exe, assets, user, case):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=Path, default=Path("lameduke32.exe"))
-    parser.add_argument("--oracle", type=Path, required=True)
+    parser.add_argument("--oracle", type=Path)
     parser.add_argument("--assets", type=Path, required=True)
     parser.add_argument("--reference-work", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     add_recording_options(parser)
+    parser.add_argument("--no-debug", action="store_true",
+                        help="force debug off for a standalone recording in both builds")
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--discard-traces", action="store_true")
     parser.add_argument("--presentation", action="store_true",
                         help="compare LDP0003 draw records using instrumented executables")
     parser.add_argument("--mode", choices=MODES, default="classic", help="renderer for --presentation")
+    parser.add_argument("--interpolated", action="store_true",
+                        help="compare a half-tic sample against the port's two interpolation endpoints")
+    parser.add_argument("--frame", action="append", type=int, default=[],
+                        help="compare selected logical frames in --interpolated mode")
     parser.add_argument("--reuse-oracle", action="store_true",
                         help="reuse successful oracle output from an earlier run with identical inputs")
     args = parser.parse_args()
@@ -119,6 +125,14 @@ def main():
         parser.error("--jobs must be positive")
     if args.mode == "polymost" and not args.presentation:
         parser.error("--mode polymost requires --presentation")
+    if args.interpolated and not args.presentation:
+        parser.error("--interpolated requires --presentation")
+    if args.frame and not args.interpolated:
+        parser.error("--frame requires --interpolated")
+    if args.no_debug and not args.recording:
+        parser.error("--no-debug requires --recording")
+    if not args.interpolated and args.oracle is None:
+        parser.error("--oracle is required for baseline comparison")
     capture_root = (args.capture_root or reference_work / "replay").resolve()
     if any(out.is_relative_to(path) or path.is_relative_to(out)
            for path in (assets, reference_work, capture_root)):
@@ -131,12 +145,13 @@ def main():
         root = out / name
         root.mkdir(parents=True, exist_ok=True)
         extension = "ldp" if args.presentation else "ldc"
-        traces = [root / f"{side}.{extension}" for side in ("port", "oracle")]
-        schedules = [root / f"{side}.tsv" for side in ("port", "oracle")]
+        runs = (("port", args.port, 32768), ("start", args.port, 0), ("end", args.port, 65536)) \
+            if args.interpolated else (("port", args.port, None), ("oracle", args.oracle, None))
+        traces = [root / f"{side}.{extension}" for side, _, _ in runs]
+        schedules = [root / f"{side}.tsv" for side, _, _ in runs]
         report = {"status": "incomplete"}
         try:
-            for side, exe, trace, schedule in zip(("port", "oracle"),
-                                                  (args.port, args.oracle), traces, schedules):
+            for (side, exe, ratio), trace, schedule in zip(runs, traces, schedules):
                 marker = root / "oracle.ok"
                 if side == "oracle" and args.reuse_oracle and all(
                     path.is_file() for path in (marker, trace, schedule)
@@ -146,19 +161,32 @@ def main():
                     marker.unlink(missing_ok=True)
                 for path in (trace, schedule):
                     path.unlink(missing_ok=True)
-                command = replay_command(exe, assets, root / f"{side}-user", case)
+                user = root / f"{side}-user"
+                command = replay_command(exe, assets, user, case)
+                if args.no_debug:
+                    # The older reference accepts the debug setting in its legacy profile.
+                    profile = bytearray((assets / "USERDEFS.TMP").read_bytes())
+                    profile[5:7] = b"\0\0"
+                    (user / "userdefs.tmp").write_bytes(profile)
                 command.extend(("--presentation-out" if args.presentation else "--canonical-out",
                                 str(trace), "--schedule-out", str(schedule)))
-                if side == "port" and args.mode == "polymost":
+                if ratio is not None:
+                    command.extend(("--smoothratio", str(ratio)))
+                if side != "oracle" and args.mode == "polymost":
                     command.append("--polymost")
                 with (root / f"{side}.log").open("wb") as log:
                     subprocess.run(command, stdout=log, stderr=subprocess.STDOUT,
                                    timeout=180, check=True)
                 if side == "oracle":
                     marker.touch()
-            report = (compare_presentation(*traces, diagnostics=True, mode=args.mode) if args.presentation
-                      else compare(*traces, demo, *schedules, fields))
-            report["schedule_bytes_equal"] = schedules[0].read_bytes() == schedules[1].read_bytes()
+            if args.interpolated:
+                report = compare_interpolated(*traces, selected_frames=args.frame)
+            elif args.presentation:
+                report = compare_presentation(*traces, diagnostics=True, mode=args.mode)
+            else:
+                report = compare(*traces, demo, *schedules, fields)
+            expected_schedule = schedules[0].read_bytes()
+            report["schedule_bytes_equal"] = all(path.read_bytes() == expected_schedule for path in schedules[1:])
             if report["status"] == "equal" and not report["schedule_bytes_equal"]:
                 report["status"] = "divergent"
                 report["error"] = "schedule bytes differ"

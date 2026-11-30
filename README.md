@@ -12,13 +12,12 @@ original quirks are part of the validation history below.
 
 The migration is in progress; see the
 [roadmap](docs/lameduke/MODERNIZATION_ROADMAP.md). `lameduke32.exe` is
-playable on the shared frontend, with the following:
+playable on the shared frontend.
 
-* the original attract demos, menus and level flow;
-* MACT keyboard, mouse and controller input;
-* the startup launcher, console, cfg settings and native saves;
-* AudioLib sound and music;
-* the shared classic renderer or Polymost.
+It includes the original attract demos and level flow, Rednukem-style menus
+with LameDuke's art and fonts, MACT input, the startup launcher, console and
+native saves. AudioLib handles sound and music. Classic and Polymost both
+support interpolated 3D rendering.
 
 Checkpoint 3 brings the prototype's renderer effects to Classic and
 Polymost: water reflection, dynamic lava and water rings, mirror and camera
@@ -44,8 +43,13 @@ windowed modes, other resolutions, and sound and MIDI settings. Select
 
 Use `--setup` to reopen the launcher. To launch directly from a particular content folder, run `lameduke32.exe --data D:\Games\LameDuke --no-setup`. Use `--classic` or `--polymost` and `--windowed` or `--fullscreen` to override the saved choices for that run.
 
-Use `ld_keys_default` in the console to reset to the modern keyboard layout,
-or `ld_keys_classic` for the prototype layout.
+**Game Options** has video, sound, mouse, controller and keyboard pages.
+Use **Keyboard Setup → Configure Keys** to change the primary and secondary
+bindings. Both layouts can be restored there, or with `ld_keys_default` for
+modern keys and `ld_keys_classic` for prototype keys in the console.
+
+Choose **Begin a New Game → User Map** to browse `.map` files in the data
+folder and profile. Pick a file and skill to start it.
 
 | Action | Modern (default) | Classic |
 | --- | --- | --- |
@@ -58,8 +62,12 @@ or `ld_keys_classic` for the prototype layout.
 | Weapon selection, overhead map, inventory | 1–6, Tab, I | 1–6, Tab, I |
 
 Mouse aiming is on by default. Move the mouse to turn and look, left-click
-to fire and right-click to use. F7 toggles aiming in either layout. Use
-`in_aimmode 1` for hold-to-aim and `in_mouseflip` to change the pitch direction.
+to fire and right-click to use. F7 toggles aiming in either layout. With
+aiming enabled, the view responds on each 3D frame and retains vertical aim
+while walking. Center View and hard landings return the view to level.
+With aiming off, vertical motion moves forward or backward and horizontal
+motion uses the original turn scaling. Use `in_aimmode 1` for hold-to-aim
+and `in_mouseflip` to change the pitch direction.
 Esc opens the menu, backtick opens the console, Alt+Enter toggles fullscreen
 and F12 takes a screenshot. Controller defaults include left-stick movement,
 right-stick view, right-trigger fire and Start for the menu.
@@ -71,7 +79,26 @@ line in a private copy of the data if you want to play with normal damage.
 The original **High Scores** menu reads scores that the game saves in the
 profile's `USERDEFS.TMP`.
 
-The Windows profile lives in `%APPDATA%\lameduke32`. `lameduke32.cfg` stores launcher and game settings and the keyboard, mouse, and controller bindings. `lameduke32_cvars.cfg` stores console variables and aliases. Use `bindkey` in the console to change keyboard bindings, or edit the profile cfg while the game is closed. The save and restore menus use eight `.lds` slots, `game0000.lds` through `game0007.lds`. The same slots are available through console commands such as `save 0` and `load 0`. Set `--userdir DIR` to use a separate writable profile outside the data folder.
+Simulation, menus and 2D pages use a 30 Hz cadence. In live 3D play,
+`r_interpolate 1` (the default) blends between updates and `r_interpolate 0`
+uses the latest pose. `r_maxfps` caps the independent 3D frame rate
+(`0` is unlimited). `r_vsync` selects synchronization (`0` off, `1` on).
+Frame Rate Limit and VSync are also available under **Video**.
+
+The Windows profile lives in `%APPDATA%\lameduke32`. `lameduke32.cfg` stores
+game and launcher settings and input bindings. `lameduke32_cvars.cfg` stores
+console variables and aliases. The thumbnail-free save and restore lists
+show the episode, level and timestamp from each native `.lds` slot. Slots
+are numbered 0–7 in the menus, console and filenames, from `game0000.lds` through
+`game0007.lds`. Set `--userdir DIR` to use a separate writable profile.
+
+Run `recorddemo [NAME.dmo]` in the console before starting a new game on a
+shipped map with debug off. `stopdemo` writes the recording to the profile.
+Each native demo contains the fixed-update commands for one continuous level
+segment, using the original mouse command format. Opening a menu, pausing,
+changing view size, restoring, leaving the level or quitting ends the
+segment. Add `--no-debug` to the headless replay command below when playing
+back a new recording.
 
 For diagnostics, use `--map-view --data DIR L1.MAP` to explore a map and `--headless --data DIR --userdir PROFILE --demo FILE` to replay a recording without opening a game window.
 

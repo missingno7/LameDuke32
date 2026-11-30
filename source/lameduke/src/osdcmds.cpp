@@ -23,6 +23,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "game_engine.h"
 #include "common.h"
 #include "config.h"
+#include "demo.h"
 #include "fx_man.h"
 #include "input.h"
 #include "osdcmds.h"
@@ -92,6 +93,8 @@ int osdcmd_saveload(osdcmdptr_t command)
         return OSDCMD_OK;
 
     bool const saving = !Bstrcasecmp(command->name, "save");
+    if (!saving)
+        ld_demo_end_level();
     if (saving ? ld_savegame_write(slot) : ld_savegame_read(slot))
         OSD_Printf("%s game slot %d.\n", saving ? "Saved" : "Loaded", slot);
     else
@@ -396,12 +399,14 @@ void GAME_clearbackground(int numcols, int numrows)
 
 void registerosdcommands(void)
 {
+    ld_demo_register_commands();
     FX_InitCvars();
     char tempbuf[256];
     OSD_SetVersion("LameDuke", 0, 0);
     OSD_SetParameters(0, 0, 0, 0, 0, 0, "^10", "^11", "^12", 0);
     static osdcvardata_t cvars_game[] =
     {
+        { "r_interpolate", "interpolate the game view between simulation updates", (void *)&r_interpolate, CVAR_BOOL, 0, 1 },
         { "in_joystick","enables input from the joystick if it is present",(void *)&gSetup.usejoystick, CVAR_BOOL|CVAR_FUNCPTR|CVAR_NOSAVE, 0, 1 },
         { "in_mouse","enables input from the mouse if it is present",(void *)&gSetup.usemouse, CVAR_BOOL|CVAR_FUNCPTR|CVAR_NOSAVE, 0, 1 },
         { "in_aimmode", "0:toggle, 1:hold to aim", (void *)&ud.mouseaiming, CVAR_BOOL, 0, 1 },

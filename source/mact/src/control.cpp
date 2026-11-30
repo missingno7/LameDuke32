@@ -97,16 +97,27 @@ void CONTROL_FreeMouseBind(int i)
     BIND(CONTROL_KeyBinds[MAXBOUNDKEYS + i], NULL, 0, NULL);
 }
 
-static void controlUpdateMouseState(ControlInfo *const info)
+static void controlScaleMouse(ControlInfo *info, vec2_t input)
 {
-    vec2_t input;
-    mouseReadPos(&input.x, &input.y);
-
     vec2f_t finput = { input.x * CONTROL_MouseSensitivityUnit * CONTROL_MouseSensitivity * CONTROL_MouseAxesSensitivity[0],
                        input.y * CONTROL_MouseSensitivityUnit * CONTROL_MouseSensitivity * CONTROL_MouseAxesSensitivity[1] };
 
     info->mousex = Blrintf(clamp(finput.x, -MAXSCALEDCONTROLVALUE, MAXSCALEDCONTROLVALUE));
     info->mousey = Blrintf(clamp(finput.y, -MAXSCALEDCONTROLVALUE, MAXSCALEDCONTROLVALUE));
+}
+
+static void controlUpdateMouseState(ControlInfo *info)
+{
+    vec2_t input;
+    mouseReadPos(&input.x, &input.y);
+    controlScaleMouse(info, input);
+}
+
+void CONTROL_PeekMouseInput(ControlInfo *info)
+{
+    auto const input = CONTROL_MouseEnabled && g_mouseEnabled && g_mouseGrabbed && appactive
+        ? g_mousePos : vec2_t{};
+    controlScaleMouse(info, input);
 }
 
 static int32_t controlGetTime(void)

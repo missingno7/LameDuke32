@@ -30,11 +30,27 @@ namespace
 // DOS player state stores whole Build angles and horizons. Carry the fractions
 // between live commands so repeated small mouse movements still move the view.
 MouseViewInput mouseViewRemainder[LD_MAXPLAYERS];
+uint8_t mouseReturnToCenter[LD_MAXPLAYERS];
+bool mousePitchActive[LD_MAXPLAYERS];
 }
 
 void ld_reset_mouse_view()
 {
     memset(mouseViewRemainder, 0, sizeof(mouseViewRemainder));
+    memset(mouseReturnToCenter, 0, sizeof(mouseReturnToCenter));
+}
+
+fix16_t ld_player_mouse_yaw_remainder(short player)
+{
+    return mouseViewRemainder[player].q16avel;
+}
+
+fix16_t ld_player_preview_pitch(short player, fix16_t pitchDelta)
+{
+    float const horiz = ps[player].horiz + fix16_to_float(mouseViewRemainder[player].q16horz);
+    float const pitch = atan2f(horiz - 100.f, 128.f) + fix16_to_float(pitchDelta) * (fPI / 512.f);
+    float const boundedPitch = clamp(pitch, atan2f(-100.f, 128.f), atan2f(99.f, 128.f));
+    return fix16_clamp(fix16_from_float(100.f + 128.f * tanf(boundedPitch)), 0, F16(199));
 }
 
 /* dataown: one object, one name. Code uses the fields of GLOBAL's settings block ud directly; the unused
@@ -572,6 +588,10 @@ void processinput(short snum)
 
     auto const mouseView = ld_input_take_mouse_view(snum);
     auto &mouseRemainder = mouseViewRemainder[snum];
+    // Keep the keyboard look model until the mouse actually takes over
+    // pitch. This also covers live replays of the original digital commands.
+    bool &aiming = mousePitchActive[snum];
+    aiming = ld_input_mouse_aiming() && (aiming || mouseView.q16horz != 0);
 
     if (ps[snum].health <= 0) {
         if ((sector[ps[snum].cursectnum].lotag & 0x7FFF) == 2) {
@@ -672,10 +692,12 @@ void processinput(short snum)
             ps[snum].posz -= 2048;
         if (syncbits[snum] & SB_CROUCH)
             ps[snum].posz += 3096;
-        if (syncvel[snum] > 0)
-            ps[snum].horiz -= 16;
-        if (syncvel[snum] < 0)
-            ps[snum].horiz += 16;
+        if (!aiming) {
+            if (syncvel[snum] > 0)
+                ps[snum].horiz -= 16;
+            if (syncvel[snum] < 0)
+                ps[snum].horiz += 16;
+        }
         if (fz - 4096 < ps[snum].posz)
             ps[snum].posz += (fz - 4096 - ps[snum].posz) >> 1;
         if (cz + 4096 > ps[snum].posz)
@@ -812,16 +834,38 @@ doturn:
             xvect >>= 1;
             yvect >>= 1;
         }
-        ps[snum].horiz += engineGetSineTable()[(ps[snum].bobcounter + 1024) & 2047] >> 13;
-        if (ps[snum].horiz > 50 && ps[snum].horiz < 150)
-            ps[snum].horiz += 32 - ps[snum].horiz / 3;
+        if (!aiming) {
+            ps[snum].horiz += engineGetSineTable()[(ps[snum].bobcounter + 1024) & 2047] >> 13;
+            if (ps[snum].horiz > 50 && ps[snum].horiz < 150)
+                ps[snum].horiz += 32 - ps[snum].horiz / 3;
+        }
     }
 
 domove:
     updatesector(ps[snum].posx, ps[snum].posy, &ps[snum].cursectnum);
     clipmove(&ps[snum].posx, &ps[snum].posy, &ps[snum].posz, &ps[snum].cursectnum, xvect, yvect, 144, 1024, 1024, 0);
     setsprite(ps[snum].i, ps[snum].posx, ps[snum].posy, ps[snum].posz);
-    if ((syncbits[snum] & SB_CENTER_VIEW) || ps[snum].jetpack_on || ps[snum].current_weapon == RPG || ps[snum].hard_landing) {
+    if (aiming) {
+        // As in Rednukem, Center View and a hard landing request a finite
+        // return to center. Walking, jetpack use and weapon selection do not.
+        auto &center = mouseReturnToCenter[snum];
+        if ((syncbits[snum] & SB_CENTER_VIEW) || ps[snum].hard_landing)
+            center = 9;
+        else if (mouseView.q16horz)
+            center = 0;
+        if (syncbits[snum] & SB_LOOK_UP)
+            ps[snum].horiz += 48;
+        else if (syncbits[snum] & SB_LOOK_DOWN)
+            ps[snum].horiz -= 48;
+        else if (center) {
+            --center;
+            ps[snum].horiz += (100 - ps[snum].horiz) / 3;
+            if (klabs(ps[snum].horiz - 100) < 5) {
+                ps[snum].horiz = 100;
+                center = 0;
+            }
+        }
+    } else if ((syncbits[snum] & SB_CENTER_VIEW) || ps[snum].jetpack_on || ps[snum].current_weapon == RPG || ps[snum].hard_landing) {
         ps[snum].horiz += 32 - ps[snum].horiz / 3;
         if (ps[snum].current_weapon == RPG || ps[snum].jetpack_on) {
             if (syncbits[snum] & SB_LOOK_UP)
@@ -842,10 +886,7 @@ domove:
         mouseRemainder.q16horz = 0;
     if (mouseView.q16horz) {
         // As in Duke and Exhumed, add the mouse delta in angular space.
-        float const horiz = ps[snum].horiz + fix16_to_float(mouseRemainder.q16horz);
-        float const pitch = atan2f(horiz - 100.f, 128.f) + fix16_to_float(mouseView.q16horz) * (fPI / 512.f);
-        float const boundedPitch = clamp(pitch, atan2f(-100.f, 128.f), atan2f(99.f, 128.f));
-        fix16_t const q16horiz = fix16_clamp(fix16_from_float(100.f + 128.f * tanf(boundedPitch)), 0, F16(199));
+        fix16_t const q16horiz = ld_player_preview_pitch(snum, mouseView.q16horz);
         ps[snum].horiz = fix16_to_int(q16horiz);
         mouseRemainder.q16horz = q16horiz - fix16_from_int(ps[snum].horiz);
     }

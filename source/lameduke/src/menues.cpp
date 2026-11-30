@@ -1,5 +1,6 @@
 #include "game_engine.h"
 #include "input.h"
+#include "menus.h"
 #include "view.h"
 
 namespace lameduke
@@ -46,13 +47,9 @@ extern struct user_defs ud;         /* the 21-byte USERDEFS.TMP block defined by
 
 namespace
 {
-bool liveMenu;
-uint32_t menuClock, menuStart;
-short menuShade;
-
 void draw_cursor()
 {
-    ld_menu_update_cursor(614, liveMenu ? menuShade : -1);
+    ld_menu_update_cursor(614);
 }
 }
 
@@ -61,6 +58,7 @@ void draw_cursor()
 /* Set up the static menu descriptors (title tile, text lines, position, input flags). */
 void initmenus(void)
 {
+    Menu_Init();
     menu_main.x = 100;
     menu_main.y = 46;
     menu_main.tile = 1129;
@@ -200,7 +198,7 @@ static int32_t menutext(int32_t x, int32_t y, const unsigned char *t, unsigned c
                 continue;
             }
             if (klabs(y - cursor + 8) < 8) {
-                shade = liveMenu ? menuShade : next_text_shade();
+                shade = next_text_shade();
                 if (menu_drag) shade -= 4;
             }
             else shade = base_shade;
@@ -252,8 +250,7 @@ int32_t probe(struct menu m)
 /* Draw a menu page (spinning title, items) and return its probe result. */
 int32_t draw_and_probe(struct menu m, unsigned char shade)
 {
-        if (!liveMenu)
-            menu_zoom = min(8192, menu_zoom + 348);
+        menu_zoom = min(8192, menu_zoom + 348);
         rotatesprite(160L << 16, ((m).y - tilesiz[(m).tile].y / 2L - 8) << 16,
             ((int32_t)menu_zoom << 3) - 4096, menu_zoom, (m).tile);
     menutext(m.x, m.y, m.text, shade, menu_y);
@@ -288,14 +285,6 @@ init_cursor:
         menu_x = 160;
         menu_y = 100;
         menu_zoom = 0;
-        menuStart = menuClock;
-    }
-
-    if (liveMenu)
-    {
-        unsigned const step = (menuClock - menuStart) / LD_LIVE_TICS + 1;
-        menu_zoom = min(8192u, min(step, 24u) * 348u);
-        menuShade = ld_text_shade(step * 128);
     }
 
     switch (current_menu & 127)
@@ -413,10 +402,7 @@ init_cursor:
         {
         case -2: case -1: current_menu = 0; break;
         default:
-            if (liveMenu)
-                ld_draw_high_scores(menuShade);
-            else
-                displayhighscores();
+            displayhighscores();
             break;
         }
         return;
@@ -447,25 +433,12 @@ init_cursor:
 
 bool ld_live_menu_fullscreen()
 {
-    switch (current_menu & 127)
-    {
-    case 20:
-    case 40:
-    case 60:
-        return true;
-    default:
-        return false;
-    }
+    return Menu_Fullscreen();
 }
 
 void ld_draw_live_menus(uint32_t now)
 {
-    if (ld_live_menu_fullscreen())
-        videoClearScreen(0);
-    menuClock = now;
-    liveMenu = true;
-    ld_view_draw_menus();
-    liveMenu = false;
+    M_DisplayMenus(now);
 }
 
 /* Draw the spinning PAUSE sign (tile 1139) while the game is paused. */

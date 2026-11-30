@@ -9,8 +9,8 @@ from dataclasses import dataclass
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
-import tempfile
 import zlib
 
 import numpy as np
@@ -384,17 +384,20 @@ def main():
         name = case[0]
         result_dir = output / name
         result_dir.mkdir()
+        scratch = result_dir / "capture"
+        scratch.mkdir()
         try:
-            with tempfile.TemporaryDirectory(prefix="capture-", dir=output) as temporary:
-                reference, module = (Path(temporary) / side for side in ("reference", "module"))
-                for exe, work, is_module in ((oracle, reference, False), (port, module, True)):
-                    capture(exe, assets, work, case, is_module, args.timeout, args.steps)
-                result = compare(reference, module, result_dir,
-                                 [item for item in regions if item.recording == name],
-                                 [item for item in rules if item.recording == name], args.diff_pngs,
-                                 baseline[name] if baseline is not None else None, bool(args.write_baseline))
+            reference, module = (scratch / side for side in ("reference", "module"))
+            for exe, work, is_module in ((oracle, reference, False), (port, module, True)):
+                capture(exe, assets, work, case, is_module, args.timeout, args.steps)
+            result = compare(reference, module, result_dir,
+                             [item for item in regions if item.recording == name],
+                             [item for item in rules if item.recording == name], args.diff_pngs,
+                             baseline[name] if baseline is not None else None, bool(args.write_baseline))
         except (OSError, ValueError, KeyError, zlib.error, subprocess.SubprocessError) as error:
             result = {"status": "error", "error": str(error)}
+        finally:
+            shutil.rmtree(scratch)
         write_json(result_dir / "frames.json", result)
         first = result.get("first_difference")
         print(name, result["status"],

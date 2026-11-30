@@ -18,6 +18,19 @@
 #define MAXARTFILES_TOTAL 220
 #define MAXCLIPDIST 1024
 
+// The v5 raster indexes the first 4096 bytes of each tile as a 64 by 64 grid.
+static inline bool validHeightmapTiles_19941230(int sectnum)
+{
+    if (enginecompatibilitymode != ENGINE_19941230)
+        return false;
+
+    int const height = sectorheightmaptile[sectnum];
+    int const art = sector[sectnum].floorpicnum;
+    return unsigned(height) < MAXTILES && unsigned(art) < MAXTILES
+        && tilesiz[height].x > 0 && tilesiz[height].y > 0 && tilesiz[height].x * tilesiz[height].y >= 4096
+        && tilesiz[art].x > 0 && tilesiz[art].y > 0 && tilesiz[art].x * tilesiz[art].y >= 4096;
+}
+
 // Uncomment to clear the screen before each top-level draw (classic only).
 // FIXME: doesn't work with mirrors.
 //#define ENGINE_CLEAR_SCREEN
