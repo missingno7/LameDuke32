@@ -1,3 +1,4 @@
+#include "ld_animation.h"
 /* GAME: LameDuke's main module (obj1 1:00010-0f160): timer, keyboard ramps, master/slave packet sync and demo recording,
    descended from Ken Silverman's Build demo GAME.C (K94s Sep-94 getpackets/sync/playback; K95 Jun-95 timers, keytimerstuff, waitforeverybody),
    plus 3D Realms' HUD text, status bar, command line, main loop, bonus screen, saves and sector effectors,
@@ -95,7 +96,6 @@ extern short camerasprite, camsprite, gamepaused, numplayers, numsectors, numwal
 extern unsigned char show2dsprite[512], show2dwall[1024];
 extern unsigned char parallaxtype, visibility, option[];
 extern long waloff[4096], totalclock, lockclock, randomseed;
-extern long animatecnt;
 extern short numanimwalls, tilesizy[4096];
 extern char music_fn[4][10][13];
 
@@ -113,7 +113,6 @@ extern void updatesector(long x, long y, short *sect);
 extern short nextsectorneighborz(short sect, long z, short plane, short direction);
 extern short findplayer(short i, long *distance);
 extern long ifhitbyweapon(short i);
-extern long getanimationgoal(long *goal);
 extern long ifhitsectors(short i);
 extern void ms(short i);
 extern void nuke(long x, long y, long z, short i);
@@ -182,7 +181,6 @@ extern short getpacket(short *other, unsigned char *buffer);
 extern void sendpacket(long other, unsigned char *buffer, long length);
 extern long getoutputcirclesize(void);
 extern void getinput(short p);
-extern void doanimations(long tics);
 extern void moveexplosions(void);
 extern void cheatkeys(short p);
 extern void processinput(short p);
@@ -2679,7 +2677,7 @@ void moveeffectors(void)
         }
         case 8:
         case 9:
-            if (getanimationgoal(&sector[sect].ceilingz) < 0)
+            if (getanimationgoal(ld_sector_ref(sect, LD_WORLD_CEILING_Z)) < 0)
                 break;
             if (sector[sect].lotag & 0x8000)
                 x = -t[3];
@@ -3071,7 +3069,7 @@ void moveeffectors(void)
             break;
         case 22:
             if (t[1]) {
-                if (getanimationgoal(&sector[t[0]].ceilingz) >= 0)
+                if (getanimationgoal(ld_sector_ref(t[0], LD_WORLD_CEILING_Z)) >= 0)
                     sector[sect].ceilingz += synctics * sprite[i].yvel;
                 else
                     LD_ACTOR_SCALAR(t[1]) = 0;

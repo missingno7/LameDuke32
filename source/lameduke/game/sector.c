@@ -11,9 +11,6 @@
 
 extern void qsetmode640350(void);
 
-extern short animatesect[MAXANIMATES];
-extern long *animateptr[MAXANIMATES];
-extern long animategoal[MAXANIMATES], animatevel[MAXANIMATES], animatecnt;
 extern animwalltype animwall[MAXANIMWALLS];
 extern short numanimwalls;
 /* Interim host. The only _BSS of the object that starts after GAME's (2:0ac60); its users are spawn,
@@ -27,6 +24,50 @@ extern struct user_defs ud;         /* the 21-byte USERDEFS.TMP block defined by
 /* dataown: one object, one name. Code uses ud's fields and current_menu directly; the unused externs
    gamepaused, disable_armor and menupage in sector.h only keep this unit's symbol slots (docs/BSS_LAYOUT.md). */
 extern long current_menu;
+
+/* The sole production target representation. Inactive entries deliberately
+ * survive completion, compaction and level reset, like the historical list. */
+static ld_world_ref animation_targets[LD_ANIMATION_CAPACITY];
+static ld_world_view animation_world(void)
+{
+    ld_world_view view={sector,MAXSECTORS,wall,MAXWALLS,sprite,MAXSPRITES};
+    return view;
+}
+ld_world_ref ld_animation_target(unsigned index)
+{
+    ld_world_ref invalid={UINT32_MAX,UINT32_MAX,UINT32_MAX};
+    return index < LD_ANIMATION_CAPACITY ? animation_targets[index] : invalid;
+}
+int ld_animation_validate(unsigned *bad_slot)
+{
+    ld_world_view view=animation_world();
+    if (animatecnt<0 || animatecnt>LD_ANIMATION_CAPACITY) {
+        if (bad_slot) *bad_slot=UINT32_MAX;
+        return 0;
+    }
+    for (unsigned i=0; i<LD_ANIMATION_CAPACITY; ++i) {
+        if (!ld_world_ref_valid(&view,animation_targets[i]) ||
+            (i<(unsigned)animatecnt && animation_targets[i].object==LD_WORLD_NULL)) {
+            if (bad_slot) *bad_slot=i;
+            return 0;
+        }
+    }
+    return 1;
+}
+int ld_animation_legacy_words(uint32_t words[LD_ANIMATION_CAPACITY], unsigned *bad_slot)
+{
+    if (!words || !ld_animation_validate(bad_slot)) return 0;
+    ld_world_view view=animation_world();
+    for (unsigned i=0; i<LD_ANIMATION_CAPACITY; ++i) {
+        uintptr_t address;
+        if (!ld_world_ref_legacy_address(&view,animation_targets[i],&address) || address>UINT32_MAX) {
+            if (bad_slot) *bad_slot=i;
+            return 0;
+        }
+        words[i]=(uint32_t)address;
+    }
+    return 1;
+}
 
 /* First player standing in sector sect, or -1. */
 short checkcursectnums(short sect)
@@ -59,12 +100,16 @@ short findplayer(short sn, long *d)
 }
 
 /* Advance the animation list by numtics (Ken's 1994 engine routine plus riders and lift sounds). */
-void doanimations(long numtics)
+void doanimations(int32_t numtics)
 {
-    long i, p, animval;
+    int32_t i, p, animval;
+    ld_world_view view=animation_world();
+    if (animatecnt<0 || animatecnt>LD_ANIMATION_CAPACITY)
+        ld_fatal("invalid animation count");
 
     for (i = animatecnt - 1; i >= 0; i--) {
-        memcpy(&animval, animateptr[i], sizeof(animval));
+        if (!ld_world_ref_read(&view, animation_targets[i], &animval))
+            ld_fatal("invalid animation target read");
         if (animval < animategoal[i]) {
             animval += animatevel[i] * numtics;
             for (p = connecthead; p >= 0; p = connectpoint2[p])
@@ -93,10 +138,11 @@ void doanimations(long numtics)
                 animval = animategoal[i];
             }
         }
-        memcpy(animateptr[i], &animval, sizeof(animval));
+        if (!ld_world_ref_write(&view, animation_targets[i], animval))
+            ld_fatal("invalid animation target write");
         if (animval == animategoal[i]) {
             animatecnt--;
-            animateptr[i] = animateptr[animatecnt];
+            animation_targets[i] = animation_targets[animatecnt];
             animategoal[i] = animategoal[animatecnt];
             animatevel[i] = animatevel[animatecnt];
             animatesect[i] = animatesect[animatecnt];
@@ -104,35 +150,38 @@ void doanimations(long numtics)
     }
 }
 
-/* Slot index animating animptr, or -1 if it is not moving. */
-short getanimationgoal(long *animptr)
+/* Slot index animating target, or -1 if it is not moving. */
+int32_t getanimationgoal(ld_world_ref target)
 {
-    long i, j = -1;
+    int32_t i, j = -1;
+    if (animatecnt<0 || animatecnt>LD_ANIMATION_CAPACITY) return -1;
 
     for (i = 0; i < animatecnt; i++)
-        if (animptr == animateptr[i]) {
+        if (ld_world_ref_equal(target,animation_targets[i])) {
             j = i;
             break;
         }
     return j;
 }
 
-/* Start (or retarget) moving *animptr toward thegoal at thevel per tic for sector animsect. */
-int setanimation(short animsect, long *animptr, long thegoal, long thevel)
+/* Start (or retarget) moving target toward thegoal at thevel per tic for sector animsect. */
+int32_t setanimation(int16_t animsect, ld_world_ref target, int32_t thegoal, int32_t thevel)
 {
-    long i, j;
+    int32_t i, j;
 
     if (animatecnt >= MAXANIMATES - 1)
         return -1;
+    ld_world_view view=animation_world();
+    if (animatecnt<0 || target.object==LD_WORLD_NULL || !ld_world_ref_valid(&view,target)) return -1;
 
     j = animatecnt;
     for (i = 0; i < animatecnt; i++)
-        if (animptr == animateptr[i]) {
+        if (ld_world_ref_equal(target,animation_targets[i])) {
             j = i;
             break;
         }
     animatesect[j] = animsect;
-    animateptr[j] = animptr;
+    animation_targets[j] = target;
     animategoal[j] = thegoal;
     animatevel[j] = thevel;
     if (j == animatecnt)
@@ -280,7 +329,7 @@ void operatesectors(short sn, short ii)
 
     switch ((short)(sector[sn].lotag & 32767)) {
     case 26:
-        if (getanimationgoal(&sector[sn].floorz) == -1) {
+        if (getanimationgoal(ld_sector_ref(sn, LD_WORLD_FLOOR_Z)) == -1) {
             sector[sn].lotag &= 0xff00;
             sector[sn].lotag |= 22;
             operatesectors(sn, ii);
@@ -331,17 +380,17 @@ void operatesectors(short sn, short ii)
                     walltype *point2point2_wall = ld_legacy_wall(point2_wall->point2);
                     displacement = point2point2_wall->x;
                     displacement -= point2_wall->x;
-                    setanimation(sn, &door_wall->x, door_wall->x + displacement, sp);
-                    setanimation(sn, &previous_wall->x, previous_wall->x + displacement, sp);
-                    setanimation(sn, &point2_wall->x, point2_wall->x + displacement, sp);
+                    setanimation(sn, ld_wall_ref((short)door[daz], LD_WORLD_X), door_wall->x + displacement, sp);
+                    setanimation(sn, ld_wall_ref(prev, LD_WORLD_X), previous_wall->x + displacement, sp);
+                    setanimation(sn, ld_wall_ref(door_wall->point2, LD_WORLD_X), point2_wall->x + displacement, sp);
                     spritesound(6, ii);
                 } else if (dy != 0) {
                     walltype *point2point2_wall = ld_legacy_wall(point2_wall->point2);
                     displacement = point2point2_wall->y;
                     displacement -= point2_wall->y;
-                    setanimation(sn, &door_wall->y, door_wall->y + displacement, sp);
-                    setanimation(sn, &previous_wall->y, previous_wall->y + displacement, sp);
-                    setanimation(sn, &point2_wall->y, point2_wall->y + displacement, sp);
+                    setanimation(sn, ld_wall_ref((short)door[daz], LD_WORLD_Y), door_wall->y + displacement, sp);
+                    setanimation(sn, ld_wall_ref(prev, LD_WORLD_Y), previous_wall->y + displacement, sp);
+                    setanimation(sn, ld_wall_ref(door_wall->point2, LD_WORLD_Y), point2_wall->y + displacement, sp);
                     spritesound(6, ii);
                 }
             } else {
@@ -353,14 +402,14 @@ void operatesectors(short sn, short ii)
                 dx = ((previous_wall->x + point2_wall->x) >> 1) - door_wall->x;
                 dy = ((previous_wall->y + point2_wall->y) >> 1) - door_wall->y;
                 if (dx != 0) {
-                    setanimation(sn, &door_wall->x, cx, sp);
-                    setanimation(sn, &previous_wall->x, cx + dx, sp);
-                    setanimation(sn, &point2_wall->x, cx + dx, sp);
+                    setanimation(sn, ld_wall_ref((short)door[daz], LD_WORLD_X), cx, sp);
+                    setanimation(sn, ld_wall_ref(prev, LD_WORLD_X), cx + dx, sp);
+                    setanimation(sn, ld_wall_ref(door_wall->point2, LD_WORLD_X), cx + dx, sp);
                     spritesound(6, ii);
                 } else if (dy != 0) {
-                    setanimation(sn, &door_wall->y, cy, sp);
-                    setanimation(sn, &previous_wall->y, cy + dy, sp);
-                    setanimation(sn, &point2_wall->y, cy + dy, sp);
+                    setanimation(sn, ld_wall_ref((short)door[daz], LD_WORLD_Y), cy, sp);
+                    setanimation(sn, ld_wall_ref(prev, LD_WORLD_Y), cy + dy, sp);
+                    setanimation(sn, ld_wall_ref(door_wall->point2, LD_WORLD_Y), cy + dy, sp);
                     spritesound(6, ii);
                 }
             }
@@ -396,7 +445,7 @@ lift_down:
             goto lift_up;
         }
         daz = sector[a].floorz;
-        setanimation(sn, &sector[sn].floorz, daz, sector[sn].extra);
+        setanimation(sn, ld_sector_ref(sn, LD_WORLD_FLOOR_Z), daz, sector[sn].extra);
         spritesound(SOUND_LIFT_START, ii);
         return;
     case 17:
@@ -407,7 +456,7 @@ lift_up:
             goto lift_down;
         }
         daz = sector[a].floorz;
-        setanimation(sn, &sector[sn].floorz, daz, sector[sn].extra);
+        setanimation(sn, ld_sector_ref(sn, LD_WORLD_FLOOR_Z), daz, sector[sn].extra);
         spritesound(SOUND_LIFT_START, ii);
         return;
     case 18:
@@ -418,10 +467,10 @@ elevator_down:
             goto elevator_up;
         }
         daz = sector[a].floorz;
-        setanimation(sn, &sector[sn].floorz, daz, 256);
+        setanimation(sn, ld_sector_ref(sn, LD_WORLD_FLOOR_Z), daz, 256);
         p = sector[sn].extra;
         j = sector[sn].ceilingz - sector[sn].floorz;
-        setanimation(sn, &sector[sn].ceilingz, daz + j, p);
+        setanimation(sn, ld_sector_ref(sn, LD_WORLD_CEILING_Z), daz + j, p);
         spritesound(SOUND_LIFT_START, ii);
         break;
     case 19:
@@ -433,8 +482,8 @@ elevator_up:
         }
         daz = sector[a].floorz;
         middle = sector[sn].extra;
-        setanimation(sn, &sector[sn].floorz, daz, middle);
-        setanimation(sn, &sector[sn].ceilingz, daz + (sector[sn].ceilingz - sector[sn].floorz), middle);
+        setanimation(sn, ld_sector_ref(sn, LD_WORLD_FLOOR_Z), daz, middle);
+        setanimation(sn, ld_sector_ref(sn, LD_WORLD_CEILING_Z), daz + (sector[sn].ceilingz - sector[sn].floorz), middle);
         spritesound(SOUND_LIFT_START, ii);
         break;
     case 29:
@@ -456,7 +505,7 @@ elevator_up:
             p = nextspritestat[p];
         }
         sector[sn].lotag ^= 0x8000;
-        setanimation(sn, &sector[sn].ceilingz, daz, a);
+        setanimation(sn, ld_sector_ref(sn, LD_WORLD_CEILING_Z), daz, a);
         spritesound(6, ii);
         break;
     case 20:
@@ -474,12 +523,12 @@ elevator_up:
         } else
             daz = sector[nextsectorneighborz(sn, sector[sn].ceilingz, -1, -1)].ceilingz;
         sector[sn].lotag ^= 0x8000;
-        setanimation(sn, &sector[sn].ceilingz, daz, sector[sn].extra);
+        setanimation(sn, ld_sector_ref(sn, LD_WORLD_CEILING_Z), daz, sector[sn].extra);
         spritesound(6, ii);
         break;
     case 21: {
         long speed;
-        a = getanimationgoal(&sector[sn].floorz);
+        a = getanimationgoal(ld_sector_ref(sn, LD_WORLD_FLOOR_Z));
         if (a >= 0) {
             if (animategoal[sn] == sector[sn].ceilingz)
                 animategoal[a] = sector[nextsectorneighborz(sn, sector[sn].ceilingz, 1, 1)].floorz;
@@ -493,14 +542,14 @@ elevator_up:
                 daz = sector[sn].ceilingz;
             sector[sn].lotag ^= 0x8000;
             speed = sector[sn].extra;
-            if (setanimation(sn, &sector[sn].floorz, daz, speed) >= 0)
+            if (setanimation(sn, ld_sector_ref(sn, LD_WORLD_FLOOR_Z), daz, speed) >= 0)
                 spritesound(6, ii);
         }
         break;
     }
     case 22:
         middle = (sector[sn].ceilingz + sector[sn].floorz) >> 1;
-        a = getanimationgoal(&sector[sn].ceilingz);
+        a = getanimationgoal(ld_sector_ref(sn, LD_WORLD_CEILING_Z));
         if (a >= 0) {
             if (middle == animategoal[sn])
                 animategoal[a] = sector[nextsectorneighborz(sn, sector[sn].floorz, -1, -1)].ceilingz;
@@ -512,7 +561,7 @@ elevator_up:
             else
                 daz = middle;
             {
-                long *plane = &sector[sn].ceilingz;
+                ld_world_ref plane = ld_sector_ref(sn, LD_WORLD_CEILING_Z);
 
                 if (setanimation(sn, plane, daz, sector[sn].extra) >= 0) {
                     sector[sn].lotag ^= 0x8000;
@@ -520,7 +569,7 @@ elevator_up:
                 }
             }
         }
-        a = getanimationgoal(&sector[sn].floorz);
+        a = getanimationgoal(ld_sector_ref(sn, LD_WORLD_FLOOR_Z));
         if (a >= 0) {
             if (middle == animategoal[sn])
                 animategoal[a] = sector[nextsectorneighborz(sn, sector[sn].ceilingz, 1, 1)].floorz;
@@ -532,7 +581,7 @@ elevator_up:
                 daz = sector[nextsectorneighborz(sn, sector[sn].ceilingz, 1, 1)].floorz;
             else
                 daz = middle;
-            if (setanimation(sn, &sector[sn].floorz, daz, sector[sn].extra) >= 0)
+            if (setanimation(sn, ld_sector_ref(sn, LD_WORLD_FLOOR_Z), daz, sector[sn].extra) >= 0)
                 spritesound(6, ii);
         }
         break;

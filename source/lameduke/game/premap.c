@@ -1,3 +1,4 @@
+#include "ld_animation.h"
 /* PREMAP: level setup (spawn, prelevel, newgame, enterlevel), player and level-state resets, the 96x96 camera/mirror tile renderer
    and the high-score entry helpers. Names follow Duke3D 1.5 PREMAP.C/GAME.C (1996) where the role matches; Ken's Sep-94 GAME.C prepareboard
    (K94s:640-959) is the ancestor of the reset/prelevel/enterlevel sequence. LameDuke's ps.startpos* is the respawn point; ps.opos* is the
@@ -89,7 +90,6 @@ extern short camerasprite, camsprite, gamepaused, numplayers, numsectors, numwal
 extern unsigned char show2dsprite[512], show2dwall[1024];
 extern unsigned char parallaxtype, visibility, option[];
 extern long waloff[4096], totalclock, lockclock, randomseed;
-extern long animatecnt;
 extern short numanimwalls, tilesizy[4096];
 extern char music_fn[4][10][13];
 
@@ -105,7 +105,6 @@ extern void updatesector(long x, long y, short *sect);
 extern long nextsectorneighborz(short sect, long z, short plane, short direction);
 extern short findplayer(short i, long *distance);
 extern long ifhitbyweapon(short i);
-extern long getanimationgoal(long *goal);
 extern long ifhitsectors(short i);
 extern void ms(short i);
 extern void nuke(long x, long y, long z, short i);
@@ -173,7 +172,6 @@ extern short getpacket(short *other, unsigned char *buffer);
 extern void sendpacket(long other, unsigned char *buffer, long length);
 extern long getoutputcirclesize(void);
 extern void getinput(short p);
-extern void doanimations(long tics);
 extern void moveexplosions(void);
 extern void cheatkeys(short p);
 extern void processinput(short p);

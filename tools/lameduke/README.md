@@ -18,6 +18,30 @@ New CON and v5 harnesses consume that command directly. Historical receipts
 remain retained with their original hashes; the correction's object/binary
 equivalence evidence is recorded in the validation guide.
 
+## Animation target and portable world-reference checks
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\test_animation_state.py
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\test_animation_state.py --semantics-only --cc C:/msys64/mingw64/bin/gcc.exe
+```
+
+Portable field checks also run on Linux with `--semantics-only --cc cc`.
+They cover all supported fields, packed/unaligned storage, backing replacement,
+malformed identities and exact legacy wall-tail reads/writes at O0/O2.
+The actual-game harness links common Make objects and compares the production
+animation functions against the preceding pointer-function bodies from
+`bceb0823731556414e6679fe318825c78a28963e`, which must be available locally.
+That old implementation exists only as a test oracle. Production has one target
+representation and no pointer backend.
+
+The comparison retains every active/inactive list slot, complete world/player
+bytes and ordered lift callbacks. It checks retargeting/capacity quirks, rider
+overshoot, compaction, resets and deterministic generated sequences. Callbacks
+are captured without opening devices; this is not an audio playback test.
+Source/object/artifact hashes, commands and outputs remain under
+`obj/lameduke/world-refs/check-*/`. Raw LDV observations still expose the same
+legacy pointer words through validation-only projection, with no added masks.
+
 ## Actor-cell reference identity checks
 
 ```powershell

@@ -1,5 +1,6 @@
 #include "ld_validation.h"
 #include "ld_actor_state.h"
+#include "ld_animation.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -15,6 +16,15 @@ static extent_t extents[LDV_MAX_EXTENTS];
 static uint32_t extent_count, state_size, demo_count, cursor_next;
 static uint8_t *previous, *current;
 static FILE *out, *demo;
+/* Legacy observation only; no production animation target uses this buffer. */
+static uint32_t animation_pointer_words[LD_ANIMATION_CAPACITY];
+static int refresh_animation_view(void)
+{
+    unsigned slot=0;
+    if (ld_animation_legacy_words(animation_pointer_words,&slot)) return 1;
+    fprintf(stderr,"cannot project animation legacy observation at slot %u\n",slot);
+    return 0;
+}
 
 /* Linker-visible state symbols are intentionally declared as byte arrays here:
  * this translation unit only takes their addresses, and keeps the audited DOS
@@ -23,8 +33,8 @@ static FILE *out, *demo;
 LDV_EXTERN(ps); LDV_EXTERN(sprite); LDV_EXTERN(sector); LDV_EXTERN(wall);
 LDV_EXTERN(hittype); LDV_EXTERN(actorscrptr); LDV_EXTERN(script); LDV_EXTERN(scriptptr);
 LDV_EXTERN(insptr); LDV_EXTERN(parsing_actor); LDV_EXTERN(killit_flag); LDV_EXTERN(animwall);
-LDV_EXTERN(numanimwalls); LDV_EXTERN(animatesect); LDV_EXTERN(animateptr); LDV_EXTERN(animategoal);
-LDV_EXTERN(animatevel); LDV_EXTERN(animatecnt); LDV_EXTERN(msx); LDV_EXTERN(msy);
+LDV_EXTERN(numanimwalls);
+LDV_EXTERN(msx); LDV_EXTERN(msy);
 LDV_EXTERN(tempwallptr); LDV_EXTERN(level_tick_state); LDV_EXTERN(randomseed); LDV_EXTERN(randomstash);
 LDV_EXTERN(lockclock); LDV_EXTERN(totalclock); LDV_EXTERN(totalclocklock); LDV_EXTERN(ud);
 LDV_EXTERN(neartagsprite); LDV_EXTERN(neartagsector); LDV_EXTERN(neartagwall); LDV_EXTERN(neartaghitdist);
@@ -47,11 +57,13 @@ LDV_EXTERN(hit_sprite); LDV_EXTERN(fta_quotes);
 
 int ldv_register_game_state(void)
 {
-#define R(name, bytes) do { if (!ldv_register_extent(#name, name, (bytes))) return 0; } while (0)
+#define R(name, bytes) do { if (!ldv_register_extent(#name, &name, (bytes))) return 0; } while (0)
     R(ps,176u*17u); R(sprite,38u*4096u); R(sector,37u*1024u); R(wall,35u*8192u);
     R(hittype,20u*4096u); R(actorscrptr,4u*4096u); R(script,4u*6144u); R(scriptptr,4);
     R(insptr,4); R(parsing_actor,4); R(killit_flag,1); R(animwall,6u*256u); R(numanimwalls,2);
-    R(animatesect,2u*512u); R(animateptr,4u*512u); R(animategoal,4u*512u); R(animatevel,4u*512u);
+    R(animatesect,2u*512u);
+    if (!refresh_animation_view() || !ldv_register_extent("animateptr",animation_pointer_words,sizeof(animation_pointer_words))) return 0;
+    R(animategoal,4u*512u); R(animatevel,4u*512u);
     R(animatecnt,4); R(msx,4u*1024u); R(msy,4u*1024u); R(tempwallptr,4); R(level_tick_state,1);
     R(randomseed,4); if (!ldv_register_extent("libc_rand_state",&ld_libc_rand_state,4)) return 0;
     R(randomstash,2); R(lockclock,4); R(totalclock,4); R(totalclocklock,4); R(ud,21);
@@ -131,6 +143,7 @@ int ldv_step(uint32_t cursor, const uint8_t input8[8])
     bits &= ~0x00180000u;
     memcpy(expected+4,&bits,4);
     if (memcmp(expected,input8,8)) return 0;
+    if (!refresh_animation_view()) return 0;
     unsigned actor_cell;
     int actor_status = ld_actor_validate(&actor_cell);
     if (actor_status == LD_CON_OBSERVATION_INVALID) {

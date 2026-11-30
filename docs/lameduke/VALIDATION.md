@@ -3,6 +3,67 @@
 This is a measured checkpoint for the historical game/renderer baseline.
 Shared NBlood/Rednukem service integration is progressing incrementally.
 
+## Animation target storage migration
+
+Production animation targets now store explicit world kind/index/field IDs,
+replacing the pointer array and pointer-taking API. Goals, velocities, count
+and sector IDs have explicit widths. The raw LDV0001 observer projects the same
+512 legacy pointer words, including inactive slots; schema, comparison policy
+and cosmetic masks are unchanged. Invalid identities and unrepresentable
+legacy addresses fail export rather than being guessed or omitted.
+
+The actual-game O0/O2 harness compares production functions against the actual
+preceding pointer-function bodies from `bceb0823731556414e6679fe318825c78a28963e`,
+compiled separately as a test oracle. Each profile passes 4,986,881 assertions
+over registration, lookup, retargeting, stepping, complete list contents,
+world/player bytes and ordered lift callbacks. Cases include zero/multiple
+tics, both directions, rider overshoot, callback-before-write order, capacity
+guard-before-retarget, reverse compaction, inactive-slot retention, allocated
+inactive world records, the historical wall-tail alias and 2,000 deterministic
+generated operations. Invalid public boundaries are also checked. Production
+`sector.o` has no `animateptr` symbol; no pointer backend survives.
+
+Portable field tests pass at O0/O2 on Windows x86, Windows x64 and Linux LP64.
+They cover every supported field, packed/unaligned storage, reference rebinding,
+nulls, malformed object/field/index combinations and exact legacy wall-tail
+bytes. These tests establish the field-reference boundary, not full x64 game
+support or portable save/load. The original actor/CON regressions, all 29 v5
+map load/render checks and real attract/menu/live-return integration pass.
+
+| Corpus check | Each profile |
+|---|---|
+| Against preceding actor-state native baseline | **83/83 equal**, complete numeric/auxiliary state and exact schedules; no cosmetic mask |
+| DOS shipped corpus | 8/8 complete with exact schedules; 1 strict equal, 7 cosmetic-only |
+| DOS additional corpus | 75 exact schedules; 52 strict equal, 18 cosmetic-only and the same 5 documented original-UB deviations |
+| Actor-reference and animation-projection diagnostics | Zero mismatches, unresolved actor origins or failed animation projections |
+
+Raw captures and reports remain in
+`validation/{shipped,additional,baseline-cross}-world-refs-{debug,release}/`.
+The additional aggregates still report `failed`, retaining all five raw
+`unexplained` classifications with their existing documented UB decisions.
+No comparison omission, broader mask or new intentional gameplay deviation was
+introduced. `world-refs-controls.json` checks current source/header/build/object
+hashes, archived product hashes, object uniqueness, corpus results and the
+portable test receipts. Map evidence is
+`validation/maps-world-refs-release/map-sweep.json`.
+
+Archived products and matching common-build receipts under `obj/lameduke/`:
+
+- `lameduke32-world-refs-debug.exe`, SHA-256
+  `f2e8be3d33d5589bb288f85c4c0ac74174f1884971367d1739c2831b6d988d1d`.
+- `lameduke32-world-refs-release.exe`, SHA-256
+  `699441a0869b821f7091a50a99ae348e43e2e710dcf1e43112adc8937d2a7306`.
+- `build-world-refs-{debug,release}.json` records source/header/build hashes,
+  actual common compile/link commands and all 64 linked objects.
+
+Final world-reference test receipts are in `world-refs/check-xbzn62bp/receipt.json`
+(Windows x86 and actual-game oracle), `check-1_z34aia/receipt.json` (Windows x64)
+and `check-8jskrsgq/receipt.json` (Linux LP64). The actor and CON rerun receipts
+are `actor-state/check-4cei9dls/receipt.json` and
+`con-metadata/check-wexuii9n/receipt.json`. Raw corpus and map results are retained
+under `validation/*-world-refs-*`; the full-game pointer-width and canonical
+export gates remain in [PORTABLE_STATE.md](PORTABLE_STATE.md).
+
 ## Actor-cell reference identity
 
 Actor stores, copies and updates now maintain provenance alongside the original

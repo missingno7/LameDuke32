@@ -52,6 +52,13 @@ Actor scratch stores/copies/updates now maintain explicit identity too, with
 known references checked during raw validation and untyped legacy restores
 marked unclassified. The existing record values, allocator and simulation
 ownership are unchanged; this does not add a save format or a second VM.
+Animation targets now use explicit world kind, record index and field identity,
+with fixed-width goals/velocities. The production pointer list and pointer-taking
+animation API are removed. The raw LDV observer alone projects identities back
+to historical pointer words, including inactive slots; it never drives gameplay.
+The documented `wall[-1]` tail view has an explicit identity and codec-backed
+access rather than an arbitrary pointer fallback. This LameDuke world contract
+does not import modern Build records or change shared host services.
 Native C++ bridges and shared components retain their own headers. Debug/release
 and target-bitness profiles have separate object and executable directories;
 the selected validated product is published as `lameduke32.exe`. A stable

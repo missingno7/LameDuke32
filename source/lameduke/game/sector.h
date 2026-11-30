@@ -2,8 +2,9 @@
 #define SECTOR_H
 
 #include "records.h"
+#include "ld_animation.h"
 
-#define MAXANIMATES 512
+#define MAXANIMATES LD_ANIMATION_CAPACITY
 #define MAXANIMWALLS 256
 #define MAXSPRITES 4096
 #define MAXSECTORS 1024
@@ -71,17 +72,11 @@ extern long klabs(long value);
     "skipnegate:" \
     parm nomemory [eax];
 
-extern long animatecnt, *animateptr[MAXANIMATES];
-extern long animategoal[MAXANIMATES], animatevel[MAXANIMATES];
-extern short animatesect[MAXANIMATES];
 extern animwalltype animwall[MAXANIMWALLS];
 extern short numanimwalls;
 
 short checkcursectnums(short sn);
 short findplayer(short sn, long *d);
-void doanimations(long tics);
-short getanimationgoal(long *position);
-int setanimation(short sn, long *position, long goal, long velocity);
 void animatecamsprite(short p);
 void animatewalls(void);
 void activatewarpelevators(short i, short direction);

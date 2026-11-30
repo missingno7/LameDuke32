@@ -21,11 +21,10 @@ also have explicit wire encoding. Historical status-list save order, sprite
 insertion and post-load `updatesector` ordering remain.
 
 This removes a native-`long`/plain-`char` dependency from world records, not from
-all engine arithmetic or pointer APIs. Animation APIs still take historical
-`long *`; they must migrate to fixed-width values and typed world references
-before an LP64 game can run. Player, CON and pointer-bearing records remain
-separate work. Packed world storage also remains necessary for the documented
-historical adjacent-record compatibility views.
+all engine arithmetic or pointer APIs. Animation targets now use typed world
+references and fixed-width values as described below. Player, CON and other
+pointer-bearing records remain separate work. Packed world storage also remains
+necessary for the documented historical adjacent-record compatibility views.
 
 The production board adapter still uses the current CRT/path policy. The VFS
 cutover replaces its descriptor operations; it keeps these historical codecs.
@@ -134,8 +133,51 @@ the operand audit described above. The native save schema must retain cell
 identity explicitly, and content identity must precede reference reconstruction.
 Retire the long-lvalue/address binding when actor runtime storage migrates;
 keep the explicit store/copy/update semantics, without parallel runtime modes.
-Animation targets, player/music/quote references and full canonical export
-remain subsequent gates before the complete x64 game.
+Player/music/quote references and full canonical export remain subsequent gates
+before the complete x64 game. Animation target storage has migrated below.
+
+### Animation world references: retired pointer storage
+
+`ld_world_ref.h` defines versioned semantic IDs: object kind, record index and
+field ID, each a `uint32_t`. These are neither native addresses nor member byte
+offsets. `engine/world_ref.c` resolves sector ceiling/floor Z, wall X/Y and sprite
+X/Y/Z against supplied historical-world backing. A reference can rebind to new
+storage without changing identity. Null is the all-zero tuple; malformed kinds,
+fields and indices fail rather than becoming null or arbitrary pointers.
+
+The animation list now owns only these identities. Its old `animateptr` array,
+pointer-taking registration/lookup API and historical-long numeric list storage
+are removed. Goals, velocities and count are `int32_t`; sector numbers are
+`int16_t`. Registration and lookup compare tuples. Stepping accesses the actual
+world field through checked read/write operations. No modern world or new
+animation algorithm is substituted.
+
+Bounds use allocated world capacity, not active map counts: inactive entries
+and original references to allocated inactive records survive. The documented
+`wall[-1]` view has its own object kind, with index zero and X/Y field IDs. Its
+coordinates map to bytes 2/6 of the final allocated sector record. Codec-backed
+access preserves that exact little-endian cross-field view without depending
+on host byte order or accepting general negative-index references.
+
+Completion, reverse traversal, compaction and level reset retain historical
+inactive slots. The 511-entry registration limit is checked before retarget
+lookup, retargeting still returns `animatecnt-1`, and rider displacement uses
+the full velocity/tics delta before overshoot clamping. Lift callbacks still
+observe the old floor value before the field write. Those deterministic quirks
+remain authoritative.
+
+The LDV0001 observer synthesizes the original 512 pointer words at registration
+and every snapshot, retaining extent name, size, order and inactive entries.
+Projection refuses invalid identities or addresses wider than its 32-bit wire
+format. This validation-only view is never read by gameplay and is not a save
+relocator, runtime fallback or canonical exporter. The complete x64 game still
+requires the remaining reference migrations and canonical observation schema.
+
+Tests compare the actual production functions against separately compiled
+previous pointer-function bodies, including all list slots, world/player bytes
+and ordered callbacks. Portable field tests check rebinding, malformed inputs,
+unaligned packed fields and wall-tail bytes on ILP32, LLP64 and LP64. Evidence
+and raw-corpus comparisons are in [VALIDATION.md](VALIDATION.md).
 
 ### Remaining state/reference work
 
@@ -151,7 +193,7 @@ Do not turn it into save relocation or widen it to arbitrary words.
 | `labelcode`, compiler text/cache pointers | Compiler scratch, freed/popped after `loadefs`; not a live-world save schema. Compilation must produce the reference metadata needed after that storage disappears. |
 | `hittype[][1]` and `[4]` | Action/move references for CON actors, but also sector numbers, counters, shades, coordinates and `msx` indices for other effects. Reused/free rows may retain old values. A current sprite type alone does not prove every retained cell's origin. Reference kind must follow assignments/copies and resets; scalar writes must clear that kind. Preserve numeric values even if equal to a valid process address. |
 | `actorscrptr`, `scriptptr`, `insptr`, `parsing_actor` | Actual nullable script references. Use checked script indices and explicit null/end semantics; retain inactive/stale state that the regression profile currently observes. |
-| `animateptr` | Pointers to historical world scalar fields. Use world kind, record index and field ID, with active-range and field-width checks. A raw byte offset is insufficient if native layout changes. Audit inactive slots too; do not silently drop them from comparison. |
+| Animation targets (formerly `animateptr`) | Implemented world kind, record index and field ID, with allocated-capacity and allowed-field checks. Runtime pointer storage is retired; inactive slots remain observed through validation-only legacy projection. Full canonical wire export remains pending. |
 | `ps[].music` | A reference into the music-name tables. Encode table/row/position or another stable content reference; do not serialize the process pointer or copy a borrowed string as its identity. |
 | `user_quote` | Nullable reference into `typemessage` or the fixed quote table. Retain target identity and offset independently of text contents. |
 | Tile/framebuffer/cache/device addresses | Runtime resources. Rebuild or bind them from stable identities; they are not gameplay integers merely because the current code stores them in `long`. Renderer side effects still require the separate schedule audit. |

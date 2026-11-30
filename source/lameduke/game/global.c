@@ -13,6 +13,7 @@
 
 #include "records.h"
 #include "ld_con_metadata.h"
+#include "ld_animation.h"
 
 void inittimer(void);
 void uninittimer(void);
@@ -44,9 +45,8 @@ void scratchmarks(long x, long y, long units, unsigned char shade);
 void animatesprites(short ang);
 
 /* symbol page 2 */
-short animatesect[512];
-long *animateptr[512];
-long animategoal[512];
+int16_t animatesect[LD_ANIMATION_CAPACITY];
+int32_t animategoal[LD_ANIMATION_CAPACITY];
 struct user_defs ud;
 void draw_water_distortion(void);
 void displayrooms(short p);
@@ -144,7 +144,7 @@ long recsyncbits[16384];
 unsigned char recsynctics[16384];
 long *scriptptr;
 long reccnt;
-long animatecnt;
+int32_t animatecnt;
 unsigned long syncbits[17];
 unsigned long osyncbits[17];
 long recstat;
@@ -166,7 +166,7 @@ extern void update_ripple_tile(long tile_address);
 /* symbol page 7 */
 signed char recsyncsvel[16384];
 signed char recsyncangvel[16384];
-long animatevel[512];
+int32_t animatevel[LD_ANIMATION_CAPACITY];
 long script[LD_CON_SCRIPT_WORDS];
 char playerreadyflag[16];
 unsigned char *user_quote;
@@ -182,9 +182,6 @@ extern void qsetmode640480(void);
 extern void vscrn(short p);
 short checkcursectnums(short sn);
 short findplayer(short sn, long *d);
-void doanimations(long tics);
-short getanimationgoal(long *position);
-int setanimation(short sn, long *position, long goal, long velocity);
 void animatecamsprite(short p);
 
 /* symbol page 8 */

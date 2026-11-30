@@ -73,6 +73,7 @@ dedicated checks:
 # Opens real audio devices with a hidden test window:
 & C:\msys64\mingw64\bin\python.exe tools\build_lameduke.py --test-audio-assets D:\Games\LameDuke
 & C:\msys64\mingw64\bin\python.exe -B tools\lameduke\test_v5_io.py --assets D:\Games\LameDuke
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\test_animation_state.py
 ```
 
 ## Run
