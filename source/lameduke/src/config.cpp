@@ -24,6 +24,8 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "compat.h"
 #include "renderlayer.h"
 #include "_control.h"
+#include "input.h"
+#include "osd.h"
 #include "build.h"
 #include "cache1d.h"
 #include "keyboard.h"
@@ -48,18 +50,18 @@ extern user_defs ud;
 
 static const char keydefaults[NUMGAMEFUNCTIONS * 2][kMaxGameFuncLen] =
 {
-    "Up", "Kpad8", // Move_Forward
-    "Down", "Kpad2", // Move_Backward
+    "W", "Kpad8", // Move_Forward
+    "S", "Kpad2", // Move_Backward
     "Left", "Kpad4", // Turn_Left
     "Right", "Kpad6", // Turn_Right
-    "RCtrl", "LAlt", // Strafe
-    ",", "", // Strafe_Left
-    ".", "", // Strafe_Right
+    "LAlt", "RAlt", // Strafe
+    "A", "", // Strafe_Left
+    "D", "", // Strafe_Right
     "LShift", "RShift", // Run
-    "A", "", // Jump
-    "Z", "", // Crouch
-    "LCtrl", "", // Fire
-    "Space", "", // Open
+    "Space", "", // Jump
+    "LCtrl", "", // Crouch
+    "RCtrl", "", // Fire
+    "E", "", // Open
     "1", "", // Weapon_1
     "2", "", // Weapon_2
     "3", "", // Weapon_3
@@ -83,6 +85,59 @@ static const char keydefaults[NUMGAMEFUNCTIONS * 2][kMaxGameFuncLen] =
     "F3", "", // Scuba
     "F4", "", // Holo_Duke
     "F5", "", // Jetpack
+    "", "", // Debug_Doors
+    "", "", // Debug_Toggle: off by default; use --debug or ld_debug
+    "", "", // Debug_Warp
+    "F6", "", // Reserved_F6
+    "F10", "", // Brightness
+    "V", "", // Visibility
+    "", "", // Toggle_Sound
+    "M", "", // Toggle_Music
+    "T", "", // Send_Message
+    "K", "", // View_Player
+    "F12", "", // Screenshot
+    "Escape", "", // Menu
+    "`", "", // Show_Console
+    "F7", "", // Mouse_Aiming
+};
+
+static const char oldkeydefaults[NUMGAMEFUNCTIONS * 2][kMaxGameFuncLen] =
+{
+    "Up", "Kpad8", // Move_Forward
+    "Down", "Kpad2", // Move_Backward
+    "Left", "Kpad4", // Turn_Left
+    "Right", "Kpad6", // Turn_Right
+    "RCtrl", "", // Strafe
+    "", "", // Strafe_Left
+    "", "", // Strafe_Right
+    "LShift", "RShift", // Run
+    "A", "", // Jump
+    "Z", "", // Crouch
+    "LCtrl", "", // Fire
+    "Space", "", // Open
+    "1", "", // Weapon_1
+    "2", "", // Weapon_2
+    "3", "", // Weapon_3
+    "4", "", // Weapon_4
+    "5", "", // Weapon_5
+    "6", "", // Weapon_6
+    "PgUp", "Kpad7", // Look_Up
+    "PgDn", "Kpad1", // Look_Down
+    "Kpad0", "", // Look_Left
+    "Kpad.", "", // Look_Right
+    "Kpad5", "", // Center_View
+    "I", "", // Inventory
+    "Tab", "", // Map
+    "Kpad+", "", // Enlarge_Screen
+    "Kpad-", "-", // Shrink_Screen
+    "P", "", // Pause
+    "Enter", "KpdEnt", // Holster_Weapon
+    "C", "", // Knuckles
+    "F1", "", // Steroids
+    "F2", "", // Shield
+    "F3", "", // Scuba
+    "F4", "", // Holo_Duke
+    "F5", "", // Jetpack
     "U", "", // Debug_Doors
     "", "", // Debug_Toggle: off by default; use --debug or ld_debug
     "W", "", // Debug_Warp
@@ -96,7 +151,19 @@ static const char keydefaults[NUMGAMEFUNCTIONS * 2][kMaxGameFuncLen] =
     "F12", "", // Screenshot
     "Escape", "", // Menu
     "`", "", // Show_Console
+    "", "", // Mouse_Aiming
 };
+
+// Reference game.c reads only these five configured slots. The remaining
+// actions in oldkeydefaults use the effective fixed scans from the game.
+static constexpr struct { unsigned slot; GameFunction action; } legacyKeySlots[] =
+{
+    {0, gamefunc_Move_Forward}, {1, gamefunc_Move_Backward},
+    {2, gamefunc_Turn_Left}, {3, gamefunc_Turn_Right}, {5, gamefunc_Strafe},
+};
+static kb_scancode legacyKeys[] = {sc_UpArrow, sc_DownArrow, sc_LeftArrow, sc_RightArrow, sc_RightControl};
+static_assert(ARRAY_SIZE(legacyKeys) == ARRAY_SIZE(legacyKeySlots), "one key per legacy slot");
+bool ld_input_classic_keys;
 
 static const char *mousedefaults[MAXMOUSEBUTTONS] =
 {
@@ -204,6 +271,36 @@ void CONFIG_SetDefaultKeys(const char (*keyptr)[kMaxGameFuncLen])
         int const default1 = KB_StringToScanCode(keyptr[(i<<1)+1]);
         CONFIG_MapKey(i, default0, default1);
     }
+}
+
+static void applyKeyDefaults(bool classic)
+{
+    ld_input_classic_keys = classic;
+    CONFIG_SetDefaultKeys(classic ? oldkeydefaults : keydefaults);
+    if (classic)
+        for (unsigned i = 0; i < ARRAY_SIZE(legacyKeySlots); ++i)
+        {
+            auto const action = legacyKeySlots[i].action;
+            if (legacyKeys[i] != KeyboardKeys[action][1] || action == gamefunc_Strafe)
+                CONFIG_MapKey(action, legacyKeys[i], KeyboardKeys[action][1]);
+        }
+}
+
+static int setDefaultKeys(osdcmdptr_t parameters)
+{
+    if (parameters->numparms)
+        return OSDCMD_SHOWHELP;
+    applyKeyDefaults(!Bstrcmp(parameters->name, "ld_keys_classic"));
+    ld_input_clear();
+    return OSDCMD_OK;
+}
+
+void ld_input_register_key_defaults()
+{
+    static osdcvardata_t aim = { "ld_mouseaiming", "apply mouse Y to pitch", &aimmode, CVAR_INT, 0, 1 };
+    OSD_RegisterCvar(&aim, osdcmd_cvar_set);
+    OSD_RegisterFunction("ld_keys_default", "ld_keys_default: reset keyboard to modern defaults", setDefaultKeys);
+    OSD_RegisterFunction("ld_keys_classic", "ld_keys_classic: reset keyboard to classic defaults", setDefaultKeys);
 }
 
 static void CONFIG_SetGameControllerDefaultsStandard()
@@ -348,6 +445,17 @@ int CONFIG_ReadSetup()
         g_windowPosValid = true;
     }
 
+    int32_t classicKeys = 0;
+    CONFIG_ReadNumber("Controls", "ClassicKeys", classicKeys, 0, 1);
+    for (unsigned i = 0; i < ARRAY_SIZE(legacyKeySlots); ++i)
+    {
+        int32_t scan = legacyKeys[i];
+        CONFIG_ReadNumber("ClassicKeyDefinitions", gamefunctions[legacyKeySlots[i].action], scan, 0, 255);
+        legacyKeys[i] = *KB_ScanCodeToString(scan) ? scan : KEYUNDEFINED;
+    }
+    if (classicKeys)
+        applyKeyDefaults(true);
+
     CONFIG_ReadNumber("Controls", "UseMouse", gSetup.usemouse, 0, 1);
     CONFIG_ReadNumber("Controls", "UseJoystick", gSetup.usejoystick, 0, 1);
     CONFIG_ReadNumber("Controls", "MouseSensitivity", gSetup.mouseSensitivity, 0, 255);
@@ -407,15 +515,11 @@ void CONFIG_ImportLegacy(const char *assets)
         gSetup.music = setup[2] != 0;
         gSetup.usemouse = setup[3] != 0;
 
-        constexpr GameFunction functions[] = {
-            gamefunc_Move_Forward, gamefunc_Move_Backward, gamefunc_Turn_Left, gamefunc_Turn_Right,
-            gamefunc_Run, gamefunc_Strafe, gamefunc_Fire, gamefunc_Open, gamefunc_Jump, gamefunc_Crouch,
-            gamefunc_Look_Up, gamefunc_Look_Down, gamefunc_Map, gamefunc_View_Player,
-            gamefunc_Enlarge_Screen, gamefunc_Shrink_Screen, gamefunc_Send_Message,
-        };
-        for (int i = 0; i < ARRAY_SSIZE(functions); ++i)
-            if (*KB_ScanCodeToString(setup[6 + i]))
-                CONFIG_MapKey(functions[i], setup[6 + i], KeyboardKeys[functions[i]][1]);
+        for (unsigned i = 0; i < ARRAY_SIZE(legacyKeySlots); ++i)
+        {
+            auto const key = setup[6 + legacyKeySlots[i].slot];
+            legacyKeys[i] = *KB_ScanCodeToString(key) ? key : KEYUNDEFINED;
+        }
     }
 
     uint8_t settings[21];
@@ -520,6 +624,7 @@ bool SetupInput()
     if (CONTROL_Startup(controltype_keyboardandmouse, NULL, 120))
         return false;
     SetupGameButtons();
+    ld_input_register_key_defaults();
     CONFIG_SetupMouse();
     CONFIG_SetupJoystick();
 
@@ -592,6 +697,11 @@ void CONFIG_WriteSetup()
         SCRIPT_PutNumber(scripthandle, "Screen Setup", "WindowPosX", g_windowPos.x, FALSE, FALSE);
         SCRIPT_PutNumber(scripthandle, "Screen Setup", "WindowPosY", g_windowPos.y, FALSE, FALSE);
     }
+
+    SCRIPT_PutNumber(scripthandle, "Controls", "ClassicKeys", ld_input_classic_keys, FALSE, FALSE);
+    for (unsigned i = 0; i < ARRAY_SIZE(legacyKeySlots); ++i)
+        SCRIPT_PutNumber(scripthandle, "ClassicKeyDefinitions", gamefunctions[legacyKeySlots[i].action],
+                         legacyKeys[i], FALSE, FALSE);
 
     SCRIPT_PutNumber(scripthandle, "Controls", "UseMouse", gSetup.usemouse, FALSE, FALSE);
     SCRIPT_PutNumber(scripthandle, "Controls", "UseJoystick", gSetup.usejoystick, FALSE, FALSE);

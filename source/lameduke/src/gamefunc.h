@@ -3,6 +3,11 @@
 namespace lameduke
 {
 
+void ld_finish_enterlevel(unsigned char mode);
+bool ld_bonus_active();
+bool ld_bonus_frame(bool confirm);
+void ld_game_start_from_menu(unsigned char skill);
+
 #define LD_GAME_FUNCTIONS(X) \
     X(Move_Forward) X(Move_Backward) X(Turn_Left) X(Turn_Right) \
     X(Strafe) X(Strafe_Left) X(Strafe_Right) X(Run) \
@@ -13,7 +18,7 @@ namespace lameduke
     X(Knuckles) X(Steroids) X(Shield) X(Scuba) X(Holo_Duke) X(Jetpack) \
     X(Debug_Doors) X(Debug_Toggle) X(Debug_Warp) X(Reserved_F6) \
     X(Brightness) X(Visibility) X(Toggle_Sound) X(Toggle_Music) \
-    X(Send_Message) X(View_Player) X(Screenshot) X(Menu) X(Show_Console)
+    X(Send_Message) X(View_Player) X(Screenshot) X(Menu) X(Show_Console) X(Mouse_Aiming)
 
 enum GameFunction
 {

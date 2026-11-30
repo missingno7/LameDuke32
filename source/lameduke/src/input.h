@@ -12,10 +12,18 @@ struct MouseViewInput
 };
 
 extern int32_t MouseBias, aimmode;
+extern bool ld_input_classic_keys;
 
 void ld_input_clear();
+void ld_input_start();
+void ld_input_stop();
+void ld_input_set_movement(bool active, bool legacyClock);
+void ld_input_register_key_defaults();
 void ld_input_poll();
 void ld_input_sample(short player);
+void ld_input_set_elapsed();
+bool ld_input_keyboard_confirm();
+void ld_input_score_name(unsigned char *name, unsigned char &length, unsigned limit);
 MouseViewInput ld_input_take_mouse_view(short player);
 void ld_reset_mouse_view();
 void ld_input_local_keys(bool inGame);
