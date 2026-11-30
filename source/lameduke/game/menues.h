@@ -34,7 +34,7 @@ extern long klabs(long value);
 
 /* Ken's 1994 copybuf (BUIL0422 ENGINE.C/BUILD.C, also buil1995 PRAGMAS.H) has no modify clause; movelava's
    register allocation depends on it (kengame worker). */
-extern void copybuf(void *source, void *dest, long count);
+extern void copybuf(intptr_t source, intptr_t dest, long count);
 #pragma aux copybuf = \
     "rep movsd" \
     parm [esi] [edi] [ecx];

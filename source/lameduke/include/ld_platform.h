@@ -1,7 +1,7 @@
 #ifndef LD_PLATFORM_H
 #define LD_PLATFORM_H
 /* Native boundary for the December 1994 game, deliberately independent of
- * modern Build's incompatible world ABI. The first bootstrap is Win32/x86. */
+ * modern Build's incompatible world ABI. */
 #include <stdint.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -16,8 +16,8 @@
 #include <direct.h>
 #include "ld_audio_legacy.h"
 
+/* Historical arithmetic still uses 32-bit long on Windows. Linux LP64 needs a fixed-width migration. */
 typedef char ld_long_must_be_32[sizeof(long) == 4 ? 1 : -1];
-typedef char ld_pointer_must_be_32[sizeof(void *) == 4 ? 1 : -1];
 typedef char ld_short_must_be_16[sizeof(short) == 2 ? 1 : -1];
 #define __interrupt
 #define __far
@@ -25,7 +25,7 @@ typedef char ld_short_must_be_16[sizeof(short) == 2 ? 1 : -1];
 #define near
 #define _disable() ((void)0)
 #define _enable() ((void)0)
-#define FP_OFF(p) ((long)(intptr_t)(p))
+#define FP_OFF(p) ((intptr_t)(p))
 #ifndef O_BINARY
 #define O_BINARY _O_BINARY
 #endif

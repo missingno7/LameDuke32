@@ -3,11 +3,6 @@
 ifneq ($(PLATFORM),WINDOWS)
     $(error The LameDuke platform frontend is currently Windows-only)
 endif
-ifneq (,$(filter-out lameduke-audio lameduke-counter lameduke-host lameduke-video cleanlameduke,$(MAKECMDGOALS)))
-    ifneq ($(BITS),32)
-        $(error LameDuke world pointers are not x64-safe yet; select an i686 compiler)
-    endif
-endif
 ifneq (,$(filter-out lameduke-counter lameduke-host cleanlameduke,$(MAKECMDGOALS)))
     ifneq ($(RENDERTYPE)$(SDL_TARGET),SDL2)
         $(error LameDuke uses the shared SDL2 frontend; no Win32 fallback is built)
@@ -36,7 +31,7 @@ lameduke_includes := -I$(lameduke_root)/include -I$(lameduke_root)/engine -I$(la
 lameduke_cc = $(CC) $(lameduke_includes) $(CONLYFLAGS) $(COMMONFLAGS) $(CWARNS) $(CONLYWARNS) $(COMPILERFLAGS) $(CUSTOMOPT)
 lameduke_cflags := -std=gnu99 -g -DLAMEDUKE_NATIVE=1 -fwrapv -fcommon \
     -Wno-unknown-pragmas -Wno-implicit-function-declaration -Wno-implicit-int \
-    -Wno-int-conversion -Wno-incompatible-pointer-types \
+    -Werror=int-conversion -Werror=incompatible-pointer-types \
     -Werror=pointer-to-int-cast -Werror=int-to-pointer-cast \
     -include $(lameduke_root)/include/ld_platform.h
 

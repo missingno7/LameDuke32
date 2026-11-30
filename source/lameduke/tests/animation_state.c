@@ -41,16 +41,22 @@ static long *pointer(ld_world_ref ref)
 static void compare_list(void)
 {
     uint32_t words[512]; unsigned bad=UINT32_MAX;
+    unsigned first_wide=512;
     check(ld_animation_validate(&bad),"all active and inactive target identities valid");
-    check(ld_animation_legacy_words(words,&bad),"complete legacy observation available");
     check(animatecnt==oracle_animatecnt,"list count");
     check(!memcmp(animategoal,oracle_animategoal,sizeof(animategoal)),"all goals including inactive");
     check(!memcmp(animatevel,oracle_animatevel,sizeof(animatevel)),"all velocities including inactive");
     check(!memcmp(animatesect,oracle_animatesect,sizeof(animatesect)),"all sectors including inactive");
     for (unsigned i=0;i<512;++i) {
-        check(words[i]==(uintptr_t)oracle_animateptr[i],"all pointer words including inactive");
+        if (first_wide==512 && (uintptr_t)oracle_animateptr[i]>UINT32_MAX)
+            first_wide=i;
         check(pointer(ld_animation_target(i))==oracle_animateptr[i],"target identity projects to old field");
     }
+    int legacy=ld_animation_legacy_words(words,&bad);
+    check(legacy==(first_wide==512),"legacy observation requires 32-bit addresses");
+    check(legacy || bad==first_wide,"legacy observation reports first wide address");
+    for (unsigned i=0;i<first_wide;++i)
+        check(words[i]==(uintptr_t)oracle_animateptr[i],"legacy pointer word including inactive");
 }
 static int start(ld_world_ref ref,int32_t goal,int32_t speed)
 {
@@ -100,7 +106,7 @@ static void reset(void)
 }
 int main(void)
 {
-    check(sizeof(long)==4 && sizeof(void *)==4,"raw oracle is deliberately x86 only");
+    check(sizeof(long)==4,"legacy arithmetic uses 32-bit long");
     reset();
     ld_world_ref floor=ld_sector_ref(0,LD_WORLD_FLOOR_Z), ceiling=ld_sector_ref(0,LD_WORLD_CEILING_Z);
     check(start(floor,10,6)==0,"first slot"); step(0); step(1); step(1);

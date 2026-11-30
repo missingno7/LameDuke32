@@ -3,7 +3,7 @@
 #include "ld_runtime.h"
 #include "build.h"
 
-extern int loadboard(char *, long *, long *, long *, short *, short *);
+extern int loadboard(char *, int32_t *, int32_t *, int32_t *, short *, short *);
 extern int saveboard(char *, long *, long *, long *, short *, short *);
 int ld_sound_enabled;
 
@@ -45,15 +45,16 @@ int main(int argc, char **argv)
         char input[32],output[64];
         snprintf(input,sizeof(input),"%s.MAP",maps[n]);
         snprintf(output,sizeof(output),"roundtrip-%s.MAP",maps[n]);
-        long x,y,z; short angle,sect;
+        int32_t x,y,z; short angle,sect;
         check(loadboard(input,&x,&y,&z,&angle,&sect)==0,input);
         short sectors=numsectors,walls=numwalls,extras=numextras;
         memcpy(saved_sectors,sector,sizeof(saved_sectors));
         memcpy(saved_walls,wall,sizeof(saved_walls));
         memcpy(saved_extras,extra,sizeof(saved_extras));
         unsigned sprites=collect(saved_sprites);
-        check(saveboard(output,&x,&y,&z,&angle,&sect)==0,"save original world");
-        long ax,ay,az; short aa,as;
+        long save_x=x, save_y=y, save_z=z;
+        check(saveboard(output,&save_x,&save_y,&save_z,&angle,&sect)==0,"save original world");
+        int32_t ax,ay,az; short aa,as;
         /* Explicit read of the test's output overlay; source assets stay read-only. */
         char path[4096]; snprintf(path,sizeof(path),"%s/%s",argv[2],output);
         check(loadboard(path,&ax,&ay,&az,&aa,&as)==0,"reload saved world");
@@ -66,7 +67,7 @@ int main(int argc, char **argv)
               "all sprite records (historical save orders by status)");
     }
     uint8_t bad[66]={5};
-    long x,y,z; short a,s;
+    int32_t x,y,z; short a,s;
     char bad_path[4096]; snprintf(bad_path,sizeof(bad_path),"%s/invalid-v5.map",argv[2]);
     for (unsigned length=0; length<26; ++length) {
         write_fixture(bad,length);

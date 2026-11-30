@@ -21,7 +21,7 @@ struct player_struct {
     short i;                            /* 00 APLAYER sprite (statnum 10) */
     long dimensionmode;                 /* 02 2 = 2D map, 3 = 3D view (Ken) */
     long zoom;                          /* 06 2D map zoom, 48..4096, reset 768 (Ken) */
-    long posx, posy, posz;              /* 0a eye position; player sprite z = posz + (36 << 8) */
+    int32_t posx, posy, posz;              /* 0a eye position; player sprite z = posz + (36 << 8) */
     long horiz;                         /* 16 view pitch, 100 = level, 0..199 */
     long oposx, oposy, oposz;           /* 1a previous-tick position */
     long poszv;                         /* 26 vertical velocity (Ken's hvel) */

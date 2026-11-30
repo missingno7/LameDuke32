@@ -18,7 +18,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--assets',required=True,type=Path)
     parser.add_argument('--cc',default='C:/msys64/mingw32/bin/gcc.exe' if os.name=='nt' else 'cc')
-    parser.add_argument('--codec-only',action='store_true',help='no historical x86 world; supports LLP64/LP64')
+    parser.add_argument('--codec-only',action='store_true',help='skip the Windows game integration; supports LLP64/LP64')
     args=parser.parse_args()
     assets=args.assets.resolve()
     cc=Path(shutil.which(args.cc) or args.cc).resolve()
@@ -39,8 +39,9 @@ def main():
                  ROOT/'source/lameduke/engine/v5_io.c','-o',exe])
             print(run([exe,*(assets/(name+'.MAP') for name in MAPS)]).strip(),flush=True)
     if not args.codec_only:
-        if not subprocess.check_output([cc,'-dumpmachine'],text=True).startswith('i686-'):
-            parser.error('production world still requires i686; use --codec-only for host ABI checks')
+        machine=subprocess.check_output([cc,'-dumpmachine'],text=True).strip()
+        if not machine.startswith(('i686-', 'x86_64-')) or 'mingw' not in machine:
+            parser.error('production world requires MinGW-w64; use --codec-only for host ABI checks')
         for release in (False,True):
             plan=native_build.build(str(cc),release,8,'lameduke-objects',{'PRETTY_OUTPUT':'0'})
             obj=out/('board-'+str(int(release))+'.o')

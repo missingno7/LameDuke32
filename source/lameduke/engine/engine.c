@@ -80,15 +80,16 @@ static long globalposx, globalposy, globalposz, globalhoriz, dahorizbak;
 static short globalang, globalcursectnum;
 static long globalpal, globalpalwritten, cosglobalang, singlobalang;
 
-long asm1, asm2, asm3, asm4;
+intptr_t asm1, asm2, asm3, asm4;
 char globalxshift, globalyshift;
 long globalxpanning, globalypanning, globalshade;
 short globalpicnum, globalshiftval;
-long globalzd, globalbufplc, globalyscale, globalorientation;
+long globalzd, globalyscale, globalorientation;
+intptr_t globalbufplc;
 long globalx1, globaly1, globalx2, globaly2, globalzx;
 
 long page;
-#define chainoffset (0xa0000L+(page<<14))
+#define chainoffset ((intptr_t)(0xa0000L+(page<<14)))
 
 static char vesapageshift, curpag = 0, tsengdriver = 0;
 static long ooption0, stereopage, stereofps = 0;
@@ -97,7 +98,8 @@ static long curbrightness = 0;
 
 static short sectorborder[256], sectorbordercnt;
 static char *screen = NULL, tablesloaded = 0;
-long frameplace, pageoffset, ydim16, qsetmode = 0;
+intptr_t frameplace;
+long pageoffset, ydim16, qsetmode = 0;
 long startposx, startposy, startposz;
 short startang, startsectnum;
 short pointhighlight, linehighlight, highlightcnt;
@@ -207,7 +209,7 @@ int deletespritesect(short);
 int deletespritestat(short);
 int changespritesect(short, short);
 int lastwall(short);
-int clipmove(long *, long *, long *, short *, long, long, long, long, long, char);
+int clipmove(int32_t *, int32_t *, int32_t *, short *, long, long, long, long, long, char);
 void getcliplines(long, long, long, long, long, short, long, long, long, char);
 int addclipline(long, long, long, long, short);
 void setbrightness(char);
@@ -262,10 +264,10 @@ drawrooms(long daposx, long daposy, long daposz,
 		}
 	}
 
-	clearbuf((long)(&gotsector[0]),(long)((numsectors+31)>>5),0L);
-	copybuf((long)(&startumost[0]),(long)(&umost[0]),xdimen);
-	copybuf((long)(&startdmost[0]),(long)(&dmost[0]),xdimen);
-	clearbuf((long)(&swall[0]),(long)xdimen,0x7fffffff);
+	clearbuf(FP_OFF(&gotsector[0]),(long)((numsectors+31)>>5),0L);
+	copybuf(FP_OFF(&startumost[0]),FP_OFF(&umost[0]),xdimen);
+	copybuf(FP_OFF(&startdmost[0]),FP_OFF(&dmost[0]),xdimen);
+	clearbuf(FP_OFF(&swall[0]),(long)xdimen,0x7fffffff);
 
 	updatesector(globalposx,globalposy,&globalcursectnum);
 
@@ -276,7 +278,7 @@ drawrooms(long daposx, long daposy, long daposz,
 
 	while ((numbunches > 0) && (numhits > 0))
 	{
-		clearbuf((long)(&enginetempbuf[0]),(long)((numbunches+3)>>2),0L);
+		clearbuf(FP_OFF(&enginetempbuf[0]),(long)((numbunches+3)>>2),0L);
 		enginetempbuf[0] = 1;
 
 		closest = 0;              //Almost works, but not quite :(
@@ -578,7 +580,7 @@ void calcwalls(short bunch)
 		andwstat1 &= wallmost(uplc,(long)z,z1-globalposz);
 		andwstat2 &= wallmost(dplc,(long)z,z2-globalposz);
 
-		qinterpolate((long)(&swall[xb1[z]]),xb2[z]-xb1[z],hplc,hinc);
+		qinterpolate(FP_OFF(&swall[xb1[z]]),xb2[z]-xb1[z],hplc,hinc);
 
 		if (searchit != 2) continue;
 		if ((searchx < xb1[z]) || (searchx > xb2[z])) continue;
@@ -996,7 +998,7 @@ void drawalls(short bunch)
 					//ddplc = (globalhoriz<<16)+mulscale(swall[xb1[z]],templong,8);
 					//if (xb2[z] > xb1[z])
 					//   ddinc = mulscale((swall[xb2[z]]-swall[xb1[z]])/(xb2[z]-xb1[z]),templong,8);
-					//qinterpolatedown16((long)(&dwall[xb1[z]]),xb2[z]-xb1[z],ddplc,ddinc);
+					//qinterpolatedown16(FP_OFF(&dwall[xb1[z]]),xb2[z]-xb1[z],ddplc,ddinc);
 
 					wallmost(dwall,(long)z,templong);
 
@@ -1523,11 +1525,14 @@ void wallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lwal)
 	long x, xinc, xinc3, startx, xnice, ynice;
 
 	long y1v, y2v;                           //vline1
-	long vplc, vinc, bufplc, palookupoffs;
+	long vplc, vinc;
+	intptr_t bufplc, palookupoffs;
 
 	long y1ve[4], y2ve[4], shade, bad;       //vline4
-	long vplce[4], vince[4], palookupoffse[4], bufplce[4];
-	long u1, u4, d4, d1, dax, z, oldp, p, linum;
+	long vplce[4], vince[4];
+	intptr_t palookupoffse[4], bufplce[4];
+	long u1, u4, d4, d1, dax, z, linum;
+	intptr_t oldp, p;
 
 	if ((tilesizx[globalpicnum] <= 0) || (tilesizy[globalpicnum] <= 0)) return;
 	if ((uwal[x1] > ybot) && (uwal[x2] > ybot)) return;
@@ -1647,7 +1652,7 @@ void wallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lwal)
 							p = mul320(u4+1)+x+frameplace+viewoffset;
 						else
 							p = mul640(u4+1)+x+frameplace+viewoffset;
-						p = vlineasm4((long)(&vplce[0]),(long)(&vince[0]),((d4-u4)<<8)-256+globalshiftval,(long)(&bufplce[0]),(long)(&palookupoffse[0]),p);
+						p = vlineasm4(vplce,vince,((d4-u4)<<8)-256+globalshiftval,bufplce,palookupoffse,p);
 					}
 
 						//Draw 1 pixel at a time for bottom
@@ -1715,11 +1720,14 @@ void maskwallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lw
 	long x, xinc, xinc3, startx, xnice, ynice;
 
 	long y1v, y2v;                           //vline1
-	long vplc, vinc, bufplc, palookupoffs;
+	long vplc, vinc;
+	intptr_t bufplc, palookupoffs;
 
 	long y1ve[4], y2ve[4], shade, bad;       //vline4
-	long vplce[4], vince[4], palookupoffse[4], bufplce[4];
-	long u1, u4, d4, d1, dax, z, oldp, p, linum;
+	long vplce[4], vince[4];
+	intptr_t palookupoffse[4], bufplce[4];
+	long u1, u4, d4, d1, dax, z, linum;
+	intptr_t oldp, p;
 
 	if ((tilesizx[globalpicnum] <= 0) || (tilesizy[globalpicnum] <= 0))
 		return;
@@ -1849,7 +1857,7 @@ void maskwallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lw
 							p = mul320(u4+1)+x+frameplace+viewoffset;
 						else
 							p = mul640(u4+1)+x+frameplace+viewoffset;
-						p = mvlineasm4((long)(&vplce[0]),(long)(&vince[0]),((d4-u4-1)<<8)+globalshiftval,(long)(&bufplce[0]),(long)(&palookupoffse[0]),p);
+						p = mvlineasm4(vplce,vince,((d4-u4-1)<<8)+globalshiftval,bufplce,palookupoffse,p);
 					}
 
 						//Draw 1 pixel at a time for bottom
@@ -2021,7 +2029,7 @@ loadpalette()
 					{
 						initcache();
 						cachesize -= 65536L;
-						transluc = (char *)(FP_OFF(pic)+cachesize);
+						transluc = pic+cachesize;
 						fixtransluscence(FP_OFF(pic)+cachesize);
 						translucloaded = 1;
 					}
@@ -2038,7 +2046,7 @@ loadpalette()
 			{
 				initcache();
 				cachesize -= (numpalookups<<8);
-				palookup[0] = (char *)(FP_OFF(pic)+cachesize);
+				palookup[0] = pic+cachesize;
 			}
 
 			globalpal = 0;
@@ -2080,7 +2088,8 @@ void setgamemode()
 void hline (long xl, long xr, long yp, short sectnum)
 {
 	// COMPILER_STEERED: Watcom stack-home order for r and xr.
-	long y, p, r, x, temp, xinc, yinc, tempx, tempy, shade;
+	long y, r, x, temp, xinc, yinc, tempx, tempy, shade;
+	intptr_t p;
 
 	if (xl > xr) return;
 	if (yp == globalhoriz-1)
@@ -2148,7 +2157,8 @@ void hline (long xl, long xr, long yp, short sectnum)
 void transmaskvline (long x)
 {
 	short y1v, y2v;
-	long vplc, vinc, p, bufplc, palookupoffs, linum, shade;
+	long vplc, vinc, linum, shade;
+	intptr_t p, bufplc, palookupoffs;
 
 	if ((x < 0) || (x >= xdimen) || (swall[x] <= 4L)) return;
 
@@ -2206,7 +2216,7 @@ void initengine()
         ld_fatal("Native software display returned no framebuffer.");
         return;
     }
-    frameplace = (long)screen;
+    frameplace = FP_OFF(screen);
     setvlinebpl(320);
 
     loadtables();
@@ -2222,9 +2232,10 @@ void initengine()
             horizlookup[i] = 65536 / (i-511);
     for(i=0;i<MAXPALOOKUPS;i++)
         palookup[i] = NULL;
-    clearbuf((long)(&waloff[0]),(long)MAXTILES,0xffffffff);
-    clearbuf((long)(&show2dsprite[0]),(long)((MAXSPRITES+3)>>5),0L);
-    clearbuf((long)(&show2dwall[0]),(long)((MAXWALLS+3)>>5),0L);
+    for (i = 0; i < MAXTILES; i++)
+        waloff[i] = -1;
+    clearbuf(FP_OFF(&show2dsprite[0]),(long)((MAXSPRITES+3)>>5),0L);
+    clearbuf(FP_OFF(&show2dwall[0]),(long)((MAXWALLS+3)>>5),0L);
     automapping = 0;
     pointhighlight = -1;
     linehighlight = -1;
@@ -2235,7 +2246,7 @@ void initengine()
     resettiming();
     capturecount = 0;
     visibility = 13;
-    clearbuf((long)(&keystatus[0]),64L,0L);
+    clearbuf(FP_OFF(&keystatus[0]),64L,0L);
     page = 0;
     loadpalette();
     setbrightness((char)curbrightness);
@@ -2330,14 +2341,14 @@ allocache (short tilenume)
 	}
 
 	cachelist[cachelistend] = tilenume;
-	cachelistoffs[cachelistend] = waloff[tilenume];
+	cachelistoffs[cachelistend] = (long)waloff[tilenume]; /* Still a cache-relative offset. */
 	cachelistend = ((cachelistend+1)&(MAXTILES-1));
 
 	if (waloff[tilenume] != -1)
 		waloff[tilenume] += FP_OFF(pic);
 }
 
-allocatepermanenttile(short tilenume, long xsiz, long ysiz)
+intptr_t allocatepermanenttile(short tilenume, long xsiz, long ysiz)
 {
 	long i, j, x, y, totsiz;
 
@@ -2452,7 +2463,7 @@ loadpics(char *filename)
 	}
 	while (k != numtilefiles);
 
-	clearbuf((long)(&gotpic[0]),(long)(MAXTILES>>5),0L);
+	clearbuf(FP_OFF(&gotpic[0]),(long)(MAXTILES>>5),0L);
 
 	cachesize = artsize;
 	while ((pic = (char *)malloc(cachesize)) == NULL)
@@ -2876,7 +2887,7 @@ copytilepiece(long tilenume1, long sx1, long sy1, long xsiz, long ysiz,
 
 printext(long x, long y, char buffer[42], short tilenum, char invisiblecol)
 {
-	long p, startp, bufplc;
+	intptr_t p, startp, bufplc;
 	char *ptr, ch, plane;
 	unsigned char dat;
 	short i, dax, day, theyinc;
@@ -3106,7 +3117,7 @@ void drawmaskwall(short damaskwallcnt)
 
 	wallmost(uwall,z,z1-globalposz);
 	wallmost(dwall,z,z2-globalposz);
-	qinterpolate((long)(&swall[xb1[z]]),xb2[z]-xb1[z],hplc,hinc);
+	qinterpolate(FP_OFF(&swall[xb1[z]]),xb2[z]-xb1[z],hplc,hinc);
 
 	globalorientation = (long)wall[wallnum].cstat;
 	globalpicnum = wall[wallnum].overpicnum;
@@ -3190,7 +3201,8 @@ void drawsprite (long xb, long yp, short tilenum, short spritenum, char dapalnum
 	long um, dm, startum, startdm, das, sectnum;
 	long siz, xsiz, ysiz, xoff, yoff, xspan, yspan, templong;
 	long x1, y1, x2, y2, lx, rx, dalx2, darx2, i, j, k, x, linum, linuminc;
-	long yplc, yinc, p, tileoffs, bufplc, palookupoffs;
+	long yplc, yinc;
+	intptr_t p, tileoffs, bufplc, palookupoffs;
 	long z, z1, z2, xp1, yp1, xp2, yp2;        //Mask-type wall variables...
 	long xs, ys, xpos, ypos, xv, yv, top, topinc, bot, botinc, hplc, hinc;
 	long templong1;
@@ -3510,7 +3522,7 @@ void drawsprite (long xb, long yp, short tilenum, short spritenum, char dapalnum
 
 		wallmost(uwall,(long)(MAXWALLSB-1),z1-globalposz);
 		wallmost(dwall,(long)(MAXWALLSB-1),z2-globalposz);
-		qinterpolate((long)(&swall[xb1[MAXWALLSB-1]]),xb2[MAXWALLSB-1]-xb1[MAXWALLSB-1],hplc,hinc);
+		qinterpolate(FP_OFF(&swall[xb1[MAXWALLSB-1]]),xb2[MAXWALLSB-1]-xb1[MAXWALLSB-1],hplc,hinc);
 
 		for(x=xb1[MAXWALLSB-1];x<=xb2[MAXWALLSB-1];x++)
 		{
@@ -3965,7 +3977,8 @@ ceilspritescan (long lx, long rx)
 
 void ceilspritehline (long x1, long x2, long y)
 {
-	long v, a, b, bx, by, x, xend, bxinc, byinc, p;
+	long v, a, b, bx, by, x, xend, bxinc, byinc;
+	intptr_t p;
 
 	//x = x1 + (x2-x1)t + (y1-y2)u  ³  x = 160v
 	//y = y1 + (y2-y1)t + (x2-x1)u  ³  y = (scrx-160)v
@@ -3984,8 +3997,8 @@ void ceilspritehline (long x1, long x2, long y)
 
 	if (option[0] == 0)
 	{
-		bxinc = asm1; asm1 <<= 2;
-		byinc = asm2; asm2 <<= 2;
+		bxinc = ld_i32(ld_u32(asm1)); asm1 = ld_i32(ld_u32(asm1) << 2);
+		byinc = ld_i32(ld_u32(asm2)); asm2 = ld_i32(ld_u32(asm2) << 2);
 		x1 += viewoffset; x2 += viewoffset;
 		p = mul80(y)+0xa0000+(page<<14);
 
@@ -4049,8 +4062,9 @@ void ceilspritehline (long x1, long x2, long y)
 void overwritesprite (long thex, long they, short tilenum, signed char shade, char orientation, char dapalnum)
 {
 	char *ptr;
-	long xsiz, ysiz, i, x, x1, y1, x2, y2, p, tileoffs;
-	long lm, rm, um, dm, palookupoffs, yoffs, yince;
+	long xsiz, ysiz, i, x, x1, y1, x2, y2;
+	intptr_t p, tileoffs, palookupoffs;
+	long lm, rm, um, dm, yoffs, yince;
 
 	if ((tilesizx[tilenum] <= 0) || (tilesizy[tilenum] <= 0))
 		return;
@@ -4159,9 +4173,9 @@ void overwritesprite (long thex, long they, short tilenum, signed char shade, ch
 		if (dm > um)
 		{
 			if ((orientation&4) > 0)
-				tvlineasm1(yince,palookupoffs,(((long)(dm-um-1))<<8)+24,0L,(long)ptr,p);
+				tvlineasm1(yince,palookupoffs,(((long)(dm-um-1))<<8)+24,0L,FP_OFF(ptr),p);
 			else
-				mvlineasm1(yince,palookupoffs,(((long)(dm-um-1))<<8)+24,0L,(long)ptr,p);
+				mvlineasm1(yince,palookupoffs,(((long)(dm-um-1))<<8)+24,0L,FP_OFF(ptr),p);
 		}
 	}
 
@@ -4170,9 +4184,11 @@ void overwritesprite (long thex, long they, short tilenum, signed char shade, ch
 void permanentwritesprite (long thex, long they, short tilenum, signed char shade,
 							 long cx1, long cy1, long cx2, long cy2)
 {
-	long xsiz, ysiz, x, y, x1, y1, x2, y2, p, tileoffs, bufplc;
-	long lm, rm, um, dm, z, vplce[4], vince[4], palookupoffse[4], bufplce[4];
-	long dapage, danumpages, palookupoffs, plane;
+	long xsiz, ysiz, x, y, x1, y1, x2, y2;
+	intptr_t p, tileoffs, bufplc, palookupoffs;
+	long lm, rm, um, dm, z, vplce[4], vince[4];
+	intptr_t palookupoffse[4], bufplce[4];
+	long dapage, danumpages, plane;
 
 	if ((tilesizx[tilenum] <= 0) || (tilesizy[tilenum] <= 0))
 		return;
@@ -4238,7 +4254,7 @@ void permanentwritesprite (long thex, long they, short tilenum, signed char shad
 					vplce[1] = 0;
 					vplce[2] = 0;
 					vplce[3] = 0;
-					mvlineasm4((long)(&vplce[0]),(long)(&vince[0]),((dm-um-1)<<8)+24,(long)(&bufplce[0]),(long)(&palookupoffse[0]),p);
+					mvlineasm4(vplce,vince,((dm-um-1)<<8)+24,bufplce,palookupoffse,p);
 					p += 4;
 					x += 16;
 				}
@@ -4277,7 +4293,7 @@ void permanentwritesprite (long thex, long they, short tilenum, signed char shad
 				vplce[1] = 0;
 				vplce[2] = 0;
 				vplce[3] = 0;
-				mvlineasm4((long)(&vplce[0]),(long)(&vince[0]),((dm-um-1)<<8)+24,(long)(&bufplce[0]),(long)(&palookupoffse[0]),p);
+				mvlineasm4(vplce,vince,((dm-um-1)<<8)+24,bufplce,palookupoffse,p);
 				p += 4;
 				x += 4;
 			}
@@ -4305,9 +4321,10 @@ void grouvline (long xscr, long d1, long d2, short sectnum)
 	short index;
 	long pinc;
 	short dir[2];
-	long dinc[2], grid[2], p, lastdist;
+	long dinc[2], grid[2], lastdist;
+	intptr_t p, heibufoffs, tilebufoffs;
 	long gx, gy, incr[2], tempx, tempy, x1, y1, y2, x2, sty, stx, cnt, dend;
-	long zoffs, heibufoffs, tilebufoffs, they, um, dm, zx, dat, col;
+	long zoffs, they, um, dm, zx, dat, col;
 
 	d1 >>= 6;
 	d2 >>= 6;
@@ -4482,7 +4499,8 @@ setsprite(short spritenum, long newx, long newy, long newz)
 
 movesprite(short spritenum, long xchange, long ychange, long zchange, long walldist, long ceildist, long flordist, char cliptype, long numtics)
 {
-	long daz, templong;
+	int32_t daz;
+	long templong;
 	short retval, dasectnum;
 
 	dasectnum = sprite[spritenum].sectnum;
@@ -4785,8 +4803,11 @@ cansee(long xs, long ys, long zs, short sectnums, long xe, long ye, long ze, sho
 	{
 		dasector = clipsectorlist[tempshortcnt];
 
-		startwall = sector[dasector].wallptr;
-		endwall = startwall + sector[dasector].wallnum - 1;
+		/* A player outside the map can supply sector -1. Preserve the
+		 * original packed sprite-tail view when traversing that endpoint. */
+		const struct sectortype *current = ld_legacy_sector(dasector);
+		startwall = current->wallptr;
+		endwall = startwall + current->wallnum - 1;
 		for(z=startwall;z<=endwall;z++)
 		{
 			x1 = wall[z].x;
@@ -4802,8 +4823,8 @@ cansee(long xs, long ys, long zs, short sectnums, long xe, long ye, long ze, sho
 				}
 				else
 				{
-					if (intz <= sector[dasector].ceilingz) return(0);
-					if (intz >= sector[dasector].floorz) return(0);
+					if (intz <= current->ceilingz) return(0);
+					if (intz >= current->floorz) return(0);
 					if (intz <= sector[nextsector].ceilingz) return(0);
 					if (intz >= sector[nextsector].floorz) return(0);
 
@@ -5237,7 +5258,7 @@ lastwall(short point)
 
 void keepaway(long *x, long *y, short clipwall);
 
-clipmove (long *x, long *y, long *z, short *sectnum,
+int clipmove (int32_t *x, int32_t *y, int32_t *z, short *sectnum,
 			 long xvect, long yvect,
 			 long walldist, long ceildist, long flordist, char cliptype)
 {
@@ -5664,7 +5685,7 @@ void updatesector(long x, long y, short *sectnum)
 	*sectnum = -1;
 }
 
-rotatepoint(long xpivot, long ypivot, long x, long y, short daang, long *x2, long *y2)
+void rotatepoint(long xpivot, long ypivot, long x, long y, short daang, int32_t *x2, int32_t *y2)
 {
 	long dacos, dasin;
 
@@ -6627,7 +6648,7 @@ wallmost(long *mostbuf, long w, long z)
 				}
 				yinc = (yy-y) / (xcross-xb1[w]+1);
 				y += (globalhoriz<<16);
-				qinterpolatedown16((long)(&mostbuf[xb1[w]]),xcross-xb1[w],y,yinc);
+				qinterpolatedown16(FP_OFF(&mostbuf[xb1[w]]),xcross-xb1[w],y,yinc);
 			}
 			for(x=xcross+1;x<=xb2[w];x++) mostbuf[x] = ytop;
 		}
@@ -6644,7 +6665,7 @@ wallmost(long *mostbuf, long w, long z)
 				}
 				yinc = (yy-y) / (xb2[w]-xcross+1);
 				y += (globalhoriz<<16);
-				qinterpolatedown16((long)(&mostbuf[xcross]),xb2[w]-xcross,y,yinc);
+				qinterpolatedown16(FP_OFF(&mostbuf[xcross]),xb2[w]-xcross,y,yinc);
 			}
 			for(x=xb1[w];x<xcross;x++) mostbuf[x] = ytop;
 		}
@@ -6672,7 +6693,7 @@ wallmost(long *mostbuf, long w, long z)
 				}
 				yinc = (yy-y) / (xcross-xb1[w]+1);
 				y += (globalhoriz<<16);
-				qinterpolatedown16((long)(&mostbuf[xb1[w]]),xcross-xb1[w],y,yinc);
+				qinterpolatedown16(FP_OFF(&mostbuf[xb1[w]]),xcross-xb1[w],y,yinc);
 			}
 			for(x=xcross+1;x<=xb2[w];x++) mostbuf[x] = ybot;
 		}
@@ -6689,7 +6710,7 @@ wallmost(long *mostbuf, long w, long z)
 				}
 				yinc = (yy-y) / (xb2[w]-xcross+1);
 				y += (globalhoriz<<16);
-				qinterpolatedown16((long)(&mostbuf[xcross]),xb2[w]-xcross,y,yinc);
+				qinterpolatedown16(FP_OFF(&mostbuf[xcross]),xb2[w]-xcross,y,yinc);
 			}
 			for(x=xb1[w];x<xcross;x++) mostbuf[x] = ybot;
 		}
@@ -6706,7 +6727,7 @@ wallmost(long *mostbuf, long w, long z)
 	}
 	yinc = (yy-y) / (xb2[w]-xb1[w]+1);
 	y += (globalhoriz<<16);
-	qinterpolatedown16((long)(&mostbuf[xb1[w]]),xb2[w]-xb1[w],y,yinc);
+	qinterpolatedown16(FP_OFF(&mostbuf[xb1[w]]),xb2[w]-xb1[w],y,yinc);
 
 	return(bad);
 }
@@ -6718,12 +6739,13 @@ rotatesprite(long sx, long sy, long z, short a, short picnum)
 	long startu, startv, u, v, du, dv;
 	short tilewidth, tileheight, count;
 	long i, lastx, x, column;
-	long pitch, p;
+	long pitch;
+	intptr_t p, bufplc, buf;
 	long widthcos, heightsin;
 	long voffset, dx, t, k;
 	long y1, y2, yoffs;
 	long umin, umax, vmin, vmax;
-	long bufplc, buf, stride, step;
+	long stride, step;
 	long gx, gy, projectx, projecty;
 	long sinang, cosang, xstep, ystep;
 	long xoff, yoff, xsiz, ysiz;
@@ -6894,15 +6916,15 @@ void makepalookup(long palnum, char *remapbuf, signed char r, signed char g, sig
 		{
 			initcache();
 			cachesize -= (numpalookups<<8);
-			palookup[palnum] = (char *)(FP_OFF(pic)+cachesize);
+			palookup[palnum] = pic+cachesize;
 		}
 	}
 	if ((r|g|b) == 0)
 	{
 		for(i=0;i<256;i++)
 		{
-			ptr = (char *)(FP_OFF(palookup[0])+remapbuf[i]);
-			ptr2 = (char *)(FP_OFF(palookup[palnum])+i);
+			ptr = palookup[0]+remapbuf[i];
+			ptr2 = palookup[palnum]+i;
 			for(j=0;j<numpalookups;j++)
 			{
 				*ptr2 = *ptr;
@@ -6917,7 +6939,7 @@ void makepalookup(long palnum, char *remapbuf, signed char r, signed char g, sig
 		{
 			/* COMPILER_STEERED. Keep the doubled palette index as the first addend. */
 			palidx = ((remapbuf[i]&255)<<1)+(remapbuf[i]&255);
-			ptr2 = (char *)(FP_OFF(palookup[palnum])+i);
+			ptr2 = palookup[palnum]+i;
 			for(j=0;j<numpalookups;j++)
 			{
 				/* COMPILER_STEERED. Use a signed channel difference before each division. */
@@ -7004,12 +7026,12 @@ stereoblit(long dastereopage, char *stereobuf)
 	{
 		if (dastereopage == 0)
 		{
-			outp(0x3d4,0x35); outp(0x3d5,page+0); copybuf(stereobuf+stereopixelwidth,0xa0000,64000>>2);
+			outp(0x3d4,0x35); outp(0x3d5,page+0); copybuf(FP_OFF(stereobuf+stereopixelwidth),0xa0000,64000>>2);
 		}
 		else
 		{
-			outp(0x3d4,0x35); outp(0x3d5,page+1); copybuf(stereobuf,0xa4000,49152>>2);
-			outp(0x3d4,0x35); outp(0x3d5,page+2); copybuf(stereobuf+49152,0xa0000,14848>>2);
+			outp(0x3d4,0x35); outp(0x3d5,page+1); copybuf(FP_OFF(stereobuf),0xa4000,49152>>2);
+			outp(0x3d4,0x35); outp(0x3d5,page+2); copybuf(FP_OFF(stereobuf+49152),0xa0000,14848>>2);
 		}
 	}
 	else
@@ -7048,7 +7070,7 @@ setredbluepalette()
 	{
 		dist = palette[i*3]+palette[i*3+1]+palette[i*3+2];
 		dist >>= 1;
-		ptr = (char *)(FP_OFF(palookup[0])+i);
+		ptr = palookup[0]+i;
 		for(j=0;j<32;j++)
 		{
 			daval = ((dist*(31-j))>>7);

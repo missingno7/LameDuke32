@@ -56,7 +56,7 @@ extern unsigned char keys[17];
 extern volatile unsigned char keystatus[256];
 extern long turn_velocity, strafe_velocity, forward_velocity;
 extern char tempbuf[];
-extern long frameplace;
+extern intptr_t frameplace;
 extern short screenpeek;
 extern short myconnectindex;
 extern short tilesizx[4096];
@@ -96,7 +96,8 @@ extern short connecthead, connectpoint2[], randomstash;
 extern short camerasprite, camsprite, gamepaused, numplayers, numsectors, numwalls;
 extern unsigned char show2dsprite[512], show2dwall[1024];
 extern unsigned char parallaxtype, visibility, option[];
-extern long waloff[4096], totalclock, lockclock, randomseed;
+extern intptr_t waloff[4096];
+extern long totalclock, lockclock, randomseed;
 extern short numanimwalls, tilesizy[4096];
 
 extern long krand(void);
@@ -120,14 +121,14 @@ extern void operatesectors(short sect, short i);
 extern void activatewarpelevators(short i, short direction);
 extern void spritesound(long sound, short i);
 extern void stopsound(long sound);
-extern void rotatepoint(long x, long y, long pivot_x, long pivot_y, long ang,
-    long *result_x, long *result_y);
+extern void rotatepoint(long pivotx, long pivoty, long x, long y, short angle,
+    int32_t *outx, int32_t *outy);
 /* COMPILER_STEERED: wall indices reach EBX at their promoted width. */
 extern int clipinsidebox();
 extern int cansee(long x1, long y1, long z1, short sect1,
     long x2, long y2, long z2, short sect2);
-extern void clipmove(long *x, long *y, long *z, short *sect,
-    long vx, long vy, long radius, long ceil_dist, long floor_dist, long cliptype);
+extern int clipmove(int32_t *x, int32_t *y, int32_t *z, short *sectnum,
+    long xv, long yv, long radius, long ceilingclearance, long floorclearance, char cliptype);
 extern void dragpoint(short w, long x, long y);
 
 extern void setview(long left, long top, long right, long bottom);
@@ -140,7 +141,7 @@ extern void checkhitswitch(short w);
 extern void loadtile(long tile);
 extern void nextpage(void);
 extern void FX_StopAllSounds(void);
-extern int loadboard(char *name, long *x, long *y, long *z, short *ang, short *sect);
+extern int loadboard(char *name, int32_t *x, int32_t *y, int32_t *z, short *ang, short *sect);
 extern void precache(void);
 extern void allignwarpelevators(void);
 extern void playmusic(const char *name);
@@ -159,10 +160,6 @@ extern long ksgn(long value);
 extern long klabs(long value);
 #pragma aux klabs = "test eax,eax" "jns skipnegate" "neg eax" "skipnegate:" \
     parm nomemory [eax];
-extern void copybuf(void *source, void *dest, long count);
-/* Ken's 1994 copybuf (BUIL0422) has no modify clause: the callers reload their loop state. */
-#pragma aux copybuf = "rep movsd" parm [esi] [edi] [ecx];
-
 
 extern short user_quote_time;
 extern ld_quote_source user_quote_source;
@@ -2410,7 +2407,7 @@ void moveeffectors(void)
     short startwall;
     short endwall;
     short k;
-    long *height;
+    int32_t *height;
     short p;
     int32_t *t;
     long x;
