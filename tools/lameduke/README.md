@@ -453,3 +453,20 @@ conversion proof. The tools are:
 adds two checks to every checkpoint: the conversion proof, and identical
 x86/x64 canonical traces. Build x64 with
 `tools\build_lameduke.py --cc C:\msys64\mingw64\bin\gcc.exe [--release]`.
+
+## Resolution, FOV and scene captures
+
+`lameduke32.exe` accepts these options:
+
+* `--resolution WxH`, the render target (default: classic 320x200);
+* `--fov DEG`, the horizontal field of view at 4:3 (30–150; the
+  calibrated classic value is 90);
+* `--screenshot-at CURSOR PATH`, a screenshot at a demo cursor.
+
+`test_presentation_invariance.py --resolution WxH ...` checks that
+canonical state is identical at each requested size; give the longest
+debug demos `--timeout 600`.
+
+`capture_scenes.py`, with the catalogue in `capture_scenes.json`, captures
+the reference scenes and writes a manifest and an HTML contact sheet for
+visual review.

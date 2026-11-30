@@ -3,6 +3,58 @@
 This is a measured checkpoint for the historical game/renderer baseline.
 Shared NBlood/Rednukem service integration is progressing incrementally.
 
+## Modern software renderer (milestone 5c)
+
+The renderer draws natively at any resolution and aspect. Widescreen uses
+calibrated Hor+, the UI is anchored, and the water reflection is scaled
+in logical units. See section 7 of [RENDER_EFFECTS.md](RENDER_EFFECTS.md).
+
+| Gate | Debug | Release |
+|---|---|---|
+| x86 vs the preceding `visibility` build, existing pointer normalization, no cosmetic mask | 83/83 | 83/83 |
+| Exact input and frame/clock schedules | 83/83 | 83/83 |
+| LDV0001 + tags converted to LDC0001 == native LDC0001 | 83/83 | 83/83 |
+| x86 vs x64 canonical traces and schedules | 83/83 | 83/83 |
+| Shipped DOS: strict / cosmetic | 1 / 7 | 1 / 7 |
+| Additional DOS: strict / cosmetic / documented UB | 52 / 18 / 5 | 52 / 18 / 5 |
+| 29-map sweep (release) | — | 29/29 |
+
+These additional checks ran on all four builds (x86 and x64, debug and
+release):
+
+* **5a proofs.** Event replay and raster purity pass on 83/83 recordings.
+* **Classic framebuffers.** All 148 pairs are byte-identical to
+  `visibility`.
+* **Presentation invariance at classic resolution.** All six presentation variants pass on 83/83 recordings, covering 44,459 logical frames and 39,419 views per build.
+* **Resolution invariance.** At 640x400, 1280x720, 1920x1080, 2560x1080
+  and 1366x767, all 83 recordings give canonical traces and schedules
+  identical to classic: 83/83 on every build. Debug builds at 2560x1080 needed a 600-second per-recording timeout for the longest demo.
+* **Synthetic heightmap.** It runs at all six sizes with debug range
+  checks. A 2560x1080 grid-step overflow found during visual review was
+  fixed: the step setup now uses 64 bits.
+* **Other ports.** EDuke32, Rednukem, NBlood and PCExhumed still compile
+  and link with x86_64 MinGW-w64 after the shared presenter change.
+* **Visual review.** The reference scenes were inspected at 320x200,
+  1280x720 and 2560x1080. Central framing is the same at all sizes,
+  widescreen adds scene at the sides, and the HUD is bottom-centered with
+  edge anchors. The camera screens, water reflection, heightmap steps and
+  weapon scale are all correct.
+
+Receipts:
+
+* the checkpoint summary, `obj/checkpoints/renderer/summary.json`;
+* the proofs and framebuffers, `obj/checkpoints/renderer-{proofs,framebuffers}/`;
+* the invariance runs, `obj/checkpoints/renderer-{invariance,resolutions}/`;
+* the captures, `obj/lameduke/renderer-captures/`;
+* the build receipts, `obj/lameduke/build-renderer-{debug,release,x64-debug,x64-release}.json`.
+
+The archived executables have these SHA-256 hashes:
+
+- `lameduke32-renderer-debug.exe` `e31f995b6335175578c0b6c19dba2c784277263085b4ce505664d1e9a99b800f`
+- `lameduke32-renderer-release.exe` `063f3b611ded0cb85af98f10849a1c714bd688cbadb011b14021279c54eba4a6`
+- `lameduke32-renderer-x64-debug.exe` `d95c67b7057c297372a4b3f4e441af486c46a9ebb5121929001af655685502a0`
+- `lameduke32-renderer-x64-release.exe` `4fae87d2cbeb092768753c6911b338b2a34a8feee364d0f3fa91fdec0636fa3e`
+
 ## Presentation-independent gameplay (milestone 5b)
 
 Render effects now take their visibility from a logical traversal-only

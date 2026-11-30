@@ -359,8 +359,10 @@ requirement to assign separate teams or maintain half-integrated backends.
    *Completed 2026-11-30* (see the canonical/x64 section of
    [VALIDATION.md](VALIDATION.md)). 5a (render-effects boundary) and 5b
    (presentation-independent gameplay: logical visibility, split frame,
-   logical audio) are also complete; 5c, the modern software renderer, is
-   next.
+   logical audio) and 5c (modern software renderer: native resolution,
+   Hor+ widescreen/FOV, anchored UI) are also complete. Next are milestone
+   6 (interpolation and independent framerates) and Polymost CP1 (see
+   [POLYMOST_PLAN.md](POLYMOST_PLAN.md)).
 2. **Then the rendering progression, in this order:** 5a separate
    simulation-affecting render operations from presentation; 5b
    resolution- and framerate-independent gameplay; 5c modern software

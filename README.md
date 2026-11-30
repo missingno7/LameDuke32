@@ -92,9 +92,11 @@ logical visibility pass at the historical projection. Presentation draws
 captured snapshots any number of times at any window. Sound voices are
 logical and advance on the simulation clock. All 83 recordings give
 identical state with extra, skipped or resized presentation. The
-[render-effects document](docs/lameduke/RENDER_EFFECTS.md) plans the next
-step, the modern software renderer (widescreen, higher resolution), then
-interpolation and Polymost.
+software renderer draws natively at any resolution with Hor+ widescreen
+(`--resolution WxH`, `--fov DEG`). The classic 320x200 profile stays
+pixel-identical, and every recording produces identical game state at
+every tested resolution. Interpolation and the modern Polymost renderer
+([plan](docs/lameduke/POLYMOST_PLAN.md)) come next.
 The recorded corpus does not cover every renderer path: an original reflective
 water invalid read is documented as R6 in the reconstruction feedback and remains
 deferred to the renderer audit.

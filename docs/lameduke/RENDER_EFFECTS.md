@@ -438,3 +438,90 @@ presentation history. A skipped draw can leave an older camera texture
 or different background pixels for a later compositor. This never
 reaches the canonical state.
 
+## 7. Implemented: milestone 5c modern software renderer
+
+The classic software renderer now draws natively at any resolution and
+aspect ratio. One runtime render target, with its size, pitch, row lookup
+and runtime-sized clip buffers, replaces the fixed 320x200 framebuffer in
+every raster path. The classic 320x200 profile remains the default and is
+pixel-identical to earlier builds. Gameplay is untouched: the logical
+frame keeps the historical projection and window, and only
+`ld_view_present` and the raster changed.
+
+The shared SDL presenter gained `sdl2PresentSoftwareAspect`, which
+letterboxes to the correct display aspect. `sdl2PresentSoftware` is
+unchanged, and the other ports still build. Three CLI options were added:
+
+* `--resolution WxH`, the render target size;
+* `--fov DEG`, the horizontal field of view at 4:3;
+* `--screenshot-at CURSOR PATH`, a screenshot at a demo cursor.
+
+### Projection and FOV
+
+`H0 = 90°`. The v5 wall transform rotates `(xp,yp)` into view space and clips at `xp = ±yp`. At 320×200 the projection is `x = 160 + 160*xp/yp`, giving `tan(H0/2) = 1`. The classic display aspect `A0` is 4:3 with 5:6 pixel width to height.
+
+The presentation uses the separation in Build's `videoSetCorrectedAspect` and `renderSetAspect` in `source/build/src/engine.cpp`, and the half-angle tangent multiplier in `G_DrawRooms` in `source/duke3d/src/game.cpp`. The equivalent viewing range is `tan(Hsetting/2) * A/A0`, with `A = width/height` for square-pixel output. The effective horizontal angle is twice the arctangent of that range. The projection's vertical scale follows the target height and the FOV zoom. At the same FOV setting, a wider target adds horizontal coverage at the same vertical scale. A reduced view applies the original proportional projection zoom to its virtual margins.
+
+The gameplay horizon, yaw, sprite-discovery pass and `getangle` table use the classic projection. The parallax angle table for the presentation uses the actual focal length. `--fov` is expressed at 4:3 and accepts 30–150°. `--screenshot-at` takes a demo command cursor and saves the first presented frame at or after it.
+
+### Virtual UI anchors
+
+UI coordinates remain authored on a 320×200 canvas. Mapping fits its 4:3 display rectangle uniformly in display space, then converts each axis to target pixels. Anchors follow the display-space convention of `sbarx`, `sbarxr` and `sbary` in `source/duke3d/src/sbar.cpp`.
+
+| Element | Anchor |
+| --- | --- |
+| Weapon, hands and muzzle effects | Centered at the bottom of the view, with the authored viewport clip and shrink behavior |
+| Status bar, meters, health and ammunition | Centered at the bottom of the target |
+| Score and inventory | Left of the target |
+| Chat and help captions | Bottom-left of the target |
+| Camera frame corners | Left and right of the view, with the lower corners bottom-anchored |
+| Demo camera icon | Bottom-right of the target |
+| Menus, pause and other UI | Centered in the authored canvas |
+
+### Effects and classic compatibility
+
+- Tile 49 remains a 128×128 texture simulation. Output density governs raster sampling. The drops, animation phases and texture updates keep their historical cadence.
+- Tile 572 starts at `round(99 * target_height / 200)`. After `n` consecutive marker samples, use `1 + floor(n * 200 / target_height)` as the logical run distance. Each native destination row samples one native source row upward, so the step and fade remain in logical units. The ramp remains `(source & 31) + 96 - (distance >> 1)`, bounded to the historical palette range. Runs beyond 63 logical rows and out-of-range source rows return 96 before accessing the source. This removes the R6 dead load.
+- Columns sample the corresponding scene ray at native density, with no horizontal warp. Scan left to right and top to bottom inside each column. If a marker run continues at the column boundary, carry the source column and vertical distance from the preceding column. Apply that rule throughout the output, including the added side columns. A non-marker resets the run. This retains the original in-place sample order at classic resolution.
+- The authored 96×96 camera and mirror tiles retain their copy and rotation sequence. High-resolution renders sample the tile through the same raster as other ART.
+- The heightmap keeps its 64×64 grid, tile heights and world-space stepping. Screen projection uses the native focal scale. A near-axis ray at 2560×1080 produced a fixed-point grid increment above 32-bit range. The adapted path computes the step and first crossing in 64 bits and saturates the values stored by the walker. A zero component has no reachable crossing. Slabs are clipped in native rows.
+- Classic vertical texture sampling rounds non-power-of-two tile heights up. The guard reproduced a historical read of byte 1549 from the tile 736 origin, beyond its 1536-byte extent. Classic keeps those bytes where the sample lies inside the checked ART allocation. Detached proof tiles and high-resolution tiles use bounded sampling, and high-resolution column sampling wraps by the authored height. Making the classic path wrap at the tile boundary would be a visual change for the supervisor to decide separately.
+
+### Fixed-dimension audit
+
+Production audit command
+
+    git grep -n -E '\b(320|200|XDIM|YDIM|MAXXDIM|MAXYDIM|mul320|64000)\b' -- source/lameduke ':!source/lameduke/tests'
+
+| Remaining occurrence | Justification |
+| --- | --- |
+| `include/ld_host.h` classic width and height | The named target profile, historical logical projection and virtual UI dimensions |
+| `platform/main.c` help strings containing `320x200` | CLI description of the classic default and virtual window input |
+| `game/player.c` value `320` | Historical change to player Z velocity |
+| `game/savegame.c` value `200` | Historical saved-horizon validation |
+| `tests/render_fixtures.c` classic extents, row indices and horizon case | Original indexed-image oracle, reflection inputs and historical camera values |
+| `tests/sdl_input.cpp` classic extents | Explicit classic source in presenter and palette tests |
+| `tests/player_rays.c` and `tests/audio_integration.cpp` value `200` | World Y coordinates and a sleep duration |
+
+The old `XDIM`, `YDIM`, `MAXXDIM`, `MAXYDIM`, `mul320` and production `64000` literals are absent. `frameplace` remains as a base-address alias for the external classic fixture harness. Production drawing uses the target. The VGA map's 640×350 and 640×480 addresses belong to its planar compatibility modes.
+
+
+### Reference captures
+
+`obj/lameduke/renderer-captures/index.html` holds the reference captures
+at 320x200, 1280x720 and 2560x1080. The scenes are:
+
+* L1 camera screen and forcefield;
+* L2 screens;
+* M2 lava;
+* O1 mirror and water;
+* N7 water;
+* N3 shark;
+* L4 turret;
+* a synthetic heightmap;
+* HUD and menu.
+
+`tools/lameduke/capture_scenes.py` and `capture_scenes.json` hold the
+reusable scene catalogue and the contact-sheet tool for later renderer
+work.
+

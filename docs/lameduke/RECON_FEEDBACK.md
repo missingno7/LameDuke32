@@ -15,6 +15,23 @@ evidence of that executable.
 
 ## Findings requiring reconstruction review
 
+### R12 — classic texture columns read past non-power-of-two tile ends (original behavior)
+
+Classic vertical texture sampling rounds a non-power-of-two tile height up
+to the next power of two. A column can therefore read bytes beyond the
+tile's own extent, which are the bytes of whatever ART data follows it in
+the cache. A 5c debug range check found an example: tile 736 read byte
+1,549 from its origin, beyond its 1,536-byte extent.
+
+The 5c classic profile keeps this original sampling whenever the sample
+stays inside the checked ART cache allocation, so 320x200 output is
+unchanged. High-resolution sampling and detached test tiles are bounded
+instead, and wrap at the authored height.
+
+This affects presentation only. It is recorded as an original-renderer
+quirk from source inspection plus the native range check; there is no
+DOS witness. No reconstruction change is requested.
+
 ### R11 — action/move cells are dereferenced without checking their origin
 
 **Verified original behavior.** In the original executable, CON reference
