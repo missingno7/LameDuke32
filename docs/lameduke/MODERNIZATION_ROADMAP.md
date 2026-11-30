@@ -466,6 +466,51 @@ oracle:
    on the standalone reference before removing it.
 9. **Linux.** Complete and validate the native Linux build.
 
+### Historical engine compatibility (non-blocking, requested 2026-12-01)
+
+These items extend the shared engine and editor beyond what the December 1994
+prototype could do. They follow NBlood's existing architecture and run beside
+the migration without gating it.
+
+1. **Native Build v4 maps.** LameDuke ships `L9.MAP` and `M8.MAP` in the v4
+   board format. The original executable rejects them: its loader accepts only
+   v5 and level entry ends with "Board not found." (confirmed against the
+   original `D3D.EXE` in the reconstruction's behavioural runs, and in
+   `reference/game/premap.c:1023-1027`). Supporting them is an improvement over
+   the prototype.
+   * Extend the shared loader next to `engineLoadBoardV5V6`. No separate loader
+     and no external conversion step. Map the v4 records into the shared
+     structures with the same historical-field preservation the v5 path uses.
+   * References: Ken Silverman's CONVMAP5/BACKMAP5 sources, raynorpat's convmap4,
+     and the reconstruction's engine sources.
+   * LameMapster32: lossless load and save of v4 and v5 boards, preserving
+     historical fields. A save keeps the board's version unless the user asks to
+     convert.
+   * Playability: investigate whether L9 and M8 need game-side compatibility for
+     tags, sector effectors, actor tiles or CON names that changed between the
+     v4-era content and the December 1994 GAME.CON. Document the findings. Any
+     adjustment stays a gated compatibility rule, not a change to v5 behaviour.
+   * Validation: round-trip both v4 maps byte-identically; load them in the game
+     and editor; the 83 recordings and v5 round trips stay unchanged.
+2. **Historical heightmaps in LameMapster32.** No shipped map uses heightmaps.
+   The 1994 engine draws them through grouvline/groudraw, and the shared engine
+   now has that path under `ENGINE_19941230` (classic) plus the heightfield voxel
+   path (Polymost).
+   * Rendering lives in the shared Build engine, so LameDuke32 and LameMapster32
+     both use it.
+   * Editor support in the existing Mapster32 architecture: enable a heightmap
+     surface, choose the heightmap ART tile independently of the surface texture,
+     edit the related sector properties and preview the result in 3D. The editor
+     lane added a first version of tile selection and preview.
+   * Keep historical heightmaps (v4/v5/early v6) distinct from planar slopes (late
+     v6/v7). In an earlier compatibility mode, `heinum` is never read or edited as
+     a slope parameter.
+   * References: Ken's historical engine sources, our matching reconstruction and
+     raynorpat's implementation.
+   * Validation: real heightmap test maps checked against the original DOS
+     executable, the reference build and both shared renderers. A lane started
+     this on 2026-12-01.
+
 The earlier milestone plan for the standalone engine (5c follow-ups,
 POLYMOST_PLAN's adapter seam) is superseded where it assumed a separate
 engine. Polymost comes from the shared renderer directly, with the
