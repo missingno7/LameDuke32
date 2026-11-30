@@ -23,9 +23,17 @@ def add_recording_options(parser):
                         help="text file listing the additional recording IDs, one per line")
     parser.add_argument("--capture-root", type=Path, help="root of the original capture replay tree")
     parser.add_argument("--capture", action="append", help="select IDs from the additional receipt")
+    parser.add_argument("--recording", type=Path, help="replay a standalone DMO without a capture overlay")
 
 
 def recording_cases(parser, args, assets, capture_root):
+    if args.recording:
+        if args.all or args.demo or args.capture_list or args.capture:
+            parser.error("--recording cannot be combined with demo or capture selection")
+        recording = args.recording.resolve()
+        if not recording.is_file():
+            parser.error(f"recording does not exist: {recording}")
+        return [(recording.stem, recording, (), False)]
     if args.all and (args.demo or args.capture or args.capture_list):
         parser.error("--all cannot be combined with demo or capture selection")
     if args.capture and not args.capture_list:
@@ -99,7 +107,7 @@ def main():
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--discard-traces", action="store_true")
     parser.add_argument("--presentation", action="store_true",
-                        help="compare LDP0002 draw records using instrumented executables")
+                        help="compare LDP0003 draw records using instrumented executables")
     parser.add_argument("--mode", choices=MODES, default="classic", help="renderer for --presentation")
     parser.add_argument("--reuse-oracle", action="store_true",
                         help="reuse successful oracle output from an earlier run with identical inputs")

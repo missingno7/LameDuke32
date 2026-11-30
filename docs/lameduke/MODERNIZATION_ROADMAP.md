@@ -1,7 +1,7 @@
 # LameDuke32 integration roadmap — architecture review
 
-Review baseline: `148e13762`, 2026-11-29. This is the proposed next-phase
-architecture, not a claim that these integrations are implemented.
+The architecture review below records baseline `148e13762` (2026-11-29).
+The migration checkpoints record the current implementation and next work.
 
 Confirmed release choices: Windows x64 first, Linux portability checked early;
 a versioned native save format, with original DOS save import deferred.
@@ -351,7 +351,9 @@ control. Milestone 5's effect audit should start early, but its renderer changes
 remain gated on the deterministic boundary. This is a dependency order, not a
 requirement to assign separate teams or maintain half-integrated backends.
 
-### Agreed sequencing (2026-11-30)
+### Standalone plan sequencing (2026-11-30)
+
+This records the sequence before the shared-engine migration below.
 
 1. **Finish the portable foundation first:** canonical state export and the
    full Windows x64 game, with x86/x64 semantic equivalence across the full
@@ -423,18 +425,46 @@ oracle:
    * AudioLib device playback;
    * saves following NBlood conventions;
    * LameDuke's original menus, drawn by game code.
-3. **Presentation hooks** in the shared classic renderer and Polymost,
-   mode-gated:
+3. **Presentation hooks.** *Done (2026-11-30).* Shared Classic and
+   Polymost draw the 1994 effects through mode-gated hooks:
    * the tile-572 water reflection, as intended (R13);
    * the dynamic tile-49 lava upload;
    * tile-570/1408 camera targets;
-   * heightmaps and the 1994 parallax types;
+   * heightmaps (voxel-model geometry in Polymost) and the 1994 parallax types;
    * per-view sprite appearance.
 
-   Then interpolation and independent FPS through the shared
-   infrastructure (milestone 6).
-4. **Retire the standalone tree** once the module reaches parity.
-5. **Later:** DEF and texture replacement, then Mapster32 v5 support.
+   The provenance audit compared module functions with their reconstruction
+   counterparts and identified which paths recorded commands reach. Startup,
+   live input, transitions and visible rasterization needed their own coverage.
+   The accuracy layers now include exact ordered Classic presentation,
+   Polymost appearance by draw identity, a calibrated Classic framebuffer
+   regression gate and a tick-exact native live differential with DOS
+   milestone observations. See [VALIDATION.md](VALIDATION.md).
+
+   Live gameplay uses Rednukem-style fixed-tic pacing. Debug starts off and
+   is opt-in. The shared frontend follows the other ports' conventions,
+   including the PCExhumed launcher and initial video defaults.
+
+4. **Interpolation and decoupled rendering.** Use shared interpolation and
+   independent presentation pacing over the fixed-tic simulation.
+5. **Port-style menus.** Use the Duke3D/Rednukem framework
+   (`source/rr/src/menus.cpp`), retaining LameDuke's page styling as
+   Rednukem retains RR's. Include:
+   * video (resolution, renderer, fullscreen), sound, mouse (sensitivity,
+     aiming, invert), controller, both keyboard layouts and full remapping;
+   * a user-map browser for `.map` files and the other ports' default behavior;
+   * the framework's full-window mouse cursor;
+   * native `.lds` save metadata and thumbnails with level and time, and
+     consistent slot numbering across the menus, console and filenames.
+     Saving to the first slot currently writes `game0000.lds` and restoring
+     works, but the menu can still show the slot as empty;
+   * demo recording in live play.
+6. **LameMapster32.** In progress on the editor track above.
+7. **DEF and texture replacement.** Integrate the shared material and
+   replacement path.
+8. **Retire the standalone tree.** Resolve remaining validation dependencies
+   on the standalone reference before removing it.
+9. **Linux.** Complete and validate the native Linux build.
 
 The earlier milestone plan for the standalone engine (5c follow-ups,
 POLYMOST_PLAN's adapter seam) is superseded where it assumed a separate

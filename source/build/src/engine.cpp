@@ -5891,6 +5891,7 @@ static void classicDrawSprite(int32_t snum)
 
     auto const sec = (usectorptr_t)&sector[sectnum];
 
+    uint16_t const rendererCstat = tspr->cstat;
     int32_t cstat=tspr->cstat, tilenum;
     int const appearance = tspr->picnum;
     auto tsprflags = tspr->clipdist;
@@ -5967,7 +5968,7 @@ static void classicDrawSprite(int32_t snum)
 
     RP_WRITE(renderPresentationTap, RP_SPRITE, spritenum, tilenum, cstat & 638, globalpal,
              tspr->shade, tspr->x, tspr->y, tspr->z, tspr->xrepeat, tspr->yrepeat,
-             off.x, off.y, appearance, tspr->ang, sprite[spritenum].picnum);
+             off.x, off.y, appearance, tspr->ang, sprite[spritenum].picnum, rendererCstat);
 
     if (tsprflags & TSPR_FLAGS_SLAB)
     {

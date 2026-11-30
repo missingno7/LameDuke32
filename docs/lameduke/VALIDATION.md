@@ -1426,17 +1426,20 @@ is `5ae73638dae85fbbaa6ef7ffea749b683777ff594100d28fba1493d74ed8edca`.
 
 ## Checkpoint 3 + accuracy layers
 
-The shared-engine module was checked against the rebuilt native reference
-using the eight shipped demos and 75 unique additional recordings. The
-recorded-command stages required byte-identical replay schedules.
+The final gate at `4f999ebbf` includes the settled-debris renderer fix and
+the WinMM MIDI fix. It compares the shared-engine module with the rebuilt
+native reference using the eight shipped demos and 75 unique additional
+recordings. The recorded-command stages require byte-identical schedules.
 
 | Layer | Result |
 |---|---|
 | Canonical state | Debug 83/83 and release 83/83. |
 | Classic presentation | Release 83/83, exact ordered LDP0002 at 320×200. |
 | Polymost presentation | Release 83/83, exact sprite and surface appearance by ID within each view pass and exact ordered overlays. |
-| Live play | Seven scenarios, 69/69 tick-exact native checkpoints, and 69/69 DOS milestones reached. The focused live checks matched 15/15, including 57 held-fire updates, and verified 37 consecutive catch-up updates after a 1.2-second stall. The Classic and Polymost frontend smokes both passed. |
-| Classic framebuffer | Release 83/83 across 44,459 frames, plus debug 8/8 shipped demos. The scratch build with camera HUD sprite 278 omitted failed on nine frames. |
+| Classic framebuffer | Release 83/83 across 44,459 frames and debug 8/8 across 16,995 frames. |
+| Tick-exact live differential | 7/7 scenarios, 69/69 native checkpoints exact and 69/69 DOS milestones reached. |
+| Focused live checks | 15/15 comparisons, including 57 held-fire updates and 444 high-score bytes. The port ran 38 consecutive four-tic catch-up updates after a 1.2-second stall. |
+| Frontend smoke | Classic and Polymost both passed with music enabled through WinMM (Microsoft MIDI Mapper). |
 
 The native live driver supplies deterministic SDL input at the simulation
 boundary. Its gate compares the full local player record and the common v5
@@ -1457,10 +1460,23 @@ summary metrics still passed, demonstrating the need for the per-frame
 region check. [Framebuffer baseline](FB_BASELINE.json)
 
 The Classic mouse check moved yaw from 792 to 800 and pitch from 94 to 100.
-Polymost produced the same movement. The first Polymost smoke stalled in
-WinMM MIDI during level entry. Its passing rerun used a private profile with
-music disabled. Build, test and failure receipts are under
-`obj/lameduke/verify-*`.
+Polymost produced the same movement. The earlier verify lane's Polymost
+smoke used a music-disabled profile after a WinMM MIDI stall. The final
+run used private music-enabled profiles for both renderers. Build, gate,
+focused live and smoke receipts are under `obj/checkpoints/finalize-head/`.
+
+The presentation follow-up adds the shared renderer's full 16-bit sprite
+`cstat` input to LDP0003 alongside the existing appearance field. The
+reference exports the equivalent flags from its 1994 draw path. Reverting
+only the bit-7 fix in a scratch release build leaves canonical validation
+at 83/83 and drops both presentation stages to 79/83. The E1L1 can-shot
+fixture fails in both renderers on 31 of 310 frames. The first difference
+is frame 212, cursor 211, sprite 183, where `renderer_cstat` is 129 in
+the scratch build and 1 in the reference. The corrected build passes
+the fixture in both renderers and repeats the full module gate with
+83/83 in each presentation mode. The updated receipts are under
+`obj/checkpoints/finalize-cstat/full-gate/`, and the negative control is
+under `obj/checkpoints/finalize-cstat/scratch/gate/`.
 
 ## Live timing
 

@@ -380,6 +380,26 @@ def module_main(argv) -> int:
         write_json(summary_path, summary)
         print(f"{stage}: {shipped}/8 shipped, {additional}/75 additional", flush=True)
     passed = all(result["passed"] for result in summary["profiles"].values())
+    fixture = ROOT / "tools/lameduke/fixtures/can-shot.DMO"
+    summary["presentation_fixtures"] = {}
+    for mode in ("classic", "polymost"):
+        stage = f"can-shot-{mode}"
+        target = output / stage
+        command = [sys.executable, "-B", str(ROOT / "tools/lameduke/replay_shared.py"),
+                   "--port", builds["release"]["path"], "--oracle", builds["oracle"]["path"],
+                   "--assets", str(assets), "--reference-work", str(reference_work),
+                   "--output", str(target), "--recording", str(fixture), "--discard-traces",
+                   "--presentation", "--mode", mode]
+        record = run_logged(command, ROOT, output / "logs" / f"{stage}.log", 2 * 180 + 60)
+        receipt = target / "results.json"
+        stage_passed = record["exit_code"] == 0
+        summary["presentation_fixtures"][stage] = {
+            "passed": stage_passed, "exit_code": record["exit_code"],
+            "receipt": str(receipt) if receipt.is_file() else None, "log": record["log"],
+        }
+        passed &= stage_passed
+        write_json(summary_path, summary)
+        print(f"{stage}: {'passed' if stage_passed else 'failed'}", flush=True)
     if args.framebuffer_check:
         summary["framebuffers"] = {"oracle": framebuffer_oracle, "profiles": {}}
         for profile in ("debug", "release"):
