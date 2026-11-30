@@ -9,29 +9,12 @@
 #include "timer.h"
 #include "vfs.h"
 
-#include "game_engine.h"
-#include "input.h"
-#include "view.h"
-
-#if __has_include("config.h")
-#include "config.h"
-#endif
-
 #include <string>
 #include <vector>
 
-namespace lameduke
-{
-#include "ld_game.h"
-int runInteractive(int argc, const char *const *argv);
-int lameduke_run_game();
-void ld_enable_smoke_test();
-void ld_toggle_fullscreen();
-}
-
 namespace
 {
-constexpr char kConfig[] = "lameduke32.cfg";
+constexpr char kConfig[] = "lameduke32-viewer.cfg";
 constexpr int kTimerRate = 120;
 
 struct VideoMode
@@ -52,7 +35,6 @@ struct Camera
 
 VideoMode preferredMode;
 bool captureRequested;
-bool playingGame;
 
 VideoMode currentMode()
 {
@@ -116,10 +98,7 @@ int consoleVideoMode(osdcmdptr_t command)
 
 int consoleScreenshot(osdcmdptr_t)
 {
-    if (playingGame)
-        lameduke::ld_view_request_screenshot();
-    else
-        captureRequested = true;
+    captureRequested = true;
     return OSDCMD_OK;
 }
 
@@ -299,28 +278,6 @@ bool captureMap(const char *name, const Camera &camera)
 }
 }  // namespace
 
-#if !__has_include("osdcmds.h")
-int osdcmd_restartvid(osdcmdptr_t command)
-{
-    return restartViewerVideo(command);
-}
-#endif
-
-void lameduke::ld_toggle_fullscreen()
-{
-#if __has_include("config.h")
-    if (frontendReady())
-    {
-        frontendSetVideoMode(xres, yres, bpp, fullscreen ^ 1);
-        return;
-    }
-#endif
-    // TODO(cp2-merge): this fallback is for the standalone smoke harness.
-    auto mode = currentMode();
-    mode.full ^= 1;
-    setMode(mode);
-}
-
 int lameduke::runMapViewer(int argc, char const *const *argv)
 {
     const char *assets = ".";
@@ -408,106 +365,4 @@ int lameduke::runMapViewer(int argc, char const *const *argv)
     CONTROL_Shutdown();
     engineUnInit();
     return success ? 0 : 1;
-}
-
-// TODO(cp2-merge): replace this bootstrap with the frontend's init.cpp.
-int lameduke::runInteractive(int argc, char const *const *argv)
-{
-    const char *assets = ".", *userdir = nullptr;
-    const char *smokeDir = nullptr;
-    int depth = 0;
-    bool startFullscreen = false;
-    for (int i = 1; i < argc; ++i)
-    {
-        std::string const arg = argv[i];
-        if ((arg == "--assets" || arg == "--data") && i + 1 < argc)
-            assets = argv[++i];
-        else if (arg == "--userdir" && i + 1 < argc)
-            userdir = argv[++i];
-        else if (arg == "--smoke" && i + 1 < argc)
-            smokeDir = argv[++i];
-        else if (arg == "--classic")
-            depth = 8;
-        else if (arg == "--polymost")
-            depth = 32;
-        else if (arg == "--fullscreen")
-            startFullscreen = true;
-        else
-        {
-            LOG_F(INFO, "%s [--assets directory] [--userdir directory] [--classic|--polymost] "
-                        "[--fullscreen] [--smoke screenshot-directory]", AppTechnicalName);
-            LOG_F(INFO, "%s --map-view [--assets directory] [MAP]", AppTechnicalName);
-            return arg == "--help" ? 0 : 1;
-        }
-    }
-
-    std::string defaultUserdir;
-    if (!userdir)
-    {
-        char *path = SDL_GetPrefPath("NBlood", "LameDuke");
-        if (!path)
-        {
-            LOG_F(ERROR, "Could not locate the LameDuke profile: %s", SDL_GetError());
-            return 1;
-        }
-        defaultUserdir = path;
-        SDL_free(path);
-        userdir = defaultUserdir.c_str();
-    }
-
-    wm_setapptitle(AppProperName);
-    if (ld_platform_init(assets, userdir, 0))
-    {
-        LOG_F(ERROR, "Could not initialize the LameDuke profile.");
-        return 1;
-    }
-    std::string const filePrefix = std::string(userdir) + "/";
-    static std::string logPath;
-    logPath = filePrefix + "lameduke32.log";
-    OSD_SetLogFile(logPath.c_str());
-    if (!readReplaySetup() || !initializeContent(assets, userdir))
-    {
-        LOG_F(ERROR, "Could not initialize LameDuke assets or user directory.");
-        return 1;
-    }
-
-    playingGame = true;
-    registerConsole();
-    timerInit(kTimerRate);
-    if (CONTROL_Startup(controltype_keyboardandmouse, nullptr, kTimerRate))
-    {
-        engineUnInit();
-        return 1;
-    }
-    ld_input_defaults();
-
-    std::string const configPath = filePrefix + kConfig;
-    if (smokeDir)
-    {
-        Bstrncpyz(screenshot_dir, smokeDir, sizeof(screenshot_dir));
-        ld_enable_smoke_test();
-    }
-    else
-        OSD_Exec(configPath.c_str());
-    auto mode = preferredMode;
-    if (depth)
-        mode.depth = depth;
-    if (startFullscreen)
-        mode.full = 1;
-
-    int result = 1;
-    if (videoSetGameMode(mode.full, mode.width, mode.height, mode.depth, 1) == 0 &&
-        bpp == mode.depth && videoGetRenderMode() == (mode.depth == 8 ? REND_CLASSIC : REND_POLYMOST))
-    {
-        if (ld_game_init() == 0)
-            result = lameduke_run_game();
-        if (!smokeDir)
-            saveConfig(configPath.c_str());
-    }
-    else
-        LOG_F(ERROR, "Requested %dx%dx%d mode unavailable.", mode.width, mode.height, mode.depth);
-
-    CONTROL_Shutdown();
-    engineUnInit();
-    return result;
 }

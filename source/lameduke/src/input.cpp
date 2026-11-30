@@ -20,49 +20,6 @@ extern user_defs ud;
 
 namespace
 {
-struct KeyBinding
-{
-    GameFunction function;
-    kb_scancode first, second;
-};
-
-constexpr KeyBinding defaultKeys[] = {
-    {gamefunc_Move_Forward, sc_UpArrow, sc_kpad_8},
-    {gamefunc_Move_Backward, sc_DownArrow, sc_kpad_2},
-    {gamefunc_Turn_Left, sc_LeftArrow, sc_kpad_4},
-    {gamefunc_Turn_Right, sc_RightArrow, sc_kpad_6},
-    {gamefunc_Strafe, sc_RightControl, sc_LeftAlt},
-    {gamefunc_Strafe_Left, sc_Comma, sc_None},
-    {gamefunc_Strafe_Right, sc_Period, sc_None},
-    {gamefunc_Run, sc_LeftShift, sc_RightShift},
-    {gamefunc_Jump, sc_A, sc_None},
-    {gamefunc_Crouch, sc_Z, sc_None},
-    {gamefunc_Fire, sc_LeftControl, sc_None},
-    {gamefunc_Open, sc_Space, sc_None},
-    {gamefunc_Weapon_1, sc_1, sc_None}, {gamefunc_Weapon_2, sc_2, sc_None},
-    {gamefunc_Weapon_3, sc_3, sc_None}, {gamefunc_Weapon_4, sc_4, sc_None},
-    {gamefunc_Weapon_5, sc_5, sc_None}, {gamefunc_Weapon_6, sc_6, sc_None},
-    {gamefunc_Look_Up, sc_PgUp, sc_kpad_7},
-    {gamefunc_Look_Down, sc_PgDn, sc_kpad_1},
-    {gamefunc_Look_Left, sc_kpad_0, sc_Insert},
-    {gamefunc_Look_Right, sc_kpad_Period, sc_Delete},
-    {gamefunc_Center_View, sc_kpad_5, sc_Home},
-    {gamefunc_Inventory, sc_I, sc_None}, {gamefunc_Map, sc_Tab, sc_None},
-    {gamefunc_Enlarge_Screen, sc_kpad_Plus, sc_Equals},
-    {gamefunc_Shrink_Screen, sc_kpad_Minus, sc_Minus},
-    {gamefunc_Pause, sc_P, sc_Pause},
-    {gamefunc_Holster_Weapon, sc_Enter, sc_kpad_Enter},
-    {gamefunc_Knuckles, sc_C, sc_None}, {gamefunc_Steroids, sc_F1, sc_None},
-    {gamefunc_Shield, sc_F2, sc_None}, {gamefunc_Scuba, sc_F3, sc_None},
-    {gamefunc_Holo_Duke, sc_F4, sc_None}, {gamefunc_Jetpack, sc_F5, sc_None},
-    {gamefunc_Debug_Doors, sc_U, sc_None}, {gamefunc_Debug_Toggle, sc_D, sc_None},
-    {gamefunc_Debug_Warp, sc_W, sc_None}, {gamefunc_Reserved_F6, sc_F6, sc_None},
-    {gamefunc_Brightness, sc_F10, sc_None}, {gamefunc_Visibility, sc_V, sc_None},
-    {gamefunc_Toggle_Sound, sc_S, sc_None}, {gamefunc_Toggle_Music, sc_M, sc_None},
-    {gamefunc_Send_Message, sc_T, sc_None}, {gamefunc_View_Player, sc_K, sc_None},
-    {gamefunc_Screenshot, sc_F12, sc_None}, {gamefunc_Menu, sc_Escape, sc_None},
-};
-
 constexpr struct { GameFunction function; uint32_t bit; } commands[] = {
     {gamefunc_Jump, SB_JUMP}, {gamefunc_Crouch, SB_CROUCH},
     {gamefunc_Fire, SB_FIRE}, {gamefunc_Open, SB_OPEN}, {gamefunc_Run, SB_RUN},
@@ -104,40 +61,6 @@ bool takeKey(int scan)
     return true;
 }
 } // namespace
-
-void ld_input_defaults()
-{
-    CONTROL_ClearAssignments();
-    for (int i = 0; i < NUMGAMEFUNCTIONS; ++i)
-        CONTROL_DefineFlag(i, false);
-    for (auto const &binding : defaultKeys)
-        CONTROL_MapKey(binding.function, binding.first, binding.second);
-
-    CONTROL_MapButton(gamefunc_Fire, 0, 0, controldevice_mouse);
-    CONTROL_MapButton(gamefunc_Open, 1, 0, controldevice_mouse);
-    CONTROL_MapButton(gamefunc_Menu, CONTROLLER_BUTTON_START, 0, controldevice_joystick);
-    CONTROL_MapButton(gamefunc_Jump, CONTROLLER_BUTTON_A, 0, controldevice_joystick);
-    CONTROL_MapButton(gamefunc_Crouch, CONTROLLER_BUTTON_B, 0, controldevice_joystick);
-    CONTROL_MapButton(gamefunc_Open, CONTROLLER_BUTTON_X, 0, controldevice_joystick);
-    CONTROL_MapButton(gamefunc_Inventory, CONTROLLER_BUTTON_Y, 0, controldevice_joystick);
-    CONTROL_MapButton(gamefunc_Map, CONTROLLER_BUTTON_BACK, 0, controldevice_joystick);
-    CONTROL_MapButton(gamefunc_Run, CONTROLLER_BUTTON_LEFTSHOULDER, 0, controldevice_joystick);
-    CONTROL_MapButton(gamefunc_Fire, CONTROLLER_BUTTON_RIGHTSHOULDER, 0, controldevice_joystick);
-    for (int axis = 0; axis < MAXJOYAXES; ++axis)
-    {
-        CONTROL_MapAnalogAxis(axis, -1);
-        CONTROL_MapDigitalAxis(axis, -1, axis_up);
-        CONTROL_MapDigitalAxis(axis, -1, axis_down);
-        JOYSTICK_SetDeadZone(axis, 1000, 9500);
-    }
-    CONTROL_MapDigitalAxis(CONTROLLER_AXIS_TRIGGERRIGHT, gamefunc_Fire, axis_down);
-    CONTROL_MapAnalogAxis(CONTROLLER_AXIS_LEFTX, analog_strafing);
-    CONTROL_MapAnalogAxis(CONTROLLER_AXIS_LEFTY, analog_moving);
-    CONTROL_MapAnalogAxis(CONTROLLER_AXIS_RIGHTX, analog_turning);
-    CONTROL_MapAnalogAxis(CONTROLLER_AXIS_RIGHTY, analog_lookingupanddown);
-    CONTROL_BindsEnabled = true;
-    OSD_CaptureKey(sc_Tilde);
-}
 
 void ld_input_clear()
 {

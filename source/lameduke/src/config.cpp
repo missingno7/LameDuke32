@@ -1,7 +1,7 @@
 #include "game_engine.h"
 
 #include "config.h"
-#include "frontend_gamefunc.h"
+#include "gamefunc.h"
 #include "osd.h"
 #include "scriplib.h"
 
@@ -20,28 +20,59 @@ constexpr char kControls[] = "Controls";
 constexpr char kKeys[] = "KeyDefinitions";
 std::string userDirectory;
 
-struct KeyDefault { const char *name, *primary, *secondary; };
-constexpr KeyDefault keyDefaults[] = {
-    {"Move_Forward", "Up", "Kpad8"}, {"Move_Backward", "Down", "Kpad2"},
-    {"Turn_Left", "Left", "Kpad4"}, {"Turn_Right", "Right", "Kpad6"},
-    {"Strafe", "RCtrl", "LAlt"}, {"Strafe_Left", ",", ""}, {"Strafe_Right", ".", ""},
-    {"Run", "LShift", "RShift"}, {"Jump", "A", ""}, {"Crouch", "Z", ""},
-    {"Fire", "LCtrl", ""}, {"Open", "Space", ""},
-    {"Weapon_1", "1", ""}, {"Weapon_2", "2", ""}, {"Weapon_3", "3", ""},
-    {"Weapon_4", "4", ""}, {"Weapon_5", "5", ""}, {"Weapon_6", "6", ""},
-    {"Look_Up", "PgUp", "Kpad7"}, {"Look_Down", "PgDn", "Kpad1"},
-    {"Look_Left", "Kpad0", "Insert"}, {"Look_Right", "Kpad.", "Delete"},
-    {"Center_View", "Kpad5", "Home"}, {"Inventory", "I", ""}, {"Map", "Tab", ""},
-    {"Enlarge_Screen", "Kpad+", "="}, {"Shrink_Screen", "Kpad-", "-"},
-    {"Pause", "P", "Pause"}, {"Holster_Weapon", "Enter", "KpdEnt"},
-    {"Knuckles", "C", ""}, {"Steroids", "F1", ""}, {"Shield", "F2", ""},
-    {"Scuba", "F3", ""}, {"Holo_Duke", "F4", ""}, {"Jetpack", "F5", ""},
-    {"Debug_Doors", "U", ""}, {"Debug_Toggle", "D", ""}, {"Debug_Warp", "W", ""},
-    {"Reserved_F6", "F6", ""}, {"Brightness", "F10", ""}, {"Visibility", "V", ""},
-    {"Toggle_Sound", "S", ""}, {"Toggle_Music", "M", ""}, {"Menu", "Escape", ""},
-    {"Send_Message", "T", ""}, {"View_Player", "K", ""}, {"Screenshot", "F12", ""},
-    {"Show_Console", "`", ""},
+struct KeyBinding
+{
+    GameFunction function;
+    kb_scancode first, second;
 };
+
+constexpr KeyBinding keyDefaults[] = {
+    {gamefunc_Move_Forward, sc_UpArrow, sc_kpad_8},
+    {gamefunc_Move_Backward, sc_DownArrow, sc_kpad_2},
+    {gamefunc_Turn_Left, sc_LeftArrow, sc_kpad_4},
+    {gamefunc_Turn_Right, sc_RightArrow, sc_kpad_6},
+    {gamefunc_Strafe, sc_RightControl, sc_LeftAlt},
+    {gamefunc_Strafe_Left, sc_Comma, sc_None},
+    {gamefunc_Strafe_Right, sc_Period, sc_None},
+    {gamefunc_Run, sc_LeftShift, sc_RightShift},
+    {gamefunc_Jump, sc_A, sc_None},
+    {gamefunc_Crouch, sc_Z, sc_None},
+    {gamefunc_Fire, sc_LeftControl, sc_None},
+    {gamefunc_Open, sc_Space, sc_None},
+    {gamefunc_Weapon_1, sc_1, sc_None}, {gamefunc_Weapon_2, sc_2, sc_None},
+    {gamefunc_Weapon_3, sc_3, sc_None}, {gamefunc_Weapon_4, sc_4, sc_None},
+    {gamefunc_Weapon_5, sc_5, sc_None}, {gamefunc_Weapon_6, sc_6, sc_None},
+    {gamefunc_Look_Up, sc_PgUp, sc_kpad_7},
+    {gamefunc_Look_Down, sc_PgDn, sc_kpad_1},
+    {gamefunc_Look_Left, sc_kpad_0, sc_Insert},
+    {gamefunc_Look_Right, sc_kpad_Period, sc_Delete},
+    {gamefunc_Center_View, sc_kpad_5, sc_Home},
+    {gamefunc_Inventory, sc_I, sc_None}, {gamefunc_Map, sc_Tab, sc_None},
+    {gamefunc_Enlarge_Screen, sc_kpad_Plus, sc_Equals},
+    {gamefunc_Shrink_Screen, sc_kpad_Minus, sc_Minus},
+    {gamefunc_Pause, sc_P, sc_Pause},
+    {gamefunc_Holster_Weapon, sc_Enter, sc_kpad_Enter},
+    {gamefunc_Knuckles, sc_C, sc_None}, {gamefunc_Steroids, sc_F1, sc_None},
+    {gamefunc_Shield, sc_F2, sc_None}, {gamefunc_Scuba, sc_F3, sc_None},
+    {gamefunc_Holo_Duke, sc_F4, sc_None}, {gamefunc_Jetpack, sc_F5, sc_None},
+    {gamefunc_Debug_Doors, sc_U, sc_None}, {gamefunc_Debug_Toggle, sc_D, sc_None},
+    {gamefunc_Debug_Warp, sc_W, sc_None}, {gamefunc_Reserved_F6, sc_F6, sc_None},
+    {gamefunc_Brightness, sc_F10, sc_None}, {gamefunc_Visibility, sc_V, sc_None},
+    {gamefunc_Toggle_Sound, sc_S, sc_None}, {gamefunc_Toggle_Music, sc_M, sc_None},
+    {gamefunc_Send_Message, sc_T, sc_None}, {gamefunc_View_Player, sc_K, sc_None},
+    {gamefunc_Screenshot, sc_F12, sc_None}, {gamefunc_Menu, sc_Escape, sc_None},
+    {gamefunc_Show_Console, sc_Tilde, sc_None},
+};
+
+static_assert(ARRAY_SIZE(keyDefaults) == NUMGAMEFUNCTIONS);
+constexpr bool hasDefaultKeys()
+{
+    for (int i = 0; i < NUMGAMEFUNCTIONS; ++i)
+        if (keyDefaults[i].function != i || keyDefaults[i].first == sc_None)
+            return false;
+    return true;
+}
+static_assert(hasDefaultKeys());
 
 constexpr const char *analogNames[] = {
     "analog_turning", "analog_strafing", "analog_lookingupanddown",
@@ -93,31 +124,32 @@ std::string userPath(const char *name)
 
 void setControlDefaults()
 {
-    memset(keyboardKeys, 0, sizeof(keyboardKeys));
     for (auto const &key : keyDefaults)
     {
-        int const function = CONFIG_FunctionNameToNum(key.name);
-        if (function >= 0)
-        {
-            keyboardKeys[function][0] = KB_StringToScanCode(key.primary);
-            keyboardKeys[function][1] = KB_StringToScanCode(key.secondary);
-        }
+        keyboardKeys[key.function][0] = key.first;
+        keyboardKeys[key.function][1] = key.second;
     }
 
     memset(mouseButtons, -1, sizeof(mouseButtons));
-    mouseButtons[0][0] = CONFIG_FunctionNameToNum("Fire");
-    mouseButtons[1][0] = CONFIG_FunctionNameToNum("Open");
-    mouseButtons[2][0] = CONFIG_FunctionNameToNum("Jump");
+    mouseButtons[0][0] = gamefunc_Fire;
+    mouseButtons[1][0] = gamefunc_Open;
+    mouseButtons[2][0] = gamefunc_Jump;
 
     memset(controllerButtons, -1, sizeof(controllerButtons));
-    controllerButtons[CONTROLLER_BUTTON_A][0] = CONFIG_FunctionNameToNum("Jump");
-    controllerButtons[CONTROLLER_BUTTON_B][0] = CONFIG_FunctionNameToNum("Crouch");
-    controllerButtons[CONTROLLER_BUTTON_X][0] = CONFIG_FunctionNameToNum("Open");
-    controllerButtons[CONTROLLER_BUTTON_Y][0] = CONFIG_FunctionNameToNum("Inventory");
-    controllerButtons[CONTROLLER_BUTTON_BACK][0] = CONFIG_FunctionNameToNum("Map");
-    controllerButtons[CONTROLLER_BUTTON_START][0] = CONFIG_FunctionNameToNum("Menu");
-    controllerButtons[CONTROLLER_BUTTON_LEFTSHOULDER][0] = CONFIG_FunctionNameToNum("Run");
-    controllerButtons[CONTROLLER_BUTTON_RIGHTSHOULDER][0] = CONFIG_FunctionNameToNum("Fire");
+    controllerButtons[CONTROLLER_BUTTON_A][0] = gamefunc_Jump;
+    controllerButtons[CONTROLLER_BUTTON_B][0] = gamefunc_Crouch;
+    controllerButtons[CONTROLLER_BUTTON_X][0] = gamefunc_Open;
+    controllerButtons[CONTROLLER_BUTTON_Y][0] = gamefunc_Inventory;
+    controllerButtons[CONTROLLER_BUTTON_BACK][0] = gamefunc_Map;
+    controllerButtons[CONTROLLER_BUTTON_START][0] = gamefunc_Menu;
+    controllerButtons[CONTROLLER_BUTTON_LEFTSHOULDER][0] = gamefunc_Run;
+    controllerButtons[CONTROLLER_BUTTON_RIGHTSHOULDER][0] = gamefunc_Fire;
+
+    controllerButtons[CONTROLLER_BUTTON_DPAD_UP][0] = gamefunc_Weapon_1;
+    controllerButtons[CONTROLLER_BUTTON_DPAD_RIGHT][0] = gamefunc_Weapon_2;
+    controllerButtons[CONTROLLER_BUTTON_DPAD_DOWN][0] = gamefunc_Weapon_3;
+    controllerButtons[CONTROLLER_BUTTON_DPAD_LEFT][0] = gamefunc_Weapon_4;
+    controllerButtons[CONTROLLER_BUTTON_RIGHTSTICK][0] = gamefunc_Center_View;
 
     for (auto &axis : controllerAxes)
         axis = {};
@@ -125,8 +157,8 @@ void setControlDefaults()
     controllerAxes[CONTROLLER_AXIS_LEFTY].analog = analog_moving;
     controllerAxes[CONTROLLER_AXIS_RIGHTX].analog = analog_turning;
     controllerAxes[CONTROLLER_AXIS_RIGHTY].analog = analog_lookingupanddown;
-    controllerAxes[CONTROLLER_AXIS_TRIGGERRIGHT].digital[1] = CONFIG_FunctionNameToNum("Fire");
-    controllerAxes[CONTROLLER_AXIS_TRIGGERLEFT].digital[1] = CONFIG_FunctionNameToNum("Run");
+    controllerAxes[CONTROLLER_AXIS_TRIGGERRIGHT].digital[1] = gamefunc_Fire;
+    controllerAxes[CONTROLLER_AXIS_TRIGGERLEFT].digital[1] = gamefunc_Run;
 }
 
 int readNumber(int script, const char *section, const char *name, int32_t fallback, int low, int high)
@@ -343,17 +375,15 @@ void CONFIG_ImportLegacy(const char *assets)
         gSetup.music = setup[2] != 0;
         gSetup.mouse = setup[3] != 0;
 
-        constexpr const char *functions[] = {
-            "Move_Forward", "Move_Backward", "Turn_Left", "Turn_Right", "Run", "Strafe", "Fire", "Open",
-            "Jump", "Crouch", "Look_Up", "Look_Down", "Map", "View_Player",
-            "Enlarge_Screen", "Shrink_Screen", "Send_Message",
+        constexpr GameFunction functions[] = {
+            gamefunc_Move_Forward, gamefunc_Move_Backward, gamefunc_Turn_Left, gamefunc_Turn_Right,
+            gamefunc_Run, gamefunc_Strafe, gamefunc_Fire, gamefunc_Open, gamefunc_Jump, gamefunc_Crouch,
+            gamefunc_Look_Up, gamefunc_Look_Down, gamefunc_Map, gamefunc_View_Player,
+            gamefunc_Enlarge_Screen, gamefunc_Shrink_Screen, gamefunc_Send_Message,
         };
         for (int i = 0; i < ARRAY_SSIZE(functions); ++i)
-        {
-            int const function = CONFIG_FunctionNameToNum(functions[i]);
-            if (function >= 0 && *KB_ScanCodeToString(setup[6 + i]))
-                keyboardKeys[function][0] = setup[6 + i];
-        }
+            if (*KB_ScanCodeToString(setup[6 + i]))
+                keyboardKeys[functions[i]][0] = setup[6 + i];
     }
 
     uint8_t settings[21];

@@ -33,7 +33,6 @@ int CONFIG_FunctionNameToNum(const char *name);
 const char *CONFIG_FunctionNumToName(int function);
 void CONFIG_MapKey(int function, kb_scancode primary, kb_scancode secondary);
 
-int runFrontend(int argc, const char *const *argv);
 bool frontendSetVideoMode(int width, int height, int depth, int fullscreen);
 void frontendSyncVideoMode();
 bool frontendReady();

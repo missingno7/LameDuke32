@@ -79,8 +79,10 @@ void drawOverlay(ld_overlay_draw const &draw)
         zoom = 65536;
         if (!(draw.flags & 1))
             flags |= RS_TOPLEFT;
+        // In the 1994 engine, overwritesprite bit 4 selects transluc[] blending
+        // (ui_blit), not a vertical flip; the demo camera logo uses it.
         if (draw.flags & 4)
-            flags |= RS_YFLIP;
+            flags |= RS_TRANS1;
         if (draw.flags & 2)
         {
             clip = screenWindow();

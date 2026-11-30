@@ -3,7 +3,7 @@
 #include "config.h"
 #include "osdcmds.h"
 #include "osd.h"
-#include "screenshot.h"
+#include "view.h"
 
 namespace lameduke
 {
@@ -51,7 +51,7 @@ int consoleScreenshot(osdcmdptr_t command)
     if (command->numparms)
         return OSDCMD_SHOWHELP;
     if (in3dmode())
-        videoCaptureScreen("lameduke0000.png", 0);
+        ld_view_request_screenshot();
     return OSDCMD_OK;
 }
 
@@ -100,15 +100,7 @@ int consoleWarp(osdcmdptr_t command)
         OSD_Printf("^10Map %s has an invalid version.\n", board);
         return OSDCMD_OK;
     }
-#if __has_include("gamefunc.h")
     ld_game_start(episode - 1, level - 1, skill);
-#else
-    // TODO(cp2-merge): the live loop queues the warp and handles level entry.
-    auto const debug = ud.debug;
-    ud.debug = 1;
-    ld_game_start(episode - 1, level - 1, skill);
-    ud.debug = debug;
-#endif
     OSD_Printf("Warp to %s requested.\n", board);
     return OSDCMD_OK;
 }
@@ -183,7 +175,6 @@ void OSD_RegisterCommands()
 }
 }
 
-#if __has_include("gamefunc.h")
 int osdcmd_restartvid(osdcmdptr_t)
 {
     if (in3dmode())
@@ -193,4 +184,3 @@ int osdcmd_restartvid(osdcmdptr_t)
     }
     return OSDCMD_OK;
 }
-#endif

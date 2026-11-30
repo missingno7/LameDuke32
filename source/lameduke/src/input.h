@@ -4,7 +4,6 @@
 
 namespace lameduke
 {
-void ld_input_defaults();
 void ld_input_clear();
 void ld_input_poll();
 void ld_input_sample(short player);

@@ -4,6 +4,9 @@
 #include "osdcmds.h"
 #include "game_engine.h"
 #include "osd.h"
+#ifdef USE_OPENGL
+#include "polymost.h"
+#endif
 #include "startwin.game.h"
 #include "screenshot.h"
 #include "timer.h"
@@ -13,10 +16,6 @@
 extern "C" void FX_InitCvars();
 namespace lameduke
 {
-#if __has_include("gamefunc.h")
-int lameduke_run_game();
-void ld_enable_smoke_test();
-#endif
 namespace
 {
 bool loadArt()
@@ -93,10 +92,6 @@ bool loadLookups()
     return valid;
 }
 
-} // namespace
-
-namespace
-{
 bool ready;
 
 int executeConfig(const char *path)
@@ -130,23 +125,6 @@ bool loadContent()
     return true;
 }
 
-#if !__has_include("gamefunc.h")
-// TODO(cp2-merge): cp2-loop supplies the attract, menu and live simulation loop.
-int lameduke_run_game()
-{
-    while (!quitevent)
-    {
-        handleevents();
-        OSD_DispatchQueued();
-        S_Poll();
-        videoClearScreen(0);
-        OSD_Draw();
-        videoNextPage();
-        idle_waitevent_timeout(8);
-    }
-    return 0;
-}
-#endif
 } // namespace
 
 bool initializeContent(const char *assets, const char *userdir)
@@ -193,9 +171,7 @@ void frontendSyncVideoMode()
 int runFrontend(int argc, const char *const *argv)
 {
     const char *assetsOverride = nullptr, *userdirOverride = nullptr, *startupScript = nullptr;
-#if __has_include("gamefunc.h")
     const char *smokeDir = nullptr;
-#endif
     int depthOverride = 0, fullscreenOverride = -1, launcherOverride = -1;
     for (int i = 1; i < argc; ++i)
     {
@@ -206,16 +182,13 @@ int runFrontend(int argc, const char *const *argv)
                    "[--classic|--polymost] [--fullscreen|--windowed] [--exec FILE]\n", AppTechnicalName);
             return 0;
         }
-#if __has_include("gamefunc.h")
         if (!strcmp(arg, "--smoke"))
         {
             if (++i == argc)
                 return 2;
             smokeDir = argv[i];
-            launcherOverride = 0;
             continue;
         }
-#endif
         if (!strcmp(arg, "--data") || !strcmp(arg, "--assets") || !strcmp(arg, "--userdir") || !strcmp(arg, "--exec"))
         {
             if (++i == argc)
@@ -243,7 +216,8 @@ int runFrontend(int argc, const char *const *argv)
         }
     }
 
-    if (!CONFIG_SetUserDirectory(userdirOverride))
+    std::string const smokeProfile = smokeDir ? std::string(smokeDir) + "/user" : "";
+    if (!CONFIG_SetUserDirectory(smokeDir && !userdirOverride ? smokeProfile.c_str() : userdirOverride))
         return 1;
     auto const *userdir = CONFIG_UserDirectory();
     bool const haveConfig = CONFIG_ReadSetup();
@@ -253,7 +227,7 @@ int runFrontend(int argc, const char *const *argv)
     wm_setapptitle(AppProperName);
 
 #ifdef STARTUP_SETUP_WINDOW
-    if (launcherOverride == 1 || (launcherOverride < 0 && (!haveConfig || gSetup.showLauncher)))
+    if (!smokeDir && (launcherOverride == 1 || (launcherOverride < 0 && (!haveConfig || gSetup.showLauncher))))
     {
         startwin_set_content_override(assetsOverride);
         if (!startwin_run())
@@ -301,7 +275,7 @@ int runFrontend(int argc, const char *const *argv)
     int const width = gSetup.width, height = gSetup.height, depth = gSetup.depth, full = gSetup.fullscreen;
     bool const configuredMode = frontendSetVideoMode(width, height, depthOverride ? depthOverride : depth,
                                                      fullscreenOverride >= 0 ? fullscreenOverride : full);
-    if (!configuredMode && !frontendSetVideoMode(640, 480, 8, 0))
+    if (!configuredMode && (smokeDir || !frontendSetVideoMode(640, 480, 8, 0)))
     {
         LOG_F(ERROR, "Could not open a video mode.");
         CONTROL_Shutdown();
@@ -315,16 +289,23 @@ int runFrontend(int argc, const char *const *argv)
     if (addsearchpath(assets) == 0 && addsearchpath(userdir) == 0 && loadContent())
     {
         videoSetPalette(gSetup.brightness, 0, 0);
+#ifdef USE_OPENGL
+        if (videoGetRenderMode() == REND_POLYMOST)
+        {
+            // The window exists before content is loaded. Refresh the indexed
+            // palette textures and shader shade-table dimensions now.
+            polymost_glreset();
+            polymost_glinit();
+        }
+#endif
         if (ld_game_init() == 0)
         {
             ready = true;
-#if __has_include("gamefunc.h")
             if (smokeDir)
             {
                 Bstrncpyz(screenshot_dir, smokeDir, sizeof(screenshot_dir));
                 ld_enable_smoke_test();
             }
-#endif
             if (startupScript && executeConfig(startupScript))
                 LOG_F(ERROR, "Could not execute %s", startupScript);
             else

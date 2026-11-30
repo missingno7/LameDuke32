@@ -1,6 +1,8 @@
 #pragma once
 
 int ld_game_init();
+int lameduke_run_game();
+void ld_enable_smoke_test();
 void ld_game_start(uint8_t episode, uint8_t level, uint8_t skill);
 void ld_game_start_demo(uint8_t episode, uint8_t level, uint8_t skill, uint32_t input_count);
 void ld_game_demo_iteration();

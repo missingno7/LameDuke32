@@ -296,6 +296,31 @@ void encodeWorld(uint8_t *sprites, uint8_t *sectors, uint8_t *walls, int16_t *se
     detachedTailRealPrev = realPrev;
 }
 
+void restoreV5Sidecars(const v5_sectortype *sectors, const v5_walltype *walls)
+{
+    memset(sectorHeights, 0, sizeof(sectorHeights));
+    memset(sectorHeightFlags, 0, sizeof(sectorHeightFlags));
+    memset(wallLinks, 0, sizeof(wallLinks));
+    for (int i = 0; i < numsectors; ++i)
+    {
+        auto const &record = sectors[i];
+        sectorHeights[i][0] = record.ceilingheinum;
+        sectorHeights[i][1] = record.floorheinum;
+        sectorHeightFlags[i] = (record.ceilingstat & 2) | ((record.floorstat & 2) << 1);
+    }
+    for (int i = 0; i < numwalls; ++i)
+    {
+        wallLinks[i][0] = walls[i].nextsector2;
+        wallLinks[i][1] = walls[i].nextwall2;
+    }
+    if (numsectors < LD_MAXSECTORS)
+        ld_v5_encode_sector(legacySectorTail, &sectors[LD_MAXSECTORS - 1]);
+    else
+        memset(legacySectorTail, 0, sizeof(legacySectorTail));
+    detachedTailTouched = false;
+    detachedTailRealPrev = prevspritesect[kHistoricalDetachedTail];
+}
+
 void fill_dwords(void *dest, uint32_t value, uint32_t count)
 {
     auto *bytes = static_cast<uint8_t *>(dest);
@@ -356,28 +381,4 @@ void makepalookup(int32_t index, char *remap, int8_t r, int8_t g, int8_t b)
     paletteMakeLookupTable(index, remap, r, g, b, 0);
 }
 
-void ld_audio_init(int)
-{
-    option[1] = 1;
-    option[2] = 0;
-    loadsounds();
-}
-
-int ld_fx_shutdown() { return 0; }
-int ld_fx_device_active() { return 0; }
-int ld_fx_set_callback(void (*)(uint32_t)) { return 0; }
-void ld_fx_set_volume(int) {}
-int ld_fx_play_voc_3d(char *, uint32_t, int, int, int, int, uint32_t) { return -1; }
-int ld_fx_stop_sound(int) { return 0; }
-void ld_fx_stop_all_sounds() {}
-int ld_fx_pan_3d(int, int, int) { return 0; }
-int ld_music_shutdown() { return 0; }
-void ld_music_set_volume(int) {}
-void ld_music_pause() {}
-void ld_music_continue() {}
-int ld_music_stop_song() { return 0; }
-int ld_music_play_song(unsigned char *, uint32_t, int) { return -1; }
-const char *ld_savegame_error() { return "Save games are unavailable in headless replay."; }
-int ld_savegame_read(unsigned) { return 0; }
-int ld_savegame_write(unsigned) { return 0; }
 } // namespace lameduke

@@ -256,14 +256,9 @@ int32_t lavadropsiz[16];
 
 static void draw_slot_error(void)
 {
-#if __has_include("config.h")
     unsigned char text[72];
     snprintf((char *)text, sizeof(text), "%s", ld_savegame_error());
     minitext(8, 188, text, 0);
-#else
-    // TODO(cp2-merge): remove this fallback when the native save code is linked.
-    minitext(8, 188, textBytes("Save games are unavailable in this build."), 0);
-#endif
 }
 
 void menus(void)

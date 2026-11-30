@@ -3,24 +3,19 @@
 #include "osd.h"
 #include "timer.h"
 
+#include "config.h"
 #include "input.h"
-#include "lameduke.h"
 #include "ld_clock.h"
 #include "view.h"
 
 #include <array>
-
-#if __has_include("config.h")
-#include "config.h"
-#else
-namespace lameduke { static void S_Poll() {} } // TODO(cp2-merge)
-#endif
 
 namespace lameduke
 {
 #include "game.h"
 #include "ld_game.h"
 #include "ld_render_effects.h"
+#include "ld_savegame.h"
 
 extern unsigned char typemessage[], typemessageleng;
 extern char tempbuf[];
@@ -44,7 +39,6 @@ extern unsigned char recsynctics[];
 extern uint32_t recsyncbits[];
 extern short bonus_xy[3][16];
 unsigned ld_load_attract_demo(unsigned slot);
-void ld_toggle_fullscreen();
 
 namespace
 {
@@ -298,8 +292,10 @@ void smokeInput(unsigned frame)
         {110, SDL_SCANCODE_GRAVE, true}, {111, SDL_SCANCODE_GRAVE, false},
         {118, SDL_SCANCODE_GRAVE, true}, {119, SDL_SCANCODE_GRAVE, false},
         {120, SDL_SCANCODE_UP, false}, {120, SDL_SCANCODE_LCTRL, false},
-        {132, SDL_SCANCODE_ESCAPE, true}, {133, SDL_SCANCODE_ESCAPE, false},
-        {138, SDL_SCANCODE_Q, true}, {139, SDL_SCANCODE_Q, false},
+        {129, SDL_SCANCODE_GRAVE, true}, {130, SDL_SCANCODE_GRAVE, false},
+        {135, SDL_SCANCODE_GRAVE, true}, {136, SDL_SCANCODE_GRAVE, false},
+        {142, SDL_SCANCODE_ESCAPE, true}, {143, SDL_SCANCODE_ESCAPE, false},
+        {148, SDL_SCANCODE_Q, true}, {149, SDL_SCANCODE_Q, false},
     };
     for (auto const &event : events)
         if (event.frame == frame)
@@ -319,6 +315,8 @@ bool checkSmoke(unsigned frame, unsigned mode)
 {
     static int32_t x, y;
     static int ammo, angle, horizon;
+    static int32_t savedX, savedY;
+    static int savedAmmo, savedAngle, savedHorizon;
     auto const &player = ps[myconnectindex];
     switch (frame)
     {
@@ -339,6 +337,17 @@ bool checkSmoke(unsigned frame, unsigned mode)
         LOG_F(INFO, "Smoke L1 position (%d, %d) -> (%d, %d), pistol ammo %d -> %d.",
               x, y, player.posx, player.posy, ammo, player.ammo_amount);
         return (player.posx != x || player.posy != y) && player.ammo_amount < ammo;
+    case 113:
+        if (!consoleOpen())
+            return false;
+        OSD_Dispatch("save 7");
+        OSD_Dispatch("snd_fxvolume 91");
+        savedX = player.posx;
+        savedY = player.posy;
+        savedAmmo = player.ammo_amount;
+        savedAngle = player.ang;
+        savedHorizon = player.horiz;
+        return !*ld_savegame_error() && gSetup.effectsVolume == 91 && ud.sound_volume == 91;
     case 115:
         ld_view_request_screenshot();
         return consoleOpen() && !syncbits[0] && !syncvel[0];
@@ -349,7 +358,16 @@ bool checkSmoke(unsigned frame, unsigned mode)
     case 127:
         return player.ang != angle && player.horiz > horizon && player.horiz <= 199 &&
                syncangvel[0] > 0 && (syncbits[0] & SB_LOOK_UP);
-    case 136:
+    case 131:
+        if (!consoleOpen() || player.ang == savedAngle)
+            return false;
+        OSD_Dispatch("load 7");
+        return !*ld_savegame_error() && player.gm == MODE_GAME &&
+               player.posx == savedX && player.posy == savedY && player.ammo_amount == savedAmmo &&
+               player.ang == savedAngle && player.horiz == savedHorizon;
+    case 140:
+        return !consoleOpen() && !syncbits[0] && !syncvel[0];
+    case 146:
         return mode == (MODE_GAME | MODE_MENU) && (current_menu & 127) == 100;
     default:
         return true;
@@ -440,7 +458,7 @@ int lameduke_run_game()
         {
             if ((::keyGetState(sc_LeftAlt) || ::keyGetState(sc_RightAlt)) && ::keyGetState(sc_Enter))
             {
-                ld_toggle_fullscreen();
+                frontendSetVideoMode(xres, yres, bpp, fullscreen ^ 1);
                 ld_input_clear();
             }
             ld_input_poll();
@@ -452,7 +470,7 @@ int lameduke_run_game()
                 videoSetPalette(ud.brightness, 0, 0);
             }
         }
-        if (smokeTest && (!checkSmoke(frame, player.gm) || frame >= 150))
+        if (smokeTest && (!checkSmoke(frame, player.gm) || frame >= 160))
         {
             LOG_F(ERROR, "Interactive smoke failed at frame %u (mode %u, menu %d, map %u:%u)",
                   frame, player.gm, current_menu, player.volume + 1, player.level + 1);
@@ -624,14 +642,12 @@ int lameduke_run_game()
 
     if (smokeTest && !result)
     {
-        if (frame < 139 || !(player.gm & MODE_END))
+        if (frame < 149 || !(player.gm & MODE_END))
             result = 1;
         else
-            LOG_F(INFO, "Interactive smoke passed: attract, menus, L1 movement/fire, console, mouse look, quit.");
+            LOG_F(INFO, "Interactive smoke passed: attract, menus, L1 movement/fire, console, mouse look, save, load, settings change, quit.");
     }
     mouseLockToWindow(0);
-    if (!smokeTest)
-        write_userdefs();
     return result;
 }
 
