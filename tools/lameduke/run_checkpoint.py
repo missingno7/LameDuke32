@@ -449,11 +449,67 @@ def module_main(argv) -> int:
     return 0 if passed else 1
 
 
+def heightmap_main(argv) -> int:
+    from generate_heightmap_fixtures import FIXTURES, MAPS, stage_assets
+
+    parser = argparse.ArgumentParser(description="Gate the DOS-recorded v5 heightmap fixtures.")
+    parser.add_argument("--port", type=Path, default=ROOT / "lameduke32.exe")
+    parser.add_argument("--oracle", type=Path, default=ROOT / "lameduke32-reference.exe")
+    parser.add_argument("--assets", type=Path, default=DEFAULT_ASSETS)
+    parser.add_argument("--output-root", type=Path, required=True)
+    args = parser.parse_args(argv)
+    output = args.output_root.resolve()
+    assets = args.assets.resolve()
+    if not assets.is_dir() or overlaps(output, assets):
+        parser.error("--assets must exist and be separate from --output-root")
+    if output.exists() and (not output.is_dir() or any(output.iterdir())):
+        parser.error("--output-root must be fresh or empty")
+    for path in (args.port, args.oracle):
+        if not path.is_file():
+            parser.error(f"missing executable: {path}")
+
+    summary = {"format": "LameDuke32 heightmap checkpoint v1", "status": "running", "maps": {}}
+    summary_path = output / "summary.json"
+    write_json(summary_path, summary)
+    passed = True
+    for name in MAPS:
+        data = output / "assets" / name
+        stage_assets(assets, data, name)
+        common = ["--port", str(args.port.resolve()), "--oracle", str(args.oracle.resolve()),
+                  "--assets", str(data), "--recording", str(FIXTURES / f"{name}.DMO"), "--jobs", "1"]
+        results = summary["maps"][name] = {}
+        for stage, tool, extra, status in (
+            ("presentation", "replay_shared.py",
+             ["--reference-work", str(DEFAULT_ADDITIONAL_REFERENCE), "--discard-traces",
+              "--presentation", "--mode", "classic"], "equal"),
+            ("framebuffer", "compare_framebuffers.py", ["--baseline", str(FIXTURES / "baseline.json")], "pass"),
+        ):
+            target = output / stage / name
+            command = [sys.executable, "-B", str(ROOT / "tools/lameduke" / tool),
+                       *common, "--output", str(target), *extra]
+            record = run_logged(command, ROOT, output / "logs" / f"{name}-{stage}.log", 420)
+            receipt = target / "results.json"
+            outcomes = load_json(receipt) if receipt.is_file() else {}
+            result = outcomes.get(name, {})
+            stage_passed = (record["exit_code"] == 0 and result.get("status") == status
+                            and (stage != "presentation" or result.get("schedule_bytes_equal") is True))
+            results[stage] = {"passed": stage_passed, "exit_code": record["exit_code"],
+                              "receipt": str(receipt) if receipt.is_file() else None, "log": record["log"]}
+            passed &= stage_passed
+            write_json(summary_path, summary)
+            print(f"{name} {stage}: {'passed' if stage_passed else 'failed'}", flush=True)
+    summary["status"] = "complete" if passed else "failed"
+    write_json(summary_path, summary)
+    return 0 if passed else 1
+
+
 def main() -> int:
     if sys.argv[1:2] == ["module"]:
         return module_main(sys.argv[2:])
+    if sys.argv[1:2] == ["--heightmap-check"]:
+        return heightmap_main(sys.argv[2:])
     parser = argparse.ArgumentParser(description=__doc__,
-                                     epilog="Use 'module --help' for the production module gate.")
+                                     epilog="Use 'module --help' or '--heightmap-check --help' for focused gates.")
     parser.add_argument("--label", required=True, help="checkpoint label used in output paths")
     parser.add_argument("--output-root", type=Path, required=True,
                         help="fresh or empty directory for raw captures, logs and summary.json")

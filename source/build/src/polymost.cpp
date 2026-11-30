@@ -5918,7 +5918,15 @@ static void polymost_drawalls(int32_t const bunch)
             yax_nomaskpass==1 || !bitmap_test(yax_gotsector, sectnum))
         {
 #endif
-        if (globalpicnum >= r_rortexture && globalpicnum < r_rortexture + r_rortexturerange && r_rorphase == 0)
+        if (validHeightmapTiles_19941230(sectnum) && gl.currentShaderProgramID == polymost1CurrentShaderProgramID)
+        {
+            // The voxel surface covers the floor, including the zero-height cells.
+            // Keep the portal clipping edge without writing a coplanar polygon.
+            domostpolymethod = DAMETH_BACKFACECULL;
+            polymost_domost(x0, fy0, x1, fy1);
+            domostpolymethod = DAMETH_NOMASK;
+        }
+        else if (globalpicnum >= r_rortexture && globalpicnum < r_rortexture + r_rortexturerange && r_rorphase == 0)
         {
             xtex.d = (ryp0-ryp1)*gxyaspect / (x0-x1);
             ytex.d = 0;
@@ -7329,22 +7337,13 @@ static voxmodel_t *polymost_heightmapModel(int heightTile, int floorTile, int pa
         if (entry.heightTile == heightTile && entry.floorTile == floorTile && entry.pal == pal && entry.shade == shade)
             return entry.model;
 
-    if (tilesiz[heightTile].x != 64 || tilesiz[heightTile].y != 64 ||
-        tilesiz[floorTile].x <= 0 || tilesiz[floorTile].y <= 0)
-        return nullptr;
-
     tileLoad(heightTile);
     tileLoad(floorTile);
     if (!waloff[heightTile] || !waloff[floorTile])
         return nullptr;
 
-    uint8_t colors[64 * 64];
-    auto const *const pixels = reinterpret_cast<uint8_t const *>(waloff[floorTile]);
-    auto const size = tilesiz[floorTile];
-    for (int x = 0; x < 64; ++x)
-        for (int y = 0; y < 64; ++y)
-            colors[x * 64 + y] = pixels[(x % size.x) * size.y + y % size.y];
-    auto *const model = voxloadheightmap(reinterpret_cast<uint8_t const *>(waloff[heightTile]), colors);
+    auto *const model = voxloadheightmap(reinterpret_cast<uint8_t const *>(waloff[heightTile]),
+                                         reinterpret_cast<uint8_t const *>(waloff[floorTile]));
     voxvboalloc(model);
     heightmapModels.push_back({ heightTile, floorTile, pal, shade, model });
     return model;
@@ -7489,9 +7488,58 @@ static void polymost_drawHeightmapRegion(voxmodel_t const *model, heightmapregio
         }
 }
 
+static bool polymost_coverViewInsideHeightmap()
+{
+    int const s = globalcursectnum;
+    if (unsigned(s) >= unsigned(numsectors) || !validHeightmapTiles_19941230(s))
+        return false;
+
+    auto const &sec = sector[s];
+    if (globalposz >= sec.floorz)
+        return false;
+    int const height = sectorheightmaptile[s], art = sec.floorpicnum;
+    if (!waloff[height])
+        tileLoad(height);
+    if (!waloff[art])
+        tileLoad(art);
+    if (!waloff[height] || !waloff[art])
+        return false;
+
+    unsigned const cell = (((uint32_t(globalposx) >> 4) & 63) << 6) | ((uint32_t(globalposy) >> 4) & 63);
+    int const top = sec.floorz - (reinterpret_cast<uint8_t const *>(waloff[height])[cell] << 8);
+    if (globalposz <= top)
+        return false;
+
+    // Physics uses the flat floor, so the eye can be inside an opaque column.
+    // Cover the view at near depth with its first sample, as the v5 slabs do.
+    auto const *pal = palookup[sec.floorpal] ? palookup[sec.floorpal] : palookup[0];
+    auto const texel = reinterpret_cast<uint8_t const *>(waloff[art])[cell];
+    auto const color = curpalettefaded[pal[(getpalookup(0, sec.floorshade) << 8) + texel]];
+    glPushAttrib(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_SCISSOR_BIT | GL_STENCIL_BUFFER_BIT);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(windowxy1.x, ydim - windowxy2.y - 1, xdimen, ydimen);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDepthMask(GL_TRUE);
+    glClearColor(color.r / 255.f, color.g / 255.f, color.b / 255.f, 1.f);
+    glClearDepth(0.);
+    GLbitfield buffers = GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT;
+    if (waterStencilReady && waterMarked)
+    {
+        glClearStencil(0);
+        glStencilMask(1);
+        buffers |= GL_STENCIL_BUFFER_BIT;
+    }
+    glClear(buffers);
+    glPopAttrib();
+    return true;
+}
+
 static void polymost_drawHeightmaps()
 {
     if (enginecompatibilitymode != ENGINE_19941230 || gl.currentShaderProgramID != polymost1CurrentShaderProgramID)
+        return;
+
+    if (polymost_coverViewInsideHeightmap())
         return;
 
     if (heightmapFootprints.size() != unsigned(numsectors))
@@ -7499,18 +7547,14 @@ static void polymost_drawHeightmaps()
 
     for (int s = 0; s < numsectors; ++s)
     {
-        int const heightTile = sectorheightmaptile[s];
-        if (unsigned(heightTile) >= MAXTILES || !bitmap_test(gotsector, s))
+        if (!bitmap_test(gotsector, s) || !validHeightmapTiles_19941230(s))
             continue;
 
         auto const sec = (usectorptr_t)&sector[s];
         globalpicnum = sec->floorpicnum;
-        tileUpdatePicnum(&globalpicnum, s);
         globalpal = palookup[sec->floorpal] ? sec->floorpal : 0;
         globalshade = sec->floorshade;
-        if (unsigned(globalpicnum) >= MAXTILES)
-            continue;
-        auto *const model = polymost_heightmapModel(heightTile, globalpicnum, globalpal, globalshade);
+        auto *const model = polymost_heightmapModel(sectorheightmaptile[s], globalpicnum, globalpal, globalshade);
         if (!model)
             continue;
 
