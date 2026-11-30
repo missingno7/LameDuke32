@@ -1,6 +1,11 @@
 #include "game_engine.h"
-#include "lameduke.h"
 #include "palette.h"
+#include "../presentation_writer.h"
+#include "lameduke.h"
+
+#ifdef USE_OPENGL
+#include "glbuild.h"
+#endif
 
 #include <vector>
 
@@ -48,24 +53,54 @@ unsigned ld_load_attract_demo(unsigned slot)
     return count;
 }
 
-static bool initializeHeadlessFrontend(const char *assets, const char *userdir, int width, int height)
+static bool initializeHeadlessFrontend(const char *assets, const char *userdir, int width, int height, bool polymost)
 {
-    SDL_SetHintWithPriority(SDL_HINT_VIDEODRIVER, "dummy", SDL_HINT_OVERRIDE);
+    if (!polymost)
+        SDL_SetHintWithPriority(SDL_HINT_VIDEODRIVER, "dummy", SDL_HINT_OVERRIDE);
     if (!initializeContent(assets, userdir))
         return false;
-    if (videoSetGameMode(0, width, height, 8, 1) == 0 && xdim == width && ydim == height)
+    int const upscale = !polymost && (width < 640 || height < 400) ? 2 : 1;
+#ifdef USE_OPENGL
+    if (polymost)
+        glrendmode = REND_POLYMOST;
+#endif
+    if (videoSetGameMode(0, width * upscale, height * upscale, polymost ? 32 : 8, upscale) == 0
+        && xdim == width && ydim == height
+        && videoGetRenderMode() == (polymost ? REND_POLYMOST : REND_CLASSIC))
+    {
+#ifdef USE_OPENGL
+        if (polymost)
+            if (auto *window = SDL_GL_GetCurrentWindow())
+                SDL_HideWindow(window);
+#endif
         return true;
+    }
     engineUnInit();
     return false;
 }
 
-static bool captureClassicFrame(const char *path)
+static void discardPresentation(const int32_t *, size_t) {}
+
+static bool captureFrame(const char *path)
 {
     auto *file = fopen(path, "wb");
     if (!file)
         return false;
     std::vector<uint8_t> row(3 * xdim);
     fprintf(file, "P6\n%d %d\n255\n", xdim, ydim);
+#ifdef USE_OPENGL
+    if (videoGetRenderMode() == REND_POLYMOST)
+    {
+        std::vector<uint8_t> pixels(size_t(xdim) * ydim * 3);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, xdim, ydim, GL_RGB, GL_UNSIGNED_BYTE, pixels.data());
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+        bool ok = true;
+        for (int y = ydim - 1; ok && y >= 0; --y)
+            ok = fwrite(pixels.data() + y * row.size(), 1, row.size(), file) == row.size();
+        return fclose(file) == 0 && ok;
+    }
+#endif
     videoBeginDrawing();
     bool ok = frameplace != 0;
     for (int y = 0; ok && y < ydim; ++y)
@@ -89,15 +124,21 @@ int runHeadlessReplay(int argc, const char *const *argv)
     const char *assets = ".", *userdir = "obj/lameduke/gameport-user";
     const char *demoPath = nullptr, *canonical = nullptr, *schedulePath = nullptr;
     const char *capturePath = nullptr;
+    const char *presentationPath = nullptr;
     uint32_t limit = UINT32_MAX;
     uint32_t captureCursor = 0;
-    int width = 640, height = 480;
-    bool debug = false;
+    int width = 0, height = 0;
+    bool debug = false, polymost = false;
     for (int i = 1; i < argc; ++i)
     {
         auto const *arg = argv[i];
         if (!strcmp(arg, "--headless"))
             continue;
+        if (!strcmp(arg, "--polymost"))
+        {
+            polymost = true;
+            continue;
+        }
         if (!strcmp(arg, "--original-water"))
         {
             waterreflectionoriginal_19941230 = true;
@@ -140,6 +181,8 @@ int runHeadlessReplay(int argc, const char *const *argv)
             captureCursor = index;
             capturePath = argv[++i];
         }
+        else if (!strcmp(arg, "--presentation-out"))
+            presentationPath = value;
         else if (!strcmp(arg, "--steps"))
         {
             char *end;
@@ -158,7 +201,8 @@ int runHeadlessReplay(int argc, const char *const *argv)
     if (!demoPath)
     {
         fprintf(stderr, "Use --headless --demo FILE [--assets DIR] [--userdir DIR] "
-                        "[--canonical-out FILE] [--schedule-out FILE] [--steps COUNT] [--debug]\n");
+                        "[--canonical-out FILE] [--schedule-out FILE] [--presentation-out FILE] "
+                        "[--steps COUNT] [--debug] [--polymost]\n");
         return 2;
     }
 
@@ -178,7 +222,12 @@ int runHeadlessReplay(int argc, const char *const *argv)
 
     if (ld_platform_init(assets, userdir, 1) || !readReplaySetup())
         ld_fatal("Cannot initialize replay assets");
-    if (!initializeHeadlessFrontend(assets, userdir, width, height))
+    if (!width)
+    {
+        width = presentationPath && !polymost ? 320 : 640;
+        height = presentationPath && !polymost ? 200 : 480;
+    }
+    if (!initializeHeadlessFrontend(assets, userdir, width, height, polymost))
         ld_fatal("Cannot initialize headless Build frontend");
     if (ld_game_init())
         ld_fatal("Cannot initialize LameDuke");
@@ -186,11 +235,8 @@ int runHeadlessReplay(int argc, const char *const *argv)
     if (debug)
         ud.debug = 1;
     ld_game_start_demo(header[0], header[1], header[2], count);
-    if (capturePath)
-    {
+    if (capturePath || polymost)
         videoSetPalette(0, 0, 0);
-        ld_headless = 0;
-    }
 
     FILE *schedule = nullptr;
     if (schedulePath)
@@ -202,6 +248,8 @@ int runHeadlessReplay(int argc, const char *const *argv)
     }
     if (canonical && !canonicalOpen(canonical, count))
         ld_fatal("Cannot open canonical output");
+    if (presentationPath && !presentation_open(presentationPath))
+        ld_fatal("Cannot open presentation output");
 
     uint32_t cursor = 0, frames = 0, ticks = 0;
     bool captured = false;
@@ -227,11 +275,20 @@ int runHeadlessReplay(int argc, const char *const *argv)
             break;
         if (totalclock <= lockclock)
         {
+            if (presentationPath)
+                renderPresentationTap = presentation_write;
+            else if (capturePath)
+                renderPresentationTap = discardPresentation;
+            RP_WRITE(renderPresentationTap, RP_FRAME, int32_t(frames + 1), int32_t(cursor), totalclock);
             ld_game_render_frame();
+            RP_WRITE(renderPresentationTap, RP_PALETTE, curbasepal, curbrightness,
+                     palfadergb.r, palfadergb.g, palfadergb.b, uint8_t(palfadedelta));
+            RP_WRITE(renderPresentationTap, RP_END);
+            renderPresentationTap = nullptr;
             ++frames;
             if (capturePath && cursor >= captureCursor)
             {
-                captured = captureClassicFrame(capturePath);
+                captured = captureFrame(capturePath);
                 break;
             }
             if (schedule && fprintf(schedule, "%u\t%u\t%d\t%d\t%u\t%u\n", frames, cursor,
@@ -248,6 +305,8 @@ int runHeadlessReplay(int argc, const char *const *argv)
            cursor, count-1, frames, totalclock, lockclock);
     bool ok = canonicalClose();
     if (capturePath && !captured)
+        ok = false;
+    if (!presentation_close())
         ok = false;
     if (schedule && fclose(schedule))
         ok = false;

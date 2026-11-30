@@ -15,6 +15,7 @@ Ken Silverman's official web site: http://www.advsys.net/ken
 #include "kplib.h"
 #include "mdsprite.h"
 #include "polymost.h"
+#include "render_presentation.h"
 #include "microprofile.h"
 #include "tilepacker.h"
 #include "colmatch.h"
@@ -5539,6 +5540,32 @@ static void polymost_drawLegacySky(float x0, float y0, float x1, float y1, bool 
     globalpicnum = basepic;
 }
 
+static int presentationSkySector, presentationSkyKind;
+
+static void export_polymost_plane(int kind, int sectnum)
+{
+    if (!renderPresentationTap)
+        return;
+    auto const &sec = sector[sectnum];
+    if (kind == RP_CEILING)
+        RP_WRITE(renderPresentationTap, kind, sectnum, globalpicnum, -1,
+                 sec.ceilingshade, globalpal, sec.ceilingxpanning, sec.ceilingypanning, sec.ceilingpicnum,
+                 sec.ceilingstat, 0, 0, 0);
+    else
+        RP_WRITE(renderPresentationTap, kind, sectnum, globalpicnum, -1,
+                 sec.floorshade, globalpal, sec.floorxpanning, sec.floorypanning, sec.floorpicnum,
+                 sec.floorstat, 0, 0, 0);
+}
+
+static void export_polymost_wall(int kind, int index, uwallptr_t texture, int base,
+                                  int part = RP_WALL_BODY)
+{
+    RP_WRITE(renderPresentationTap, kind, index, globalpicnum, texture->overpicnum,
+             globalshade, globalpal, texture->xpanning, texture->ypanning, base,
+             ((globalorientation & ~8) | (wall[index].cstat & 8)) & RP_WALL_DRAW_BITS,
+             wall[index].xrepeat, wall[index].yrepeat, part);
+}
+
 static void polymost_flatskyrender(vec2f_t const* const dpxy, int32_t const n, int32_t method)
 {
     flatskyrender = 0;
@@ -5720,6 +5747,8 @@ static void polymost_flatskyrender(vec2f_t const* const dpxy, int32_t const n, i
             cxy[i].y = v.y * r + ghalfy;
         }
 
+        if (n3 >= 3)
+            export_polymost_plane(presentationSkyKind, presentationSkySector);
         polymost_drawpoly(cxy, n3, method|DAMETH_WALL);
 
         otex = otexbak, xtex = xtexbak, ytex = ytexbak;
@@ -5906,7 +5935,10 @@ static void polymost_drawalls(int32_t const bunch)
         {
             int32_t fz = getflorzofslope(sectnum, globalposx, globalposy);
             if (globalposz <= fz)
+            {
+                export_polymost_plane(RP_FLOOR, sectnum);
                 polymost_internal_nonparallaxed(n0, n1, ryp0, ryp1, x0, x1, fy0, fy1, sectnum | MAXSECTORS);
+            }
 #ifdef YAX_ENABLE
             else if (g_nodraw && (checkcf & 2) != 0)
                 polymost_domost(x0, fy0, x1, fy1);
@@ -5914,6 +5946,8 @@ static void polymost_drawalls(int32_t const bunch)
         }
         else if ((nextsectnum < 0) || (!(sector[nextsectnum].floorstat&1)))
         {
+            presentationSkySector = sectnum;
+            presentationSkyKind = RP_FLOOR;
             //Parallaxing sky... hacked for Ken's mountain texture
             if (polymost_usetileshades() != TS_SHADETABLE || (usehightile && hicfindsubst(globalpicnum, globalpal, hictinting[globalpal].f & HICTINT_ALWAYSUSEART)))
                 calc_and_apply_fog_factor(sec->floorshade, sec->visibility, sec->floorpal, 0.005f);
@@ -6068,6 +6102,7 @@ static void polymost_drawalls(int32_t const bunch)
                         o.x = fx; fx = ((float)((y<<(11-dapskybits))-fglobalang))*o.z+ghalfx;
                         if (fx > x1) { fx = x1; i = -1; }
 
+                        export_polymost_plane(RP_FLOOR, sectnum);
                         pow2xsplit = 0; polymost_domost(o.x,(o.x-x0)*r+fy0,fx,(fx-x0)*r+fy0); //flor
                     }
                     while (i >= 0);
@@ -6337,7 +6372,10 @@ static void polymost_drawalls(int32_t const bunch)
         {
             int32_t cz = getceilzofslope(sectnum, globalposx, globalposy);
             if (globalposz >= cz)
+            {
+                export_polymost_plane(RP_CEILING, sectnum);
                 polymost_internal_nonparallaxed(n0, n1, ryp0, ryp1, x0, x1, cy0, cy1, sectnum);
+            }
 #ifdef YAX_ENABLE
             else if (g_nodraw && (checkcf & 1) != 0)
                 polymost_domost(x1, cy1, x0, cy0);
@@ -6345,6 +6383,8 @@ static void polymost_drawalls(int32_t const bunch)
         }
         else if ((nextsectnum < 0) || (!(sector[nextsectnum].ceilingstat&1)))
         {
+            presentationSkySector = sectnum;
+            presentationSkyKind = RP_CEILING;
             //Parallaxing sky... hacked for Ken's mountain texture
             if (polymost_usetileshades() != TS_SHADETABLE || (usehightile && hicfindsubst(globalpicnum, globalpal, hictinting[globalpal].f & HICTINT_ALWAYSUSEART)))
                 calc_and_apply_fog_factor(sec->ceilingshade, sec->visibility, sec->ceilingpal, 0.005f);
@@ -6499,6 +6539,7 @@ static void polymost_drawalls(int32_t const bunch)
                         o.x = fx; fx = (((float) (y<<(11-dapskybits))-fglobalang))*o.z+ghalfx;
                         if (fx > x1) { fx = x1; i = -1; }
 
+                        export_polymost_plane(RP_CEILING, sectnum);
                         pow2xsplit = 0; polymost_domost(fx,(fx-x0)*r+cy0,o.x,(o.x-x0)*r+cy0); //ceil
                     }
                     while (i >= 0);
@@ -6785,7 +6826,8 @@ static void polymost_drawalls(int32_t const bunch)
                     psearchstat = 0;
                     doeditorcheck = 1;
                 }
-                globalpicnum = wal->picnum; globalshade = wal->shade; globalpal = (int32_t)((uint8_t)wal->pal);
+                globalpicnum = wal->picnum; globalshade = wal->shade;
+                globalpal = enginecompatibilitymode == ENGINE_19941230 ? sec->floorpal : wal->pal;
                 globalclipdist = 0;
                 globvis = globalvisibility;
                 if (sector[sectnum].visibility != 0) globvis = mulscale4(globvis, (uint8_t)(sector[sectnum].visibility+16));
@@ -6810,8 +6852,9 @@ static void polymost_drawalls(int32_t const bunch)
                 if (wal->cstat&256) { xtex.v = -xtex.v; ytex.v = -ytex.v; otex.v = -otex.v; } //yflip
 
                 if (polymost_usetileshades() != TS_SHADETABLE || (usehightile && hicfindsubst(globalpicnum, globalpal, hictinting[globalpal].f & HICTINT_ALWAYSUSEART)))
-                    calc_and_apply_fog(fogshade(wal->shade, wal->pal), sec->visibility, get_floor_fogpal(sec));
+                    calc_and_apply_fog(fogshade(wal->shade, globalpal), sec->visibility, get_floor_fogpal(sec));
 
+                export_polymost_wall(RP_WALL, wallnum, wal, wal->picnum, RP_WALL_UPPER);
                 pow2xsplit = 1;
 #ifdef YAX_ENABLE
                 if (should_clip_cfwall(x1,cy1,x0,cy0))
@@ -6842,7 +6885,8 @@ static void polymost_drawalls(int32_t const bunch)
                     xtex.u += (float)(nwal->xpanning - wal->xpanning) * xtex.d;
                     ytex.u += (float)(nwal->xpanning - wal->xpanning) * ytex.d;
                 }
-                globalpicnum = nwal->picnum; globalshade = nwal->shade; globalpal = (int32_t)((uint8_t)nwal->pal);
+                globalpicnum = nwal->picnum; globalshade = nwal->shade;
+                globalpal = enginecompatibilitymode == ENGINE_19941230 ? sec->floorpal : nwal->pal;
                 globalclipdist = 0;
                 globvis = globalvisibility;
                 if (sector[sectnum].visibility != 0) globvis = mulscale4(globvis, (uint8_t)(sector[sectnum].visibility+16));
@@ -6867,8 +6911,9 @@ static void polymost_drawalls(int32_t const bunch)
                 if (nwal->cstat&256) { xtex.v = -xtex.v; ytex.v = -ytex.v; otex.v = -otex.v; } //yflip
 
                 if (polymost_usetileshades() != TS_SHADETABLE || (usehightile && hicfindsubst(globalpicnum, globalpal, hictinting[globalpal].f & HICTINT_ALWAYSUSEART)))
-                    calc_and_apply_fog(fogshade(nwal->shade, nwal->pal), sec->visibility, get_floor_fogpal(sec));
+                    calc_and_apply_fog(fogshade(nwal->shade, globalpal), sec->visibility, get_floor_fogpal(sec));
 
+                export_polymost_wall(RP_WALL, wallnum, nwal, nwal->picnum, RP_WALL_LOWER);
                 pow2xsplit = 1;
 #ifdef YAX_ENABLE
                 if (should_clip_cfwall(x0,fy0,x1,fy1))
@@ -6904,7 +6949,7 @@ static void polymost_drawalls(int32_t const bunch)
                 globalpicnum = (nextsectnum < 0) ? wal->picnum : wal->overpicnum;
 
                 globalshade = wal->shade;
-                globalpal = wal->pal;
+                globalpal = enginecompatibilitymode == ENGINE_19941230 ? sec->floorpal : wal->pal;
                 globalclipdist = 0;
                 globvis = (sector[sectnum].visibility != 0) ?
                           mulscale4(globalvisibility, (uint8_t)(sector[sectnum].visibility + 16)) :
@@ -6935,8 +6980,9 @@ static void polymost_drawalls(int32_t const bunch)
                 if (wal->cstat&256) { xtex.v = -xtex.v; ytex.v = -ytex.v; otex.v = -otex.v; } //yflip
 
                 if (polymost_usetileshades() != TS_SHADETABLE || (usehightile && hicfindsubst(globalpicnum, globalpal, hictinting[globalpal].f & HICTINT_ALWAYSUSEART)))
-                    calc_and_apply_fog(fogshade(wal->shade, wal->pal), sec->visibility, get_floor_fogpal(sec));
+                    calc_and_apply_fog(fogshade(wal->shade, globalpal), sec->visibility, get_floor_fogpal(sec));
 
+                export_polymost_wall(RP_WALL, wallnum, wal, maskingOneWay ? wal->overpicnum : wal->picnum);
                 pow2xsplit = 1;
 
 #ifdef YAX_ENABLE
@@ -7866,11 +7912,12 @@ void polymost_drawrooms()
     videoEndDrawing();
 }
 
-static void polymost_drawmaskwallinternal(int32_t wallIndex)
+static void polymost_drawmaskwallinternal(int32_t wallIndex, int32_t viewedSector = -1)
 {
     auto const wal = (uwallptr_t)&wall[wallIndex];
     auto const wal2 = (uwallptr_t)&wall[wal->point2];
-    int32_t const sectnum = wall[wal->nextwall].nextsector;
+    int32_t const sectnum = enginecompatibilitymode == ENGINE_19941230 && viewedSector >= 0
+        ? viewedSector : wall[wal->nextwall].nextsector;
     auto const sec = (usectorptr_t)&sector[sectnum];
 
 //    if (wal->nextsector < 0) return;
@@ -7897,7 +7944,7 @@ static void polymost_drawmaskwallinternal(int32_t wallIndex)
     polymost_setVisibility(globvis2);
 
     globalshade = (int32_t)wal->shade;
-    globalpal = (int32_t)((uint8_t)wal->pal);
+    globalpal = enginecompatibilitymode == ENGINE_19941230 ? sec->floorpal : wal->pal;
 
     vec2f_t s0 = { (float)(wal->x-globalposx), (float)(wal->y-globalposy) };
     vec2f_t p0 = { s0.y*gcosang - s0.x*gsinang, s0.x*gcosang2 + s0.y*gsinang2 };
@@ -7987,7 +8034,7 @@ static void polymost_drawmaskwallinternal(int32_t wallIndex)
     drawpoly_blend = blend;
 
     if (polymost_usetileshades() != TS_SHADETABLE || (usehightile && hicfindsubst(globalpicnum, globalpal, hictinting[globalpal].f & HICTINT_ALWAYSUSEART)))
-        calc_and_apply_fog(fogshade(wal->shade, wal->pal), sec->visibility, get_floor_fogpal(sec));
+        calc_and_apply_fog(fogshade(wal->shade, globalpal), sec->visibility, get_floor_fogpal(sec));
 
     float const csy[4] = { ((float)(cz[0] - globalposz)) * ryp0 + ghoriz,
                            ((float)(cz[1] - globalposz)) * ryp0 + ghoriz,
@@ -8081,6 +8128,7 @@ static void polymost_drawmaskwallinternal(int32_t wallIndex)
         psearchstat = 4;
         doeditorcheck = 1;
     }
+    export_polymost_wall(RP_MASK, wallIndex, wal, wal->overpicnum);
     polymost_drawpoly(dpxy, n, method);
     doeditorcheck = 0;
     polymost_identityrotmat();
@@ -8089,7 +8137,7 @@ static void polymost_drawmaskwallinternal(int32_t wallIndex)
 void polymost_drawmaskwall(int32_t damaskwallcnt)
 {
     int const z = maskwall[damaskwallcnt];
-    polymost_drawmaskwallinternal(thewall[z]);
+    polymost_drawmaskwallinternal(thewall[z], thesector[z]);
 }
 
 void polymost_prepareMirror(int32_t dax, int32_t day, int32_t daz, fix16_t daang, fix16_t dahoriz, int16_t mirrorWall)
@@ -8848,10 +8896,18 @@ void polymost_drawsprite(int32_t snum)
     }
 #endif // POLYMOST2
 
-    auto const tspr = tspriteptr[snum];
+    auto tspr = tspriteptr[snum];
 
     if (EDUKE32_PREDICT_FALSE(bad_tspr(tspr)))
         return;
+
+    // The depth-only redraw must resolve ART from the same appearance tile.
+    tspritetype candidate;
+    if (enginecompatibilitymode == ENGINE_19941230)
+    {
+        candidate = *tspr;
+        tspr = &candidate;
+    }
 
     usectorptr_t sec;
 
@@ -8861,6 +8917,7 @@ void polymost_drawsprite(int32_t snum)
 
     auto const tsprflags = tspr->clipdist;
 
+    int const appearance = tspr->picnum;
     if (!(tsprflags & TSPR_FLAGS_SLAB))
         tileUpdatePicnum(&tspr->picnum, spritenum + 32768);
 
@@ -8970,6 +9027,11 @@ void polymost_drawsprite(int32_t snum)
 
     if (tsiz.x <= 0 || tsiz.y <= 0)
         return;
+
+    if (tspr->xrepeat && tspr->yrepeat && (unsigned)spritenum < MAXSPRITES)
+        RP_WRITE(renderPresentationTap, RP_SPRITE, spritenum, globalpicnum, tspr->cstat & 638, globalpal,
+                 tspr->shade, tspr->x, tspr->y, tspr->z, tspr->xrepeat, tspr->yrepeat,
+                 off.x, off.y, appearance, tspr->ang, sprite[spritenum].picnum);
 
     polymost_updaterotmat();
 
@@ -9966,7 +10028,7 @@ void polymost_dorotatesprite(int32_t sx, int32_t sy, int32_t z, int16_t a, int16
     int32_t sinang = mulscale14(sintable[a & 2047], z);
     int32_t sinang2 = sinang;
 
-    if ((dastat & RS_AUTO) || (!(dastat & RS_NOCLIP)))  // Don't aspect unscaled perms
+    if ((dastat & (RS_AUTO | RS_USE_ASPECT)) || !(dastat & RS_NOCLIP))
     {
         cosang2 = mulscale16(cosang2,ourxyaspect);
         sinang2 = mulscale16(sinang2,ourxyaspect);
@@ -10036,7 +10098,7 @@ void polymost_dorotatesprite(int32_t sx, int32_t sy, int32_t z, int16_t a, int16
         int32_t xv = mulscale14(sintable[a&2047],i);
         int32_t yv = mulscale14(sintable[(a+512)&2047],i);
         int32_t xv2, yv2;
-        if ((dastat&RS_AUTO) || (dastat&RS_NOCLIP)==0) //Don't aspect unscaled perms
+        if ((dastat & (RS_AUTO | RS_USE_ASPECT)) || !(dastat & RS_NOCLIP))
         {
             yv2 = mulscale16(-xv,ouryxaspect);
             xv2 = mulscale16(yv,ouryxaspect);

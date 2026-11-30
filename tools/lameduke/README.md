@@ -34,10 +34,27 @@ python -B tools\lameduke\run_checkpoint.py module `
   --output-root obj/lameduke/module-checkpoint
 ```
 
-The gate runs `replay_shared.py --all --discard-traces` for each profile.
-It requires exact canonical state and byte-identical schedules for all eight
-shipped demos and 75 unique additional recordings. The output directory
-retains the executable hashes, logs, schedules and per-recording reports.
+The module gate requires four successful replays of all eight shipped demos
+and 75 unique additional recordings. Debug and release must match canonical
+state. The release executable must also pass both presentation checks.
+Every stage requires byte-identical schedules. The output directory retains
+the executable hashes, logs, schedules and per-recording reports. Raw traces
+are discarded.
+
+- Classic compares the full ordered LDP0002 record stream at 320×200.
+- Polymost compares exact sprite and surface appearance by ID within each
+  view pass, plus the ordered overlays. Admission, submission order and
+  repeated identical submissions may differ. This stage uses a real OpenGL
+  context and fails if Polymost is unavailable. The reference stays in Classic
+  for both stages.
+
+Run an individual presentation check with `replay_shared.py --presentation
+--mode classic` or `--presentation --mode polymost` alongside the normal
+recording, executable and asset arguments. Both executables must be rebuilt
+with the LDP0002 exporter. For retained traces, use
+`compare_presentation.py port.ldp oracle.ldp --mode classic --diagnostics`
+or select `--mode polymost`.
+
 `--reference-work` supplies the field catalogue and the original `replay/`
 tree. Use `--capture-root` when those recordings are stored separately.
 

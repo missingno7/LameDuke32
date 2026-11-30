@@ -258,6 +258,7 @@ enum {
     // ROTATESPRITE_MAX-1 is the mask of all externally available orientation bits
     ROTATESPRITE_MAX = 131072,
 
+    RS_USE_ASPECT = (1<<29),  // Apply aspect to coordinates already mapped to the target.
     RS_CENTERORIGIN = (1<<30),
 };
 
@@ -1132,6 +1133,7 @@ void engineSet19941230Tables(int16_t const (&sine)[2048], int16_t const (&angles
 int16_t const (&engineGetSineTable())[2048];
 // Scope the historical Classic candidate feed to a logical view.
 void renderSet19941230Logical(bool enabled);
+int32_t *renderGet19941230SpriteX();
 char const *renderGet19941230SpritePalettes();
 
 EXTERN int32_t crctab16[256];

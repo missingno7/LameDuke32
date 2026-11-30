@@ -34,6 +34,7 @@ typedef struct {
     int32_t x, y, z, horizon, clock;
     short angle, sector, target;
     ld_sprite_appearance appearance[4096];
+    int32_t sprite_x[4096];
     ld_render_visibility rooms, masks;
 } ld_view_pass;
 
@@ -99,6 +100,7 @@ ld_render_sprites ld_render_current_sprites(void);
 void ld_render_reset_tile_use(void);
 int ld_render_tile_used(short tile);
 int ld_render_present_tile_used(short tile);
+int ld_render_presentation_enabled(void);
 
 void ld_render_effect_visibility(const ld_render_visibility *seen);
 void ld_render_effect_tile_used(int32_t tile);
