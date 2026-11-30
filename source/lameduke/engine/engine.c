@@ -2393,8 +2393,12 @@ void hline (long xl, long xr, long yp, short sectnum)
 		r = divscale(globalzd, LD_CLASSIC_WIDTH/2, 14);
 	else
 		r = divscale(globalzd, LD_CLASSIC_WIDTH*klabs(globalhoriz-1-yp), 14);
-	xinc = mulscale(r,singlobalang,4);
-	yinc = mulscale(r,cosglobalang,4);
+	/* The row-to-depth ratio uses the vertical focal length, the span step the
+	 * horizontal one. Classic pixels make them equal; square-pixel targets differ
+	 * by plane_pixel_scale. Shading below keeps the unscaled distance term. */
+	temp = ld_render_classic_projection() ? r : mulscale(r, plane_pixel_scale, 16);
+	xinc = mulscale(temp,singlobalang,4);
+	yinc = mulscale(temp,cosglobalang,4);
 	x = xinc*(xl-halfxdimen) - yinc*(focal_width>>1) + (globalposx<<20);
 	y = yinc*(xl-halfxdimen) + xinc*(focal_width>>1) - (globalposy<<20);
 
@@ -3728,9 +3732,16 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 		ys += mulscale(yv,xspan,16);
 		xp2 = (ys*cosglobalang-xs*singlobalang)>>14;
 		yp2 = (xs*cosglobalang+ys*singlobalang)>>14;
+		/* Wall-aligned sprites use the same presentation projection as walls. */
+		int classic_projection = ld_render_classic_projection();
+		if (!classic_projection)
+		{
+			xp1 = mulscale(xp1, viewingrange, 16);
+			xp2 = mulscale(xp2, viewingrange, 16);
+		}
 
 		swapped = 0;
-		if (xp1*yp2 > xp2*yp1)     //If wall's NOT facing you
+		if (classic_projection ? (xp1*yp2 > xp2*yp1) : ((int64_t)xp1*yp2 > (int64_t)xp2*yp1))     //If wall's NOT facing you
 		{
 			templong = xp1, xp1 = xp2, xp2 = templong;
 			templong = yp1, yp1 = yp2, yp2 = templong;
@@ -4322,12 +4333,21 @@ void ceilspritehline (long x1, long x2, long y)
 
 	long distance = y - globalhoriz + 1;
 	v = distance ? mulscale(globalzd, 65536 / distance, 16) : 0;
-	a = v*(xdimen>>1) - globalypanning;
-	b = v*(x1-(xdimen>>1)) - globalxpanning;
+	/* Forward distance follows the vertical focal length and lateral steps the
+	 * horizontal one, as for walls and floors (plane_pixel_scale = F_v / F_h). */
+	long lateral_v = v;
+	if (ld_render_classic_projection())
+		a = v*(xdimen>>1) - globalypanning;
+	else
+	{
+		a = v*plane_vertical_focal() - globalypanning;
+		lateral_v = mulscale(v, plane_pixel_scale, 16);
+	}
+	b = lateral_v*(x1-(xdimen>>1)) - globalxpanning;
 	bx = doublemulscale(globalx1,a,globalx2,b,6);
 	by = doublemulscale(globaly1,a,globaly2,b,6);
-	asm1 = mulscale(globalx2,v,6);
-	asm2 = mulscale(globaly2,v,6);
+	asm1 = mulscale(globalx2,lateral_v,6);
+	asm2 = mulscale(globaly2,lateral_v,6);
 
 
 	if (option[0] == 0)
