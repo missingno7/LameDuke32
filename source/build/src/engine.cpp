@@ -26,6 +26,7 @@
 #include "osd.h"
 #include "palette.h"
 #include "pragmas.h"
+#include "render_presentation.h"
 #include "scriptfile.h"
 #include "softsurface.h"
 #include "vfs.h"
@@ -1706,6 +1707,8 @@ int32_t renderAddTsprite(int16_t z, int16_t sectnum)
     return 0;
 }
 
+render_presentation_sink renderPresentationTap;
+
 static bool classicLogical_19941230;
 static int32_t classicHorizon_19941230;
 static int32_t classicSpriteDepth_19941230[MAXSPRITESONSCREEN];
@@ -3039,6 +3042,19 @@ static int32_t setup_globals_cf1(usectorptr_t sec, int32_t pal, int32_t zd,
 //
 // ceilscan (internal)
 //
+static void export_classic_plane(int kind, int sectnum)
+{
+    if (!renderPresentationTap)
+        return;
+    auto const &sec = sector[sectnum];
+    if (kind == RP_CEILING)
+        RP_WRITE(renderPresentationTap, kind, sectnum, globalpicnum, -1,
+                 sec.ceilingshade, sec.ceilingpal, sec.ceilingxpanning, sec.ceilingypanning, sec.ceilingpicnum);
+    else
+        RP_WRITE(renderPresentationTap, kind, sectnum, globalpicnum, -1,
+                 sec.floorshade, sec.floorpal, sec.floorxpanning, sec.floorypanning, sec.floorpicnum);
+}
+
 static void ceilscan(int32_t x1, int32_t x2, int32_t sectnum)
 {
     int32_t x, y1, y2;
@@ -3048,6 +3064,8 @@ static void ceilscan(int32_t x1, int32_t x2, int32_t sectnum)
                           sec->ceilingpicnum, sec->ceilingshade, sec->ceilingstat,
                           sec->ceilingxpanning, sec->ceilingypanning, x1))
         return;
+
+    export_classic_plane(RP_CEILING, sectnum);
 
     if (!(globalorientation&0x180))
     {
@@ -3146,6 +3164,8 @@ static void florscan(int32_t x1, int32_t x2, int32_t sectnum)
                            sec->floorpicnum, sec->floorshade, sec->floorstat,
                            sec->floorxpanning, sec->floorypanning, x1))
          return;
+
+    export_classic_plane(RP_FLOOR, sectnum);
 
     if (!(globalorientation&0x180))
     {
@@ -3812,6 +3832,7 @@ static void fgrouscan(int32_t dax1, int32_t dax2, int32_t sectnum, char dastat)
     }
 
     tileUpdatePicnum(&globalpicnum, sectnum);
+    export_classic_plane(dastat ? RP_FLOOR : RP_CEILING, sectnum);
     setgotpic(globalpicnum);
     if ((tilesiz[globalpicnum].x <= 0) || (tilesiz[globalpicnum].y <= 0)) return;
 
@@ -4139,6 +4160,7 @@ static void grouscan(int32_t dax1, int32_t dax2, int32_t sectnum, char dastat)
     }
 
     tileUpdatePicnum(&globalpicnum, sectnum);
+    export_classic_plane(dastat ? RP_FLOOR : RP_CEILING, sectnum);
     setgotpic(globalpicnum);
     if ((tilesiz[globalpicnum].x <= 0) || (tilesiz[globalpicnum].y <= 0)) return;
 
@@ -4324,6 +4346,13 @@ next_most:
 //
 // parascan (internal)
 //
+static void export_classic_sky(int kind, int sectnum, int x1, int x2, int16_t *top,
+                               int16_t *bottom, int32_t *scale, int32_t *texcoord)
+{
+    export_classic_plane(kind, sectnum);
+    wallscan(x1, x2, top, bottom, scale, texcoord);
+}
+
 static void parascan(char dastat, int32_t bunch)
 {
     int32_t j, k, l, m, n, x, z, wallnum, nextsectnum, globalhorizbak;
@@ -4462,7 +4491,7 @@ static void parascan(char dastat, int32_t bunch)
             globalpicnum = l + dapskyoff[lplc[x]>>m];
 
             if (((lplc[x]^lplc[xb1[z]-1])>>m) == 0)
-                wallscan(x,xb1[z]-1,topptr,botptr,swplc,lplc);
+                export_classic_sky(dastat ? RP_FLOOR : RP_CEILING, sectnum, x,xb1[z]-1,topptr,botptr,swplc,lplc);
             else
             {
                 j = x;
@@ -4471,14 +4500,14 @@ static void parascan(char dastat, int32_t bunch)
                     n = l + dapskyoff[lplc[x]>>m];
                     if (n != globalpicnum)
                     {
-                        wallscan(j,x-1,topptr,botptr,swplc,lplc);
+                        export_classic_sky(dastat ? RP_FLOOR : RP_CEILING, sectnum, j,x-1,topptr,botptr,swplc,lplc);
                         j = x;
                         globalpicnum = n;
                     }
                     x++;
                 }
                 if (j < x)
-                    wallscan(j,x-1,topptr,botptr,swplc,lplc);
+                    export_classic_sky(dastat ? RP_FLOOR : RP_CEILING, sectnum, j,x-1,topptr,botptr,swplc,lplc);
             }
 
             globalpicnum = l;
@@ -4492,7 +4521,7 @@ static void parascan(char dastat, int32_t bunch)
         globalpicnum = l + dapskyoff[lplc[x]>>m];
 
         if (((lplc[x]^lplc[xb2[bunchlast[bunch]]])>>m) == 0)
-            wallscan(x,xb2[bunchlast[bunch]],topptr,botptr,swplc,lplc);
+            export_classic_sky(dastat ? RP_FLOOR : RP_CEILING, sectnum, x,xb2[bunchlast[bunch]],topptr,botptr,swplc,lplc);
         else
         {
             j = x;
@@ -4501,14 +4530,14 @@ static void parascan(char dastat, int32_t bunch)
                 n = l + dapskyoff[lplc[x]>>m];
                 if (n != globalpicnum)
                 {
-                    wallscan(j,x-1,topptr,botptr,swplc,lplc);
+                    export_classic_sky(dastat ? RP_FLOOR : RP_CEILING, sectnum, j,x-1,topptr,botptr,swplc,lplc);
                     j = x;
                     globalpicnum = n;
                 }
                 x++;
             }
             if (j <= x)
-                wallscan(j,x-1,topptr,botptr,swplc,lplc);
+                export_classic_sky(dastat ? RP_FLOOR : RP_CEILING, sectnum, j,x-1,topptr,botptr,swplc,lplc);
         }
         globalpicnum = l;
     }
@@ -4533,6 +4562,12 @@ static void setup_globals_wall1(uwallptr_t wal, int32_t dapicnum)
     globalshade = wal->shade;
     globalpal = wal->pal;
     if (palookup[globalpal] == NULL) globalpal = 0;    // JBF: fixes crash
+}
+
+static void export_classic_wall(int kind, int wallnum, uwallptr_t texture, int base)
+{
+    RP_WRITE(renderPresentationTap, kind, wallnum, globalpicnum, texture->overpicnum,
+             globalshade, globalpal, texture->xpanning, texture->ypanning, base);
 }
 
 static void setup_globals_wall2(uwallptr_t wal, uint8_t secvisibility, int32_t topzref, int32_t botzref)
@@ -4861,6 +4896,7 @@ static void classicDrawBunches(int32_t bunch)
                         }
 
                     setup_globals_wall1(wal, wal->picnum);
+                    export_classic_wall(RP_WALL, wallnum, wal, wal->picnum);
                     setup_globals_wall2(wal, sec->visibility, nextsec->ceilingz, sec->ceilingz);
 
                     gotswall = 1;
@@ -4977,6 +5013,7 @@ static void classicDrawBunches(int32_t bunch)
 
                     auto const twal = (wal->cstat&2) ? (uwallptr_t)&wall[wal->nextwall] : wal;
                     setup_globals_wall1(twal, twal->picnum);
+                    export_classic_wall(RP_WALL, wallnum, twal, twal->picnum);
 
                     setup_globals_wall2(wal, sec->visibility, nextsec->floorz, sec->ceilingz);
 
@@ -5084,6 +5121,7 @@ static void classicDrawBunches(int32_t bunch)
         if (nextsectnum < 0 || (wal->cstat&32))   //White/1-way wall
         {
             setup_globals_wall1(wal, (nextsectnum < 0) ? wal->picnum : wal->overpicnum);
+            export_classic_wall(RP_WALL, wallnum, wal, nextsectnum < 0 ? wal->picnum : wal->overpicnum);
             setup_globals_wall2(wal, sec->visibility,
                                 (nextsectnum >= 0) ? nextsec->ceilingz : sec->ceilingz,
                                 (nextsectnum >= 0) ? sec->ceilingz : sec->floorz);
@@ -5654,6 +5692,7 @@ static void classicDrawSprite(int32_t snum)
     auto const sec = (usectorptr_t)&sector[sectnum];
 
     int32_t cstat=tspr->cstat, tilenum;
+    int const appearance = tspr->picnum;
     auto tsprflags = tspr->clipdist;
 
     if (!(tsprflags & TSPR_FLAGS_SLAB))
@@ -5725,6 +5764,10 @@ static void classicDrawSprite(int32_t snum)
         off.x += tspr->xoffset;
         off.y += tspr->yoffset;
     }
+
+    RP_WRITE(renderPresentationTap, RP_SPRITE, spritenum, tilenum, cstat & 638, globalpal,
+             tspr->shade, tspr->x, tspr->y, tspr->z, tspr->xrepeat, tspr->yrepeat,
+             off.x, off.y, appearance, tspr->ang, sprite[spritenum].picnum);
 
     if (tsprflags & TSPR_FLAGS_SLAB)
     {
@@ -7375,6 +7418,7 @@ static void renderDrawMaskedWall(int16_t damaskwallcnt)
             dwall[x] = dplc[x];
 
     setup_globals_wall1(wal, wal->overpicnum);
+    export_classic_wall(RP_MASK, thewall[z], wal, wal->overpicnum);
     setup_globals_wall2(wal, sec->visibility, z1, z2);
 
     prepwall(z,wal);

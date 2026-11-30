@@ -1,6 +1,7 @@
 #include "game_engine.h"
 #include "keyboard.h"
 #include "osd.h"
+#include "render_presentation.h"
 #include "timer.h"
 
 #include "config.h"
@@ -116,7 +117,7 @@ void ld_game_render_frame(void)
     ld_pump_events();
     ld_view_set_ui(ld_view_demo_hud);
     ld_view_logical_frame(view);
-    int presented = !ld_headless && ld_view_present_requested(view);
+    int presented = (!ld_headless || renderPresentationTap) && ld_view_present_requested(view);
     if (keystatus[1]) {
         keystatus[1] = 0;
         current_menu = 0;

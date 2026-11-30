@@ -1,4 +1,6 @@
 #include "game_engine.h"
+#include "palette.h"
+#include "../presentation_writer.h"
 #include "lameduke.h"
 
 #include <vector>
@@ -47,12 +49,12 @@ unsigned ld_load_attract_demo(unsigned slot)
     return count;
 }
 
-static bool initializeHeadlessFrontend(const char *assets, const char *userdir)
+static bool initializeHeadlessFrontend(const char *assets, const char *userdir, bool presentation)
 {
     SDL_SetHintWithPriority(SDL_HINT_VIDEODRIVER, "dummy", SDL_HINT_OVERRIDE);
     if (!initializeContent(assets, userdir))
         return false;
-    if (videoSetGameMode(0, 640, 480, 8, 1) == 0)
+    if (videoSetGameMode(0, presentation ? 320 : 640, presentation ? 200 : 480, 8, 1) == 0)
         return true;
     engineUnInit();
     return false;
@@ -62,6 +64,7 @@ int runHeadlessReplay(int argc, const char *const *argv)
 {
     const char *assets = ".", *userdir = "obj/lameduke/gameport-user";
     const char *demoPath = nullptr, *canonical = nullptr, *schedulePath = nullptr;
+    const char *presentationPath = nullptr;
     uint32_t limit = UINT32_MAX;
     bool debug = false;
     for (int i = 1; i < argc; ++i)
@@ -90,6 +93,8 @@ int runHeadlessReplay(int argc, const char *const *argv)
             canonical = value;
         else if (!strcmp(arg, "--schedule-out"))
             schedulePath = value;
+        else if (!strcmp(arg, "--presentation-out"))
+            presentationPath = value;
         else if (!strcmp(arg, "--steps"))
         {
             char *end;
@@ -108,7 +113,8 @@ int runHeadlessReplay(int argc, const char *const *argv)
     if (!demoPath)
     {
         fprintf(stderr, "Use --headless --demo FILE [--assets DIR] [--userdir DIR] "
-                        "[--canonical-out FILE] [--schedule-out FILE] [--steps COUNT] [--debug]\n");
+                        "[--canonical-out FILE] [--schedule-out FILE] [--presentation-out FILE] "
+                        "[--steps COUNT] [--debug]\n");
         return 2;
     }
 
@@ -128,7 +134,7 @@ int runHeadlessReplay(int argc, const char *const *argv)
 
     if (ld_platform_init(assets, userdir, 1) || !readReplaySetup())
         ld_fatal("Cannot initialize replay assets");
-    if (!initializeHeadlessFrontend(assets, userdir))
+    if (!initializeHeadlessFrontend(assets, userdir, presentationPath != nullptr))
         ld_fatal("Cannot initialize headless Build frontend");
     if (ld_game_init())
         ld_fatal("Cannot initialize LameDuke");
@@ -147,6 +153,8 @@ int runHeadlessReplay(int argc, const char *const *argv)
     }
     if (canonical && !canonicalOpen(canonical, count))
         ld_fatal("Cannot open canonical output");
+    if (presentationPath && !presentation_open(presentationPath))
+        ld_fatal("Cannot open presentation output");
 
     uint32_t cursor = 0, frames = 0, ticks = 0;
     while (cursor < count-1 && cursor < limit)
@@ -171,7 +179,14 @@ int runHeadlessReplay(int argc, const char *const *argv)
             break;
         if (totalclock <= lockclock)
         {
+            if (presentationPath)
+                renderPresentationTap = presentation_write;
+            RP_WRITE(renderPresentationTap, RP_FRAME, int32_t(frames + 1), int32_t(cursor), totalclock);
             ld_game_render_frame();
+            RP_WRITE(renderPresentationTap, RP_PALETTE, curbasepal, curbrightness,
+                     palfadergb.r, palfadergb.g, palfadergb.b, uint8_t(palfadedelta));
+            RP_WRITE(renderPresentationTap, RP_END);
+            renderPresentationTap = nullptr;
             ++frames;
             if (schedule && fprintf(schedule, "%u\t%u\t%d\t%d\t%u\t%u\n", frames, cursor,
                                     totalclock, lockclock, ticks, ticks) < 0)
@@ -186,6 +201,8 @@ int runHeadlessReplay(int argc, const char *const *argv)
     printf("Playback: %u simulation steps (outer limit %u), %u frames, clock %d/%d\n",
            cursor, count-1, frames, totalclock, lockclock);
     bool ok = canonicalClose();
+    if (!presentation_close())
+        ok = false;
     if (schedule && fclose(schedule))
         ok = false;
     engineUnInit();

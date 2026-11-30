@@ -1,5 +1,6 @@
 #include "game_engine.h"
 #include "osd.h"
+#include "render_presentation.h"
 #include "screenshot.h"
 
 #include "view.h"
@@ -92,13 +93,28 @@ void drawOverlay(ld_overlay_draw const &draw)
 
     // v5 UI shades are unsigned at the call sites, then clamped as signed bytes.
     int const shade = clamp<int>(draw.shade, 0, max(0, ::numshades - 1));
+    if (renderPresentationTap)
+    {
+        int tile = draw.tile;
+        if (picanm[tile].sf & PICANM_ANIMTYPE_MASK)
+            tile += animateoffs(tile, (int16_t)0xc000);
+        const int orientation = (!(flags & RS_TOPLEFT) ? RP_CENTERED : 0)
+            | ((draw.flags & 2) ? RP_VIEWPORT : 0) | ((flags & RS_TRANS1) ? RP_TRANSLUCENT : 0)
+            | ((flags & RS_YFLIP) ? RP_YFLIP : 0);
+        const auto bounds = draw.flags & 2 ? viewWindow : ld_view_window{0, 0, 319, 199};
+        const int anchor = draw.anchor == LD_UI_BOTTOM ? LD_UI_CENTER
+            : draw.anchor == LD_UI_BOTTOM_LEFT ? LD_UI_LEFT
+            : draw.anchor == LD_UI_BOTTOM_RIGHT ? LD_UI_RIGHT : draw.anchor;
+        RP_WRITE(renderPresentationTap, RP_OVERLAY, tile, x, y, zoom, draw.angle, shade,
+                 draw.palette, orientation, bounds.left, bounds.top, bounds.right, bounds.bottom, anchor);
+    }
     ::rotatesprite(x, y, zoom, draw.angle, draw.tile, shade, draw.palette, flags,
                    clip.left, clip.top, clip.right, clip.bottom);
 }
 
 void submitOverlay(ld_overlay_draw draw)
 {
-    if (ld_headless || (unsigned)draw.tile >= LD_MAXTILES ||
+    if ((ld_headless && !renderPresentationTap) || (unsigned)draw.tile >= LD_MAXTILES ||
         tilesiz[draw.tile].x <= 0 || tilesiz[draw.tile].y <= 0)
         return;
     draw.anchor = uiAnchor;
@@ -123,8 +139,10 @@ void ld_render_pass(ld_view_pass *pass, int logical, int)
     if (!logical)
     {
         // Camera-tile uploads, water and lava presentation are checkpoint 3.
-        if (!ld_headless && pass->target < 0 && (unsigned)pass->sector < (unsigned)numsectors)
+        if ((!ld_headless || renderPresentationTap) && pass->target < 0 && (unsigned)pass->sector < (unsigned)numsectors)
         {
+            RP_WRITE(renderPresentationTap, RP_PASS, pass->target, pass->x, pass->y, pass->z,
+                     pass->angle, pass->horizon, pass->sector, pass->clock);
             videoClearScreen(0);
             auto const window = screenWindow();
             videoSetViewableArea(window.left, window.top, window.right, window.bottom);
@@ -134,6 +152,8 @@ void ld_render_pass(ld_view_pass *pass, int logical, int)
         }
         return;
     }
+    auto const tap = renderPresentationTap;
+    renderPresentationTap = nullptr;
     pass->clock = ld_render_effect_clock();
     beginView(*pass);
     renderSet19941230Logical(true);
@@ -179,6 +199,7 @@ void ld_render_pass(ld_view_pass *pass, int logical, int)
     renderSet19941230Logical(false);
 
     renderRestoreTarget();
+    renderPresentationTap = tap;
 }
 
 void ld_render_reset_tile_use() { frameSeen = {}; }
@@ -261,6 +282,7 @@ void drawrooms(int32_t, int32_t, int32_t, int32_t, int32_t, int32_t) {}
 void drawmasks() {}
 void draw2dscreen(int32_t x, int32_t y, int32_t angle, int32_t zoom, int32_t)
 {
+    RP_WRITE(renderPresentationTap, RP_MAP, x, y, angle, zoom);
     if (ld_headless)
         return;
     videoClearScreen(0);

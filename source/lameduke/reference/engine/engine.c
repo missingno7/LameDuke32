@@ -15,6 +15,9 @@
 #include "pragmas.h"
 #include "ld_compat.h"
 #include "ld_render_effects.h"
+#include "../../../build/include/render_presentation.h"
+
+render_presentation_sink renderPresentationTap;
 #include <math.h>
 
 #define MAXCLIPNUM 512
@@ -837,6 +840,35 @@ bunchfront (short b1, short b2)
 	return(-1);
 }
 
+static void export_wall(int kind, int index, int texture, int use_overpic)
+{
+    if (!traversal_only)
+        RP_WRITE(renderPresentationTap, kind, index, globalpicnum, draw_wall[texture].overpicnum,
+                 globalshade, globalpal, draw_wall[texture].xpanning, draw_wall[texture].ypanning,
+                 use_overpic ? draw_wall[texture].overpicnum : draw_wall[texture].picnum);
+}
+
+static void export_plane(int kind, int index)
+{
+    if (!renderPresentationTap || traversal_only)
+        return;
+    if (kind == RP_CEILING)
+        RP_WRITE(renderPresentationTap, kind, index, globalpicnum, -1,
+                 sector[index].ceilingshade, sector[index].ceilingpal,
+                 sector[index].ceilingxpanning, sector[index].ceilingypanning, sector[index].ceilingpicnum);
+    else
+        RP_WRITE(renderPresentationTap, kind, index, globalpicnum, -1,
+                 sector[index].floorshade, sector[index].floorpal,
+                 sector[index].floorxpanning, sector[index].floorypanning, sector[index].floorpicnum);
+}
+
+static void export_sky(int kind, int index, long x1, long x2, long *top, long *bottom,
+                       long *scale, long *texcoord)
+{
+    export_plane(kind, index);
+    wallscan(x1, x2, top, bottom, scale, texcoord);
+}
+
 void calcwalls(short bunch)
 {
 	char cstat1, cstat2, andwstat2, andwstat1;
@@ -1053,7 +1085,7 @@ void calcwalls(short bunch)
 
 					if (globalpicnum == l+pskyoff[lplc[xb1[z]-1]>>m])
 					{
-						wallscan(x,xb1[z]-1,uwall,dwall,swplc,lplc);
+						export_sky(RP_CEILING, sectnum, x,xb1[z]-1,uwall,dwall,swplc,lplc);
 					}
 					else
 					{
@@ -1063,14 +1095,14 @@ void calcwalls(short bunch)
 							n = l+pskyoff[lplc[x]>>m];
 							if (globalpicnum != n)
 							{
-								wallscan(j,x-1,uwall,dwall,swplc,lplc);
+								export_sky(RP_CEILING, sectnum, j,x-1,uwall,dwall,swplc,lplc);
 								j = x;
 								globalpicnum = n;
 							}
 							x++;
 						}
 						if (j < x)
-							wallscan(j,x-1,uwall,dwall,swplc,lplc);
+							export_sky(RP_CEILING, sectnum, j,x-1,uwall,dwall,swplc,lplc);
 					}
 
 					globalpicnum = l;
@@ -1086,7 +1118,7 @@ void calcwalls(short bunch)
 
 				if (globalpicnum == l+pskyoff[lplc[xb2[bunchlast[bunch]]]>>m])
 				{
-					wallscan(x,xb2[bunchlast[bunch]],uwall,dwall,swplc,lplc);
+					export_sky(RP_CEILING, sectnum, x,xb2[bunchlast[bunch]],uwall,dwall,swplc,lplc);
 				}
 				else
 				{
@@ -1096,14 +1128,14 @@ void calcwalls(short bunch)
 						n = l+pskyoff[lplc[x]>>m];
 						if (globalpicnum != n)
 						{
-							wallscan(j,x-1,uwall,dwall,swplc,lplc);
+							export_sky(RP_CEILING, sectnum, j,x-1,uwall,dwall,swplc,lplc);
 							j = x;
 							globalpicnum = n;
 						}
 						x++;
 					}
 					if (j <= x)
-						wallscan(j,x,uwall,dwall,swplc,lplc);
+						export_sky(RP_CEILING, sectnum, j,x,uwall,dwall,swplc,lplc);
 				}
 
 				globalpicnum = l;
@@ -1187,7 +1219,7 @@ void calcwalls(short bunch)
 
 					if (globalpicnum == l+pskyoff[lplc[xb1[z]-1]>>m])
 					{
-						wallscan(x,xb1[z]-1,uwall,dwall,swplc,lplc);
+						export_sky(RP_FLOOR, sectnum, x,xb1[z]-1,uwall,dwall,swplc,lplc);
 					}
 					else
 					{
@@ -1197,14 +1229,14 @@ void calcwalls(short bunch)
 							n = l+pskyoff[lplc[x]>>m];
 							if (globalpicnum != n)
 							{
-								wallscan(j,x-1,uwall,dwall,swplc,lplc);
+								export_sky(RP_FLOOR, sectnum, j,x-1,uwall,dwall,swplc,lplc);
 								j = x;
 								globalpicnum = n;
 							}
 							x++;
 						}
 						if (j < x)
-							wallscan(j,x-1,uwall,dwall,swplc,lplc);
+							export_sky(RP_FLOOR, sectnum, j,x-1,uwall,dwall,swplc,lplc);
 					}
 
 					globalpicnum = l;
@@ -1220,7 +1252,7 @@ void calcwalls(short bunch)
 
 				if (globalpicnum == l+pskyoff[lplc[xb2[bunchlast[bunch]]]>>m])
 				{
-					wallscan(x,xb2[bunchlast[bunch]],uwall,dwall,swplc,lplc);
+					export_sky(RP_FLOOR, sectnum, x,xb2[bunchlast[bunch]],uwall,dwall,swplc,lplc);
 				}
 				else
 				{
@@ -1230,14 +1262,14 @@ void calcwalls(short bunch)
 						n = l+pskyoff[lplc[x]>>m];
 						if (globalpicnum != n)
 						{
-							wallscan(j,x-1,uwall,dwall,swplc,lplc);
+							export_sky(RP_FLOOR, sectnum, j,x-1,uwall,dwall,swplc,lplc);
 							j = x;
 							globalpicnum = n;
 						}
 						x++;
 					}
 					if (j <= x)
-						wallscan(j,x,uwall,dwall,swplc,lplc);
+						export_sky(RP_FLOOR, sectnum, j,x,uwall,dwall,swplc,lplc);
 				}
 
 				globalpicnum = l;
@@ -1285,6 +1317,7 @@ void drawalls(short bunch)
 				globalzd = (((globalposz-sector[sectnum].floorz)*globalyscale)<<8);
 			globalzd += (globalypanning<<24);
 
+			export_wall(RP_WALL, wallnum, wallnum, 0);
 			wallscan(xb1[z],xb2[z],uplc,dplc,swall,lwall);
 
 			for(x=xb1[z];x<=xb2[z];x++)
@@ -1353,6 +1386,7 @@ void drawalls(short bunch)
 						globalzd = (((globalposz-sector[sectnum].ceilingz)*globalyscale)<<8);
 					globalzd += (globalypanning<<24);
 
+					export_wall(RP_WALL, wallnum, wallnum, 0);
 					wallscan(xb1[z],xb2[z],uplc,dwall,swall,lwall);
 
 					for(x=xb1[z];x<=xb2[z];x++)
@@ -1439,6 +1473,7 @@ void drawalls(short bunch)
 						globalzd = (((globalposz-sector[sectnum].ceilingz)*globalyscale)<<8);
 					globalzd += (globalypanning<<24);
 
+					export_wall(RP_WALL, wallnum, (draw_wall[wallnum].cstat & 2) ? wall[wallnum].nextwall1 : wallnum, 0);
 					wallscan(xb1[z],xb2[z],uwall,dplc,swall,lwall);
 
 					for(x=xb1[z];x<=xb2[z];x++)
@@ -1481,6 +1516,7 @@ void drawalls(short bunch)
 					globalzd = (((globalposz-sector[sectnum].ceilingz)*globalyscale)<<8);
 				globalzd += (globalypanning<<24);
 
+				export_wall(RP_WALL, wallnum, wallnum, 1);
 				wallscan(xb1[z],xb2[z],uplc,dplc,swall,lwall);
 
 				for(x=xb1[z];x<=xb2[z];x++)
@@ -1606,6 +1642,7 @@ void ceilscan (long x1, long x2, short sectnum)
 		globalpicnum += animateoffs((short)globalpicnum);
 	if ((tilesizx[globalpicnum] <= 0) || (tilesizy[globalpicnum] <= 0))
 		return;
+	export_plane(RP_CEILING, sectnum);
 	note_tile_use(globalpicnum);
 	if (traversal_only) return;
 	if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
@@ -1741,6 +1778,7 @@ void florscan (long x1, long x2, short sectnum)
 		return;
 	if ((picanm[globalpicnum]&192) != 0)
 		globalpicnum += animateoffs((short)globalpicnum);
+	export_plane(RP_FLOOR, sectnum);
 	note_tile_use(globalpicnum);
 	if (traversal_only) return;
 	if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
@@ -3395,6 +3433,9 @@ drawmasks()
 
 void ld_render_pass(ld_view_pass *pass, int logical, int verify)
 {
+    if (!logical)
+        RP_WRITE(renderPresentationTap, RP_PASS, pass->target, pass->x, pass->y, pass->z,
+                 pass->angle, pass->horizon, pass->sector, pass->clock);
     active_pass = pass;
     traversal_only = logical;
     verify_visibility = verify;
@@ -3564,6 +3605,7 @@ void drawmaskwall(short damaskwallcnt)
 					searchit = 1;
 				}
 
+	export_wall(RP_MASK, wallnum, wallnum, 1);
 	if ((globalorientation&128) == 0)
 		maskwallscan(xb1[z],xb2[z],uwall,dwall,swall,lwall);
 	else
@@ -3589,6 +3631,7 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 	int64_t zsgn, zzsgn;
 	long lpoint, lmax, rpoint, rmax, dax1, dax2, y;
 
+	short const appearance = tilenum;
 	if ((picanm[tilenum]&192) != 0)
 		tilenum += animateoffs(tilenum);
 	if ((tilesizx[tilenum] <= 0) || (tilesizy[tilenum] <= 0) || (spritenum < 0))
@@ -3600,6 +3643,13 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 
 	xoff = (long)((signed char)((picanm[tilenum]>>8)&255));
 	yoff = (long)((signed char)((picanm[tilenum]>>16)&255));
+    if (!traversal_only && renderPresentationTap &&
+        sprite[spritenum].xrepeat && sprite[spritenum].yrepeat) {
+        const struct spritetype *spr = &sprite[spritenum];
+        RP_WRITE(renderPresentationTap, RP_SPRITE, spritenum, tilenum, cstat & 126,
+                 (unsigned char)dapalnum, spr->shade, spr->x, spr->y, spr->z, spr->xrepeat,
+                 spr->yrepeat, xoff, yoff, appearance, spr->ang, spr->picnum);
+    }
 	if ((cstat&4) > 0) xoff = -xoff;
 	if ((cstat&8) > 0) yoff = -yoff;
 
@@ -4529,6 +4579,13 @@ static void ui_blit(long x, long y, short tile, intptr_t palette_address, int fl
 	}
 }
 
+static void export_overlay(short tile, long x, long y, long zoom, short angle, int shade,
+                           int pal, int flags, long left, long top, long right, long bottom)
+{
+    RP_WRITE(renderPresentationTap, RP_OVERLAY, tile, x, y, zoom, angle, shade, pal,
+             flags, left, top, right, bottom, ui_anchor);
+}
+
 void overwritesprite (long thex, long they, short tilenum, signed char shade, char orientation, char dapalnum)
 {
 	char *ptr;
@@ -4549,6 +4606,14 @@ void overwritesprite (long thex, long they, short tilenum, signed char shade, ch
 			.tile = tilenum, .shade = shade, .flags = orientation, .palette = dapalnum});
 		return;
 	}
+    if (renderPresentationTap)
+    {
+        int viewport = (orientation & 2) != 0;
+        long y = they + (viewport ? ((windowy1 + windowy2 + 1) >> 1) - LD_UI_HEIGHT / 2 : 0);
+        export_overlay(tilenum, thex * 65536, y * 65536, 65536, 0, shade, (unsigned char)dapalnum,
+                       orientation & 7, viewport ? windowx1 : 0, viewport ? windowy1 : 0,
+                       viewport ? windowx2 : LD_UI_WIDTH - 1, viewport ? windowy2 : LD_UI_HEIGHT - 1);
+    }
 	if (waloff[tilenum] == -1) loadtile(tilenum);
 	tileoffs = raster_tile(tilenum);
 	xsiz = tilesizx[tilenum];
@@ -4686,6 +4751,9 @@ void permanentwritesprite (long thex, long they, short tilenum, signed char shad
 
 	note_tile_use(tilenum);
 	if (overlay_commands) return;
+    if (renderPresentationTap)
+        export_overlay(tilenum, thex * 65536, they * 65536, 65536, 0, shade, globalpal,
+                       0, cx1, cy1, cx2, cy2);
 	if (waloff[tilenum] == -1) loadtile(tilenum);
 	tileoffs = raster_tile(tilenum);
 	xsiz = tilesizx[tilenum];
@@ -6549,6 +6617,7 @@ void draw2dscreen(long posxe, long posye, short ange, long zoome, short gride)
 	long i, j, xp1, yp1, xp2, yp2, templong;
 	char col, skip;
 
+	RP_WRITE(renderPresentationTap, RP_MAP, posxe, posye, ange, zoome);
 	if (qsetmode == LD_LINEAR_MODE) return;
 
 	if (editstatus == 0)
@@ -7526,6 +7595,10 @@ rotatesprite(long sx, long sy, long z, short a, short picnum)
 	tileheight = tilesizy[picnum];
 	xsiz = tilewidth; ysiz = tileheight;
 
+    if (renderPresentationTap && !overlay_commands)
+        export_overlay(picnum, sx, sy, z, a, 0, 0, RP_CENTERED | RP_VIEWPORT,
+                       windowx1, windowy1, windowx2, windowy2);
+
 	if (scaled_ui() && !overlay_commands) {
 		note_tile_use(picnum);
 		rotate_ui(sx, sy, z, a, picnum);
@@ -7747,6 +7820,11 @@ setvesamode(short vesamode)
 {
     (void)vesamode;
     return -1; /* DOS VESA/DPMI modes are unsupported by this native backend. */
+}
+
+void ld_reference_export_palette(void)
+{
+    RP_WRITE(renderPresentationTap, RP_PALETTE, 0, curbrightness, 0, 0, 0, 0);
 }
 
 void setbrightness(char dabrightness)
