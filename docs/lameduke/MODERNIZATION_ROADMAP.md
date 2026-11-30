@@ -508,8 +508,34 @@ the migration without gating it.
    * References: Ken's historical engine sources, our matching reconstruction and
      raynorpat's implementation.
    * Validation: real heightmap test maps checked against the original DOS
-     executable, the reference build and both shared renderers. A lane started
-     this on 2026-12-01.
+     executable, the reference build and both shared renderers. Done 2026-12-01:
+     `tools/lameduke/fixtures/heightmap`, `run_checkpoint.py --heightmap-check`.
+   * Historical editor behaviour, from Ken's own archive
+     (`lameduke_recon/external/x/kenbuild-20241213/kenbuild-related-archives-20241213`):
+     - `buildold_12_30_94/BUILD.TXT`, the editor of LameDuke's date, documents
+       it. In 3D mode **G** toggles "Groudraw (floor with height mapping)" on
+       the floor (`floorstat ^= 2`). **Alt-V** is "Height selection", the
+       tile picker like **V** but writing the groudraw height map tile into
+       `floorheinum`. **E** un-expands floor and ceiling tiles. The 2D sector
+       info shows `heinum` as "Bump-map number". Before 1994-08, **H** selected
+       the height tile; Ken moved it to Alt-V when H became the hitscan bit.
+     - `BUIL0422/BUILD.C` and `buil1995/BUILD.C` show the implementation (H/G
+       handlers and the "Bump-map number" display).
+     - The same snapshot ships `BUILD.EXE`, which can run in the DOS emulator as
+       a behavioural reference, and Ken's v4 boards (KLAB, NUKELAND, SUBWAY
+       and others). Those are a v4 corpus and may contain authored groudraw
+       sectors.
+     - Ken's later `BUILD2.TXT` (1995) records that slopes reused "the useless
+       groudraw fields" `ceilingheinum`/`floorheinum` as signed slope values.
+       That is the boundary between heightmap and slope semantics.
+     - LameMapster32 mapping: in early compatibility mode, bind G and Alt-V as
+       Ken did where Mapster32 keys don't conflict. Otherwise use the nearest
+       Mapster32 convention and document it. Label `heinum` as the
+       bump/height-map tile in the sector UI. Extend the existing F7 sector
+       dialog rows the editor lane added, instead of a new panel.
+   * v4 references in the same archive: `CONVMAP4.C` and `CONVMAP5.C` in
+     `buil1995/` and `BUILDBAK/` (Ken's v3→v4 and v4→v5 converters), with
+     `CONVMAP0-3.C` in `BUIL0422/`.
 
 The earlier milestone plan for the standalone engine (5c follow-ups,
 POLYMOST_PLAN's adapter seam) is superseded where it assumed a separate
