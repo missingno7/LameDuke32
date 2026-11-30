@@ -1,4 +1,6 @@
 #include "game_engine.h"
+#include "lameduke.h"
+#include "cache1d.h"
 #include "osd.h"
 #include "screenshot.h"
 
@@ -11,6 +13,7 @@ namespace lameduke
 namespace
 {
 constexpr int kReplayTile = MAXTILES - 1;
+constexpr int kCameraTile = MAXTILES - 2;
 ld_view_window viewWindow = {0, 0, 319, 199};
 int32_t viewPalette;
 bool presenting;
@@ -20,14 +23,81 @@ ld_ui_anchor uiAnchor;
 ld_overlay_draw *overlay;
 unsigned overlayCapacity, overlayCount;
 ld_render_visibility frameSeen;
-uint8_t idlePixels[LD_CLASSIC_WIDTH*LD_CLASSIC_HEIGHT];
-int32_t idleRows[LD_CLASSIC_HEIGHT];
-const ld_render_target idleTarget = {LD_CLASSIC_WIDTH, LD_CLASSIC_HEIGHT, LD_CLASSIC_WIDTH, idleRows, idlePixels};
 
 int16_t indices[LD_MAXSPRITES], picnums[LD_MAXSPRITES];
 char palettes[LD_MAXSPRITES];
 uint8_t flags[LD_MAXSPRITES];
 int candidateCount;
+
+void snapshotSpriteAppearance(ld_view_pass &pass)
+{
+    candidateCount = 0;
+    for (int i = 0; i < LD_MAXSPRITES; ++i)
+    {
+        auto const &spr = sprite[i];
+        if ((unsigned)spr.statnum >= MAXSTATUS || (unsigned)spr.sectnum >= (unsigned)numsectors)
+            continue;
+        auto const &sec = sector[spr.sectnum];
+        int const j = candidateCount++;
+        indices[j] = i;
+        picnums[j] = spr.picnum;
+        palettes[j] = (sec.ceilingstat & 1) ? sec.ceilingpal : sec.floorpal;
+        flags[j] = uint8_t(spr.cstat);
+    }
+
+    ld_render_snapshot_sprites(pass.angle, {indices, candidateCount, picnums, palettes, flags});
+    for (int i = 0; i < candidateCount; ++i)
+        pass.appearance[indices[i]] = {picnums[i], palettes[i], flags[i]};
+}
+
+void drawPass(const ld_view_pass &pass)
+{
+    ::totalclock = pass.clock;
+    spritesortcnt = 0;
+    ::drawrooms(pass.x, pass.y, pass.z, pass.angle, pass.horizon, pass.sector);
+    for (int i = 0; i < spritesortcnt; ++i)
+    {
+        auto &candidate = tsprite[i];
+        if ((unsigned)candidate.owner >= LD_MAXSPRITES)
+            continue;
+        auto const &appearance = pass.appearance[candidate.owner];
+        candidate.picnum = appearance.picnum;
+        candidate.pal = appearance.palette;
+        candidate.cstat = (candidate.cstat & ~63) | (appearance.flags & 63);
+    }
+    renderDrawMasks();
+}
+
+void drawCamera(const ld_view_pass &pass)
+{
+    auto const tile = pass.target;
+    if ((unsigned)tile >= MAXTILES)
+        return;
+    if (tilesiz[tile].x != LD_CAMERA_SIZE || tilesiz[tile].y != LD_CAMERA_SIZE)
+        tileCreate(tile, LD_CAMERA_SIZE, LD_CAMERA_SIZE);
+    else if (!waloff[tile])
+        loadtile(tile);
+    if (!waloff[tile])
+        return;
+    walock[tile] = CACHE1D_LOCKED;
+    if (!waloff[kCameraTile])
+        tileCreate(kCameraTile, LD_CAMERA_SIZE, LD_CAMERA_SIZE);
+    if (!waloff[kCameraTile])
+        return;
+
+    // Keep the previous image available to any screen drawn in this view.
+    auto *staging = reinterpret_cast<uint8_t *>(waloff[kCameraTile]);
+    memset(staging, 0, LD_CAMERA_SIZE * LD_CAMERA_SIZE);
+    renderSetTarget(kCameraTile, LD_CAMERA_SIZE, LD_CAMERA_SIZE);
+    drawPass(pass);
+    renderRestoreTarget();
+
+    auto *pixels = reinterpret_cast<uint8_t *>(waloff[tile]);
+    for (int x = 0; x < LD_CAMERA_SIZE; ++x)
+        for (int y = 0; y < LD_CAMERA_SIZE; ++y)
+            pixels[x * LD_CAMERA_SIZE + y] = staging[y * LD_CAMERA_SIZE + x];
+    tileInvalidate(tile, -1, -1);
+}
 
 void beginView(const ld_view_pass &pass)
 {
@@ -54,10 +124,12 @@ void publishTiles(ld_render_visibility &seen)
 
 ld_view_window screenWindow()
 {
+    int const canvas = xdim == LD_CLASSIC_WIDTH && ydim == LD_CLASSIC_HEIGHT
+        ? xdim : min(xdim, scale(ydim, 4, 3));
     return {
-        scale(viewWindow.left, xdim, LD_UI_WIDTH),
+        scale(viewWindow.left, canvas, LD_UI_WIDTH),
         scale(viewWindow.top, ydim, LD_UI_HEIGHT),
-        scale(viewWindow.right + 1, xdim, LD_UI_WIDTH) - 1,
+        xdim - 1 - scale(LD_UI_WIDTH - 1 - viewWindow.right, canvas, LD_UI_WIDTH),
         scale(viewWindow.bottom + 1, ydim, LD_UI_HEIGHT) - 1,
     };
 }
@@ -113,27 +185,41 @@ void submitOverlay(ld_overlay_draw draw)
 }
 }
 
+void setWorldViewAspect()
+{
+    bool const dosCanvas = xdim == LD_CLASSIC_WIDTH && ydim == LD_CLASSIC_HEIGHT;
+    int const baseWidth = dosCanvas ? LD_CLASSIC_WIDTH : scale(ydim, 4, 3);
+    int const viewWidth = windowxy2.x - windowxy1.x + 1;
+    int const baseView = max(2, baseWidth - (xdim - viewWidth));
+    renderSetAspect(divscale16(viewWidth, baseView), dosCanvas ? 65536 : 65536 * 6 / 5);
+}
+
 ld_render_sprites ld_render_current_sprites()
 {
     return {indices, candidateCount, picnums, palettes, flags};
 }
 
-void ld_render_pass(ld_view_pass *pass, int logical, int)
+void ld_render_pass(ld_view_pass *pass, int logical)
 {
     if (!logical)
     {
-        // Camera-tile uploads, water and lava presentation are checkpoint 3.
-        if (!ld_headless && pass->target < 0 && (unsigned)pass->sector < (unsigned)numsectors)
+        if (ld_headless || (unsigned)pass->sector >= (unsigned)numsectors)
+            return;
+        if (pass->target >= 0)
+            drawCamera(*pass);
+        else
         {
             videoClearScreen(0);
             auto const window = screenWindow();
             videoSetViewableArea(window.left, window.top, window.right, window.bottom);
-            ::totalclock = pass->clock;
-            ::drawrooms(pass->x, pass->y, pass->z, pass->angle, pass->horizon, pass->sector);
-            renderDrawMasks();
+            setWorldViewAspect();
+            memset(::gotpic, 0, sizeof(::gotpic));
+            drawPass(*pass);
         }
         return;
     }
+    if (!ld_headless)
+        snapshotSpriteAppearance(*pass);
     pass->clock = ld_render_effect_clock();
     beginView(*pass);
     renderSet19941230Logical(true);
@@ -183,7 +269,7 @@ void ld_render_pass(ld_view_pass *pass, int logical, int)
 
 void ld_render_reset_tile_use() { frameSeen = {}; }
 int ld_render_tile_used(short tile) { return (frameSeen.tiles[tile >> 3] >> (tile & 7)) & 1; }
-int ld_render_present_tile_used(short) { return 0; }
+int ld_render_present_tile_used(short tile) { return bitmap_test(::gotpic, tile); }
 void ld_render_read_art(short tile, void *pixels)
 {
     loadtile(tile);
@@ -191,9 +277,7 @@ void ld_render_read_art(short tile, void *pixels)
         memcpy(pixels, reinterpret_cast<const void *>(waloff[tile]), tilesiz[tile].x * tilesiz[tile].y);
 }
 void ld_render_use_logical_target(int enabled) { logicalTarget = enabled; }
-void ld_render_use_camera_target(int) {}
 void ld_render_set_presenting(int enabled) { presenting = enabled; }
-int ld_render_classic_projection() { return 1; }
 ld_view_window ld_render_get_window() { return viewWindow; }
 void ld_render_set_window(ld_view_window window) { viewWindow = window; }
 ld_view_window ld_render_scale_window(ld_view_window window) { return window; }
@@ -244,17 +328,6 @@ void ld_view_draw_menus()
     unsigned const count = ld_render_end_overlay();
     ld_render_draw_overlay(commands, count);
 }
-int32_t ld_render_target_row(int32_t row) { return row; }
-int32_t ld_render_reference_rows(int32_t rows) { return rows; }
-
-const ld_render_target *ld_video_target()
-{
-    for (int y = 0; y < LD_CLASSIC_HEIGHT; ++y)
-        idleRows[y] = y * LD_CLASSIC_WIDTH;
-    return &idleTarget;
-}
-const ld_render_target *ld_render_target_current() { return ld_video_target(); }
-void ld_video_check_target() {}
 
 void setview(int32_t x1, int32_t y1, int32_t x2, int32_t y2) { viewWindow = {x1, y1, x2, y2}; }
 void drawrooms(int32_t, int32_t, int32_t, int32_t, int32_t, int32_t) {}
@@ -298,5 +371,4 @@ void rotatesprite(int32_t x, int32_t y, int32_t zoom, int16_t angle, int16_t til
 }
 void nextpage() { ld_render_present_page(); }
 void int5() {}
-void ld_render_probe_camera_tile(short) {}
 } // namespace lameduke

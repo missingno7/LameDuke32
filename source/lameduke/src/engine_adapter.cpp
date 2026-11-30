@@ -12,7 +12,7 @@ volatile unsigned char keystatus[256];
 unsigned char keys[17], option[6], visibility = 13;
 char spritepal[LD_MAXSPRITES], gotpic[LD_VIEW_TILE_BYTES];
 int32_t totalclock, totalclocklock, qsetmode = LD_LINEAR_MODE;
-int16_t pskyoff[256], pskybits, moustat, numextras, numpalookups;
+int16_t moustat, numextras, numpalookups;
 extratype extra[MAXEXTRAS];
 int ld_sound_enabled;
 
@@ -28,6 +28,16 @@ uint8_t sectorHeightFlags[LD_MAXSECTORS];
 uint8_t legacySectorTail[LD_V5_SECTOR_BYTES];
 uwalltype missingWall;
 sectortype missingSector;
+
+void publishHeightmaps()
+{
+    if (enginecompatibilitymode != ENGINE_19941230)
+        return;
+    std::fill_n(sectorheightmaptile, MAXSECTORS, -1);
+    for (int i = 0; i < numsectors; ++i)
+        if ((sectorHeightFlags[i] & 4) && (unsigned)sectorHeights[i][1] < LD_MAXTILES)
+            sectorheightmaptile[i] = sectorHeights[i][1];
+}
 }
 
 bool readReplaySetup()
@@ -151,7 +161,7 @@ void legacyWallTailWrite(uint32_t field, int32_t value)
     ld_v5_write_i32(legacySectorTail + (field == LD_WORLD_X ? 2 : 6), value);
 }
 
-static bool readV5Sidecars(const char *name)
+static bool readV5Sidecars(const char *name, bool renderOnly = false)
 {
     auto const file = kopen4load(name, 0);
     if (file == buildvfs_kfd_invalid)
@@ -175,6 +185,8 @@ static bool readV5Sidecars(const char *name)
             sector[i].floorstat &= ~2u;
             sector[i].ceilingheinum = sector[i].floorheinum = 0;
         }
+        if (renderOnly)
+            return true;
         if (kread_and_test(file, count, sizeof count) || ld_v5_read_u16(count) != numwalls)
             return false;
         for (int i = 0; i < numwalls; ++i)
@@ -204,7 +216,20 @@ static bool readV5Sidecars(const char *name)
         return true;
     }();
     kclose(file);
+    if (ok)
+        publishHeightmaps();
     return ok;
+}
+
+int loadMapForView(const char *name, vec3_t *pos, int16_t *angle, int16_t *sect)
+{
+    int const result = engineLoadBoardV5V6(name, 0, pos, angle, sect);
+    if (result < 0 || enginecompatibilitymode != ENGINE_19941230)
+        return result;
+    std::fill_n(sectorheightmaptile, MAXSECTORS, -1);
+    if (g_loadedMapVersion == 5 && (numsectors > LD_MAXSECTORS || !readV5Sidecars(name, true)))
+        return -1;
+    return result;
 }
 
 int loadboard(const char *name, int32_t *x, int32_t *y, int32_t *z, int16_t *ang, int16_t *sect)
@@ -313,6 +338,7 @@ void restoreV5Sidecars(const v5_sectortype *sectors, const v5_walltype *walls)
         wallLinks[i][0] = walls[i].nextsector2;
         wallLinks[i][1] = walls[i].nextwall2;
     }
+    publishHeightmaps();
     if (numsectors < LD_MAXSECTORS)
         ld_v5_encode_sector(legacySectorTail, &sectors[LD_MAXSECTORS - 1]);
     else

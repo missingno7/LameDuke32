@@ -38,6 +38,9 @@
 #  include "polymer.h"
 # endif
 # include "polymost.h"
+
+// The Polymost lane replaces this fallback with its compositor.
+void __attribute__((weak)) polymost_applyWaterReflection(void) {}
 #endif
 
 //////////
@@ -64,6 +67,56 @@ float debug1, debug2;
 
 int32_t mapversion=7; // JBF 20040211: default mapversion to 7
 int32_t g_loadedMapVersion = -1;  // -1: none (e.g. started new)
+
+void renderApplyWaterReflection(void)
+{
+    if (enginecompatibilitymode != ENGINE_19941230)
+        return;
+#ifdef USE_OPENGL
+    if (videoGetRenderMode() == REND_POLYMOST)
+    {
+        polymost_applyWaterReflection();
+        return;
+    }
+#endif
+    if (videoGetRenderMode() != REND_CLASSIC || offscreenrendering)
+        return;
+
+    videoBeginDrawing();
+    auto *pixels = reinterpret_cast<uint8_t *>(frameplace);
+    if (pixels)
+    {
+        int const top = waterreflectionoriginal_19941230 ? (99 * ydim + 100) / 200 : 0;
+        int run = 0, sourceX = 0, sourceY = 0;
+        for (int x = 0; x < xdim; ++x)
+        {
+            if (!waterreflectionoriginal_19941230)
+                run = 0;
+            for (int y = top; y < ydim; ++y)
+            {
+                auto &pixel = pixels[ylookup[y] + x];
+                if (pixel != 255)
+                {
+                    run = 0;
+                    continue;
+                }
+                if (run == 0)
+                {
+                    sourceX = x;
+                    sourceY = y - 1;
+                }
+                int const distance = 1 + scale(run, 200, ydim);
+                int color = 96;
+                if (distance <= 63 && sourceY >= 0)
+                    color += max(0, (pixels[ylookup[sourceY] + sourceX] & 31) - (distance >> 1));
+                pixel = color;
+                --sourceY;
+                ++run;
+            }
+        }
+    }
+    videoEndDrawing();
+}
 
 static int32_t get_mapversion(void);
 
@@ -4411,6 +4464,10 @@ static void parascan(char dastat, int32_t bunch)
 
     k = 27 - upscale.y - (picsiz[globalpicnum]&15) - dapskybits;
 
+    // The v5 angle has eleven bits. With the three-bit sky table, the
+    // 512-wide L8/M4 sky uses the first texture column (the x86 shift wraps).
+    bool const singleColumn = enginecompatibilitymode == ENGINE_19941230 && k < 16;
+
     // WGR2 SVN: select new episode after playing wgmicky1 with Polymer
     //  (maybe switched to classic earlier).
     //  --> rendmode==0, glrendermode == REND_POLYMER, we end up with globalpicnum==266,
@@ -4435,7 +4492,9 @@ static void parascan(char dastat, int32_t bunch)
         {
             if (x == -1) x = xb1[z];
 
-            if (parallaxtype == 0 || no_radarang2)
+            if (singleColumn)
+                clearbuf(&lplc[xb1[z]], xb2[z]-xb1[z]+1, 0);
+            else if (parallaxtype == 0 || no_radarang2)
             {
                 n = mulscale16(xdimenrecip,viewingrange);
                 for (j=xb1[z]; j<=xb2[z]; j++)
@@ -4450,8 +4509,10 @@ static void parascan(char dastat, int32_t bunch)
             if (parallaxtype == 2 && !no_radarang2)
             {
                 n = mulscale16(xdimscale,viewingrange);
+                // wallscan takes texels per row, the reciprocal of v5's column scale.
+                auto const &sine = engineGetSineTable();
                 for (j=xb1[z]; j<=xb2[z]; j++)
-                    swplc[j] = mulscale14(sintable[((radarang2[j]>>16)+512)&2047],n);
+                    swplc[j] = mulscale14(sine[((radarang2[j]>>16)+512)&2047],n);
             }
             else
                 clearbuf(&swplc[xb1[z]],xb2[z]-xb1[z]+1,mulscale16(xdimscale,viewingrange));
@@ -4518,7 +4579,7 @@ static void parascan(char dastat, int32_t bunch)
 
 
 // set orientation, panning, shade, pal; picnum
-static void setup_globals_wall1(uwallptr_t wal, int32_t dapicnum)
+static void setup_globals_wall1(uwallptr_t wal, int32_t dapicnum, int32_t sectnum)
 {
     globalorientation = wal->cstat;
 
@@ -4531,7 +4592,7 @@ static void setup_globals_wall1(uwallptr_t wal, int32_t dapicnum)
     globalypanning = wal->ypanning;
 
     globalshade = wal->shade;
-    globalpal = wal->pal;
+    globalpal = enginecompatibilitymode == ENGINE_19941230 ? sector[sectnum].floorpal : wal->pal;
     if (palookup[globalpal] == NULL) globalpal = 0;    // JBF: fixes crash
 }
 
@@ -4635,6 +4696,110 @@ static int32_t should_clip_fwall(int32_t x1, int32_t x2)
 //
 // drawalls (internal)
 //
+// The v5 grouvline draws each column from the bottom up as the ray
+// crosses the 16-unit cells. Use the same grid and slabs, with the
+// shared viewport projection and the actual entry/exit of the sector.
+static void classicDrawHeightmap_19941230(int bunch, int sectnum)
+{
+    auto const &sec = sector[sectnum];
+    int const art = sec.floorpicnum;
+    int const heightmap = sectorheightmaptile[sectnum];
+    setgotpic(art);
+    setgotpic(heightmap);
+    if (classicLogical_19941230)
+        return;
+
+    if (!waloff[art])
+        tileLoad(art);
+    setgotpic(art);
+    if (!waloff[heightmap])
+        tileLoad(heightmap);
+    auto const *texture = reinterpret_cast<const uint8_t *>(waloff[art]);
+    auto const *heights = reinterpret_cast<const uint8_t *>(waloff[heightmap]);
+    if (!texture || !heights)
+        return;
+
+    auto const *palette = palookup[sec.floorpal] ? palookup[sec.floorpal] : palookup[0];
+    double const vertical = 8.0 * xdimenscale / viewingrange;
+    double const horizontal = double(viewingrange) / (65536.0 * halfxdimen);
+    double const cosine = cosglobalang / 16384.0, sine = singlobalang / 16384.0;
+    double const eyeX = globalposx, eyeY = globalposy;
+    double const base = double(sec.floorz) - globalposz;
+
+    for (int scan = bunchfirst[bunch]; scan >= 0; scan = bunchp2[scan])
+    {
+        int const edge = thewall[scan];
+        auto const &a = wall[edge];
+        auto const &b = wall[a.point2];
+        double const edgeX = double(b.x) - a.x, edgeY = double(b.y) - a.y;
+        double const edgeCross = (a.x - eyeX) * edgeY - (a.y - eyeY) * edgeX;
+
+        for (int x = xb1[scan]; x <= xb2[scan]; ++x)
+        {
+            int const top = umost[x];
+            int bottom = dmost[x];
+            if (top >= bottom)
+                continue;
+
+            double const lateral = (x + .5 - halfxdimen) * horizontal;
+            double const rayX = cosine - sine * lateral, rayY = sine + cosine * lateral;
+            double const denominator = rayX * edgeY - rayY * edgeX;
+            if (denominator == 0)
+                continue;
+            double const exit = edgeCross / denominator;
+            double entry = 1.0;
+            if (exit <= entry)
+                continue;
+
+            // The previous boundary can be a portal or a hole in the sector.
+            for (int w = sec.wallptr, end = w + sec.wallnum; w < end; ++w)
+            {
+                if (w == edge)
+                    continue;
+                auto const &p = wall[w];
+                auto const &q = wall[p.point2];
+                double const dx = double(q.x) - p.x, dy = double(q.y) - p.y;
+                double const cross = rayX * dy - rayY * dx;
+                if (cross == 0)
+                    continue;
+                double const px = p.x - eyeX, py = p.y - eyeY;
+                double const along = (px * rayY - py * rayX) / cross;
+                double const depth = (px * dy - py * dx) / cross;
+                if (along >= 0 && along < 1 && depth > entry && depth < exit - .001)
+                    entry = depth;
+            }
+
+            double const advanceX = rayX ? 16.0 / fabs(rayX) : HUGE_VAL;
+            double const advanceY = rayY ? 16.0 / fabs(rayY) : HUGE_VAL;
+            int const stepX = rayX < 0 ? -1 : 1, stepY = rayY < 0 ? -1 : 1;
+            int cellX = int(floor((eyeX + rayX * (entry + .0001)) / 16.0));
+            int cellY = int(floor((eyeY + rayY * (entry + .0001)) / 16.0));
+            double nextX = rayX ? ((cellX + (stepX > 0)) * 16.0 - eyeX) / rayX : HUGE_VAL;
+            double nextY = rayY ? ((cellY + (stepY > 0)) * 16.0 - eyeY) / rayY : HUGE_VAL;
+
+            int const shade = getpalookup(int(entry * globalvisibility / 65536.0), sec.floorshade);
+            while (entry < exit && top < bottom)
+            {
+                double const end = min(exit, min(nextX, nextY));
+                unsigned const offset = ((cellX & 63) << 6) | (cellY & 63);
+                double const z = base - (heights[offset] << 8);
+                int const edgeY = int(clamp(globalhoriz + z * vertical / (z < 0 ? entry : max(entry, end)),
+                                            double(top), double(bottom)));
+                uint8_t const color = palette[(shade << 8) + texture[offset]];
+                while (bottom > edgeY)
+                    *reinterpret_cast<uint8_t *>(frameoffset + ylookup[--bottom] + x) = color;
+
+                if (nextX <= end)
+                    cellX += stepX, nextX += advanceX;
+                if (nextY <= end)
+                    cellY += stepY, nextY += advanceY;
+                entry = end;
+            }
+            dmost[x] = bottom;
+        }
+    }
+}
+
 static void classicDrawBunches(int32_t bunch)
 {
     int32_t i, x;
@@ -4651,6 +4816,15 @@ static void classicDrawBunches(int32_t bunch)
         andwstat1 &= wallmost(uplc,z,sectnum,(uint8_t)0);
         andwstat2 &= wallmost(dplc,z,sectnum,(uint8_t)1);
     }
+
+    bool const heightmap = enginecompatibilitymode == ENGINE_19941230 && sectorheightmaptile[sectnum] >= 0
+        && (unsigned)sec->floorpicnum < MAXTILES && tilesiz[sec->floorpicnum].x > 0
+        && tilesiz[sec->floorpicnum].y > 0 && tilesiz[sec->floorpicnum].x * tilesiz[sec->floorpicnum].y >= 4096
+        && (unsigned)sectorheightmaptile[sectnum] < MAXTILES
+        && tilesiz[sectorheightmaptile[sectnum]].x == 64 && tilesiz[sectorheightmaptile[sectnum]].y == 64;
+
+    if (heightmap && halfxdimen > 0)
+        classicDrawHeightmap_19941230(bunch, sectnum);
 
 #ifdef YAX_ENABLE
     if (g_nodraw)
@@ -4732,7 +4906,7 @@ static void classicDrawBunches(int32_t bunch)
                 parascan(0,bunch);
         }
 
-        if ((andwstat2&12) != 12)   //draw floors
+        if (!heightmap && (andwstat2&12) != 12)   //draw floors
 #ifdef YAX_ENABLE
             // this is to prevent double-drawing of translucent masked floors
             if (r_tror_nomaskpass==0 || yax_globallev==YAX_MAXDRAWS || (sec->floorstat&256)==0 ||
@@ -4860,7 +5034,7 @@ static void classicDrawBunches(int32_t bunch)
                             searchstat = 0; searchit = 1;
                         }
 
-                    setup_globals_wall1(wal, wal->picnum);
+                    setup_globals_wall1(wal, wal->picnum, sectnum);
                     setup_globals_wall2(wal, sec->visibility, nextsec->ceilingz, sec->ceilingz);
 
                     gotswall = 1;
@@ -4976,7 +5150,7 @@ static void classicDrawBunches(int32_t bunch)
                         }
 
                     auto const twal = (wal->cstat&2) ? (uwallptr_t)&wall[wal->nextwall] : wal;
-                    setup_globals_wall1(twal, twal->picnum);
+                    setup_globals_wall1(twal, twal->picnum, sectnum);
 
                     setup_globals_wall2(wal, sec->visibility, nextsec->floorz, sec->ceilingz);
 
@@ -5083,7 +5257,7 @@ static void classicDrawBunches(int32_t bunch)
 
         if (nextsectnum < 0 || (wal->cstat&32))   //White/1-way wall
         {
-            setup_globals_wall1(wal, (nextsectnum < 0) ? wal->picnum : wal->overpicnum);
+            setup_globals_wall1(wal, (nextsectnum < 0) ? wal->picnum : wal->overpicnum, sectnum);
             setup_globals_wall2(wal, sec->visibility,
                                 (nextsectnum >= 0) ? nextsec->ceilingz : sec->ceilingz,
                                 (nextsectnum >= 0) ? sec->ceilingz : sec->floorz);
@@ -7374,7 +7548,7 @@ static void renderDrawMaskedWall(int16_t damaskwallcnt)
         if (dplc[x] < dwall[x])
             dwall[x] = dplc[x];
 
-    setup_globals_wall1(wal, wal->overpicnum);
+    setup_globals_wall1(wal, wal->overpicnum, sectnum);
     setup_globals_wall2(wal, sec->visibility, z1, z2);
 
     prepwall(z,wal);

@@ -1,5 +1,6 @@
 #include "game_engine.h"
 #include "lameduke.h"
+#include "palette.h"
 
 #include <vector>
 
@@ -47,28 +48,61 @@ unsigned ld_load_attract_demo(unsigned slot)
     return count;
 }
 
-static bool initializeHeadlessFrontend(const char *assets, const char *userdir)
+static bool initializeHeadlessFrontend(const char *assets, const char *userdir, int width, int height)
 {
     SDL_SetHintWithPriority(SDL_HINT_VIDEODRIVER, "dummy", SDL_HINT_OVERRIDE);
     if (!initializeContent(assets, userdir))
         return false;
-    if (videoSetGameMode(0, 640, 480, 8, 1) == 0)
+    if (videoSetGameMode(0, width, height, 8, 1) == 0 && xdim == width && ydim == height)
         return true;
     engineUnInit();
     return false;
+}
+
+static bool captureClassicFrame(const char *path)
+{
+    auto *file = fopen(path, "wb");
+    if (!file)
+        return false;
+    std::vector<uint8_t> row(3 * xdim);
+    fprintf(file, "P6\n%d %d\n255\n", xdim, ydim);
+    videoBeginDrawing();
+    bool ok = frameplace != 0;
+    for (int y = 0; ok && y < ydim; ++y)
+    {
+        auto const *pixels = reinterpret_cast<const uint8_t *>(frameplace + ylookup[y]);
+        for (int x = 0; x < xdim; ++x)
+        {
+            auto const &color = curpalettefaded[pixels[x]];
+            row[3*x] = color.r;
+            row[3*x+1] = color.g;
+            row[3*x+2] = color.b;
+        }
+        ok = fwrite(row.data(), 1, row.size(), file) == row.size();
+    }
+    videoEndDrawing();
+    return fclose(file) == 0 && ok;
 }
 
 int runHeadlessReplay(int argc, const char *const *argv)
 {
     const char *assets = ".", *userdir = "obj/lameduke/gameport-user";
     const char *demoPath = nullptr, *canonical = nullptr, *schedulePath = nullptr;
+    const char *capturePath = nullptr;
     uint32_t limit = UINT32_MAX;
+    uint32_t captureCursor = 0;
+    int width = 640, height = 480;
     bool debug = false;
     for (int i = 1; i < argc; ++i)
     {
         auto const *arg = argv[i];
         if (!strcmp(arg, "--headless"))
             continue;
+        if (!strcmp(arg, "--original-water"))
+        {
+            waterreflectionoriginal_19941230 = true;
+            continue;
+        }
         if (!strcmp(arg, "--debug"))
         {
             debug = true;
@@ -90,6 +124,22 @@ int runHeadlessReplay(int argc, const char *const *argv)
             canonical = value;
         else if (!strcmp(arg, "--schedule-out"))
             schedulePath = value;
+        else if (!strcmp(arg, "--resolution"))
+        {
+            char extra;
+            if (sscanf(value, "%dx%d%c", &width, &height, &extra) != 2 ||
+                width < 320 || width > MAXXDIM || height < 200 || height > MAXYDIM)
+                return 2;
+        }
+        else if (!strcmp(arg, "--screenshot-at"))
+        {
+            char *end;
+            auto const index = strtoul(value, &end, 10);
+            if (end == value || *end || index > 16384 || i + 1 == argc)
+                return 2;
+            captureCursor = index;
+            capturePath = argv[++i];
+        }
         else if (!strcmp(arg, "--steps"))
         {
             char *end;
@@ -128,7 +178,7 @@ int runHeadlessReplay(int argc, const char *const *argv)
 
     if (ld_platform_init(assets, userdir, 1) || !readReplaySetup())
         ld_fatal("Cannot initialize replay assets");
-    if (!initializeHeadlessFrontend(assets, userdir))
+    if (!initializeHeadlessFrontend(assets, userdir, width, height))
         ld_fatal("Cannot initialize headless Build frontend");
     if (ld_game_init())
         ld_fatal("Cannot initialize LameDuke");
@@ -136,6 +186,11 @@ int runHeadlessReplay(int argc, const char *const *argv)
     if (debug)
         ud.debug = 1;
     ld_game_start_demo(header[0], header[1], header[2], count);
+    if (capturePath)
+    {
+        videoSetPalette(0, 0, 0);
+        ld_headless = 0;
+    }
 
     FILE *schedule = nullptr;
     if (schedulePath)
@@ -149,6 +204,7 @@ int runHeadlessReplay(int argc, const char *const *argv)
         ld_fatal("Cannot open canonical output");
 
     uint32_t cursor = 0, frames = 0, ticks = 0;
+    bool captured = false;
     while (cursor < count-1 && cursor < limit)
     {
         ld_game_demo_iteration();
@@ -173,6 +229,11 @@ int runHeadlessReplay(int argc, const char *const *argv)
         {
             ld_game_render_frame();
             ++frames;
+            if (capturePath && cursor >= captureCursor)
+            {
+                captured = captureClassicFrame(capturePath);
+                break;
+            }
             if (schedule && fprintf(schedule, "%u\t%u\t%d\t%d\t%u\t%u\n", frames, cursor,
                                     totalclock, lockclock, ticks, ticks) < 0)
                 ld_fatal("Cannot write schedule row");
@@ -186,6 +247,8 @@ int runHeadlessReplay(int argc, const char *const *argv)
     printf("Playback: %u simulation steps (outer limit %u), %u frames, clock %d/%d\n",
            cursor, count-1, frames, totalclock, lockclock);
     bool ok = canonicalClose();
+    if (capturePath && !captured)
+        ok = false;
     if (schedule && fclose(schedule))
         ok = false;
     engineUnInit();

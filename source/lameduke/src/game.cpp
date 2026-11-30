@@ -1114,79 +1114,6 @@ void animatesprites(short daang)
     ld_render_effect_sprite_palettes(view.palettes, view.count);
 }
 
-/* 1 selects the original compositor exactly (fixed start row 99, run carried
- * across columns), e.g. for byte-exact classic reference comparisons. */
-int ld_water_original;
-
-/* Reflective floor effect for tile 572 as intended: every marker pixel shows
- * the scene directly above its own water edge in the same column, tinted
- * into the blue/green ramp and fading over 63 logical rows. Each column and
- * each run starts fresh, and the whole column is scanned, so the effect no
- * longer depends on the horizon (looking down used to leave raw markers)
- * or on the previous column (the original carried runs across columns). */
-static void draw_water_reflection(const ld_render_target *target)
-{
-    for (int32_t x = 0; x < target->width; ++x) {
-        int32_t run = 0, source_y = 0;
-        for (int32_t y = 0; y < target->height; ++y) {
-            unsigned char *pixel = target->pixels + target->rows[y] + x;
-            if (*pixel != 255) {
-                run = 0;
-                continue;
-            }
-            if (run == 0)
-                source_y = y - 1;
-            int32_t distance = 1 + ld_render_reference_rows(run);
-            int color = 96;
-            if (distance <= 63 && source_y >= 0) {
-                color += (target->pixels[target->rows[source_y] + x] & 31) - (distance >> 1);
-                if (color < 96 || color > 128)
-                    color = 96;
-            }
-            *pixel = color;
-            --source_y;
-            ++run;
-        }
-    }
-}
-
-/* Original compositor (R6 bounded): scan from row 99 only, carrying the run
- * and its source column from the bottom of one column into the next. */
-void draw_water_distortion(void)
-{
-    const ld_render_target *target = ld_render_target_current();
-    if (!ld_water_original) {
-        draw_water_reflection(target);
-        return;
-    }
-    const int32_t start = ld_render_target_row(99);
-    int32_t run = 0, source_x = 0, source_y = 0;
-
-    for (int32_t x = 0; x < target->width; ++x) {
-        for (int32_t y = start; y < target->height; ++y) {
-            unsigned char *pixel = target->pixels + target->rows[y] + x;
-            if (*pixel != 255) {
-                run = 0;
-                continue;
-            }
-            if (run == 0) {
-                source_x = x;
-                source_y = y - 1;
-            }
-            int32_t distance = 1 + ld_render_reference_rows(run);
-            int color = 96;
-            if (distance <= 63 && source_y >= 0 && source_y < target->height) {
-                color += (target->pixels[target->rows[source_y] + source_x] & 31) - (distance >> 1);
-                if (color < 96 || color > 128)
-                    color = 96;
-            }
-            *pixel = color;
-            --source_y;
-            ++run;
-        }
-    }
-}
-
 enum { MAX_SUBVIEWS = 2, MAX_OVERLAY_DRAWS = 256 };
 
 static struct {
@@ -1195,15 +1122,13 @@ static struct {
     ld_lava_view lava;
     ld_overlay_draw overlay[MAX_OVERLAY_DRAWS];
     unsigned subview_count, overlay_count;
-    int map, border, water, presented;
+    int map, border, water;
     int32_t zoom, border_palette;
-    unsigned char *framebuffer;
-    unsigned char camera_pixels[MAX_SUBVIEWS][LD_CAMERA_SIZE * LD_CAMERA_SIZE];
 } view_frame;
 static const ld_view_window camera_window = {0, 0, LD_CAMERA_SIZE - 1, LD_CAMERA_SIZE - 1};
 static void (*view_ui)(short);
-static int collecting_view, custom_window, verify_view;
-static unsigned extra_presents, present_every = 1, present_cursor, verified_passes;
+static int collecting_view, custom_window;
+static unsigned extra_presents, present_every = 1, present_cursor;
 static ld_view_window present_window;
 
 void ld_view_set_ui(void (*update)(short))
@@ -1225,16 +1150,6 @@ void ld_view_configure_presentation(unsigned extra, unsigned skip, const ld_view
         present_window = *window;
 }
 
-void ld_view_verify_visibility(int enabled)
-{
-    verify_view = enabled;
-}
-
-unsigned ld_view_verified_passes(void)
-{
-    return verified_passes;
-}
-
 void ld_view_capture_camera(int32_t x, int32_t y, int32_t z, short angle, short sect, short tile)
 {
     if (view_frame.subview_count >= MAX_SUBVIEWS)
@@ -1248,7 +1163,7 @@ void ld_view_capture_camera(int32_t x, int32_t y, int32_t z, short angle, short 
     pass->sector = sect;
     pass->target = tile;
     ld_render_set_window(camera_window);
-    ld_render_pass(pass, 1, 0);
+    ld_render_pass(pass, 1);
 
     /* The 1:1 rotation also used the destination ART tile historically. */
     ld_overlay_draw rotate;
@@ -1262,18 +1177,9 @@ void ld_view_logical_frame(short snum)
 {
     void (*update_ui)(short) = view_ui;
     view_ui = NULL;
-    view_frame.presented = 0;
     view_frame.subview_count = 0;
     view_frame.border = 0;
     view_frame.map = ps[snum].dimensionmode == 2;
-    const ld_render_target *output = ld_video_target();
-    size_t framebuffer_size = (size_t)output->pitch * output->height;
-    if (!view_frame.framebuffer) {
-        view_frame.framebuffer = static_cast<unsigned char *>(malloc(framebuffer_size));
-        if (!view_frame.framebuffer) ld_fatal("cannot allocate presentation snapshot");
-    }
-    if (verify_view && !view_frame.map)
-        memcpy(view_frame.framebuffer, output->pixels, framebuffer_size);
     ld_view_reference_window(screenpeek, &view_frame.reference);
     ld_view_window old_window = ld_render_get_window();
     ld_render_use_logical_target(1);
@@ -1311,7 +1217,7 @@ void ld_view_logical_frame(short snum)
             main->horizon = ld_render_effect_camera_horizon(camera);
             main->sector = sprite[camera].sectnum;
         }
-        ld_render_pass(main, 1, 0);
+        ld_render_pass(main, 1);
         view_frame.water = ld_render_tile_used(572) && ld_render_art_resident(572);
         collecting_view = 0;
     }
@@ -1320,14 +1226,17 @@ void ld_view_logical_frame(short snum)
     if (update_ui)
         update_ui(snum);
     view_frame.overlay_count = ld_render_end_overlay();
-    if (verify_view && !view_frame.map &&
-        memcmp(view_frame.framebuffer, output->pixels, framebuffer_size))
-        ld_fatal("logical view changed the framebuffer");
     ld_render_use_logical_target(0);
     ld_render_set_window(old_window);
+
+    if (!ld_headless && !view_frame.map) {
+        ld_render_present_lava(&view_frame.lava);
+        for (unsigned i = 0; i < view_frame.subview_count; ++i)
+            ld_render_pass(&view_frame.subviews[i], 0);
+    }
 }
 
-static void draw_view_frame(ld_view_window window, int verify)
+static void draw_view_frame(ld_view_window window)
 {
     ld_view_pass *main = &view_frame.main;
     if (view_frame.map) {
@@ -1339,45 +1248,10 @@ static void draw_view_frame(ld_view_window window, int verify)
         ld_render_set_pal(view_frame.border_palette);
         permanentwritesprite(0, 0, 0x492, 0, 0, 0, LD_UI_WIDTH - 1, LD_UI_HEIGHT - 1);
     }
-    ld_render_present_lava(&view_frame.lava);
-    for (unsigned i = 0; i < view_frame.subview_count; ++i) {
-        ld_view_pass *pass = &view_frame.subviews[i];
-        ld_render_use_camera_target(1);
-        ld_render_set_window(camera_window);
-        ld_render_pass(pass, 0, verify);
-        ld_view_copy_camera(pass->target);
-        ld_render_use_camera_target(0);
-    }
-    ld_render_set_window(window);
-    ld_render_pass(main, 0, verify);
-    if (view_frame.water || (!ld_render_classic_projection() && ld_render_present_tile_used(572)))
-        draw_water_distortion();
+    ld_render_pass(main, 0);
+    if (videoGetRenderMode() == REND_POLYMOST || view_frame.water || ld_render_present_tile_used(572))
+        renderApplyWaterReflection();
     ld_render_draw_overlay(view_frame.overlay, view_frame.overlay_count);
-}
-
-static void restore_view_pixels(int restore)
-{
-    if (view_frame.map)
-        return;
-
-    const ld_render_target *output = ld_video_target();
-    size_t size = (size_t)output->pitch * output->height;
-    if (restore)
-        memcpy(output->pixels, view_frame.framebuffer, size);
-    else
-        memcpy(view_frame.framebuffer, output->pixels, size);
-    for (unsigned i = 0; i < view_frame.subview_count; ++i) {
-        short tile = view_frame.subviews[i].target;
-        if (waloff[tile] == 0)
-            loadtile(tile);
-        ld_render_probe_camera_tile(tile);
-        if (restore)
-            memcpy((void *)waloff[tile], view_frame.camera_pixels[i],
-                   sizeof(view_frame.camera_pixels[i]));
-        else
-            memcpy(view_frame.camera_pixels[i], (const void *)waloff[tile],
-                   sizeof(view_frame.camera_pixels[i]));
-    }
 }
 
 void ld_view_present(short snum)
@@ -1386,18 +1260,7 @@ void ld_view_present(short snum)
     ld_view_window previous_window = ld_render_get_window();
     int32_t previous_palette = ld_render_get_pal();
     ld_render_set_presenting(1);
-    restore_view_pixels(view_frame.presented);
-    int verify = verify_view && !view_frame.presented && ld_render_classic_projection();
-    if (verify && custom_window) {
-        draw_view_frame(view_frame.reference, 1);
-        restore_view_pixels(1);
-    }
-    draw_view_frame(ld_render_scale_window(custom_window ? present_window : view_frame.reference),
-                    verify && !custom_window);
-    ld_video_check_target();
-    if (verify && !view_frame.map)
-        verified_passes += 1 + view_frame.subview_count;
-    view_frame.presented = 1;
+    draw_view_frame(ld_render_scale_window(custom_window ? present_window : view_frame.reference));
     ld_render_set_window(previous_window);
     ld_render_set_pal(previous_palette);
     ld_render_set_presenting(0);

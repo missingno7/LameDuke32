@@ -16,7 +16,7 @@ void G_Polymer_UnInit(void) {}
 int app_main(int argc, char const *const *argv)
 {
     for (int i = 1; i < argc; ++i)
-        if (!strcmp(argv[i], "--headless"))
+        if (!strcmp(argv[i], "--headless") || !strcmp(argv[i], "--screenshot-at"))
             return lameduke::runHeadlessReplay(argc, argv);
     for (int i = 1; i < argc; ++i)
     {

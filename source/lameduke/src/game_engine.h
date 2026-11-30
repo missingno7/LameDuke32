@@ -92,7 +92,7 @@ extern volatile unsigned char keystatus[256];
 extern unsigned char keys[17], option[6], visibility;
 extern char spritepal[LD_MAXSPRITES], gotpic[LD_VIEW_TILE_BYTES];
 extern int32_t totalclock, totalclocklock;
-extern short pskyoff[256], pskybits, moustat, numextras;
+extern short moustat, numextras;
 extern extratype extra[MAXEXTRAS];
 extern int32_t qsetmode;
 extern int ld_sound_enabled;
@@ -123,6 +123,7 @@ void neartag(int32_t x, int32_t y, int32_t z, int16_t sectnum, int16_t ang,
 void fill_dwords(void *dest, uint32_t value, uint32_t count);
 void getmousevalues(int16_t *x, int16_t *y, int16_t *buttons);
 int loadboard(const char *name, int32_t *x, int32_t *y, int32_t *z, int16_t *ang, int16_t *sect);
+int loadMapForView(const char *name, vec3_t *pos, int16_t *angle, int16_t *sect);
 void call_level_load_hook(char *name);
 void initengine();
 void uninitengine();
