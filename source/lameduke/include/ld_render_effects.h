@@ -97,6 +97,8 @@ int ld_render_classic_projection(void);
 void ld_render_use_logical_target(int enabled);
 void ld_render_use_camera_target(int enabled);
 ld_view_window ld_render_scale_window(ld_view_window window);
+long ld_render_target_row(long row);
+long ld_render_reference_rows(long rows);
 int ld_view_present_requested(short player);
 void ld_view_configure_presentation(unsigned extra, unsigned skip, const ld_view_window *window);
 void ld_view_verify_visibility(int enabled);

@@ -1221,7 +1221,7 @@ static void draw_water_reflection(const ld_render_target *target)
             }
             if (run == 0)
                 source_y = y - 1;
-            long distance = 1 + run * LD_CLASSIC_HEIGHT / target->height;
+            long distance = 1 + ld_render_reference_rows(run);
             int color = 96;
             if (distance <= 63 && source_y >= 0) {
                 color += (target->pixels[target->rows[source_y] + x] & 31) - (distance >> 1);
@@ -1244,7 +1244,7 @@ void draw_water_distortion(void)
         draw_water_reflection(target);
         return;
     }
-    const long start = (99 * target->height + LD_CLASSIC_HEIGHT / 2) / LD_CLASSIC_HEIGHT;
+    const long start = ld_render_target_row(99);
     long run = 0, source_x = 0, source_y = 0;
 
     for (long x = 0; x < target->width; ++x) {
@@ -1258,7 +1258,7 @@ void draw_water_distortion(void)
                 source_x = x;
                 source_y = y - 1;
             }
-            long distance = 1 + run * LD_CLASSIC_HEIGHT / target->height;
+            long distance = 1 + ld_render_reference_rows(run);
             int color = 96;
             if (distance <= 63 && source_y >= 0 && source_y < target->height) {
                 color += (target->pixels[target->rows[source_y] + source_x] & 31) - (distance >> 1);
