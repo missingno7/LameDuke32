@@ -75,7 +75,6 @@ typedef struct MidiBuffer
 #pragma warning(pop)
 #endif
 
-static MidiBuffer finishedBufferList;
 static MidiBuffer activeBufferList;
 static MidiBuffer spareBufferList;
 static MidiBuffer *currentMidiBuffer;
@@ -84,7 +83,6 @@ static int maxActiveMidiBuffers, maxSpareMidiBuffers;
 static int numActiveMidiBuffers, numSpareMidiBuffers;
 
 static void midi_destroy_thread(void);
-static void CALLBACK midi_callback(HMIDIOUT out, UINT msg, DWORD_PTR dwInstance, DWORD_PTR dwParam1, DWORD_PTR dwParam2);
 
 int WinMMDrv_GetError(void) { return ErrorCode; }
 
@@ -150,9 +148,10 @@ static void midi_dispose_buffer(MidiBuffer *node, const char *caller)
         if (rv != MMSYSERR_NOERROR)
             midi_error(rv, "midi_dispose_buffer: error in midiOutUnprepareHeader");
 #endif
-       node->hdr.dwFlags &= ~MHDR_PREPARED;
     }
 
+    node->hdr.dwFlags = 0;
+    node->hdr.lpData = (LPSTR)node->data;
     node->hdr.dwBufferLength = max<DWORD>(MME_MIDI_BUFFER_SPACE, node->hdr.dwBufferLength);
     LL::Move(node, &spareBufferList);
 
@@ -161,18 +160,21 @@ static void midi_dispose_buffer(MidiBuffer *node, const char *caller)
     VLOG_F(LOG_DEBUG, "MME %s/midi_dispose_buffer recycling buffer %p", caller, node);
 }
 
-static void midi_gc_buffers(void)
+static void midi_collect_buffers(void)
 {
-    if (!midiStreamRunning)
-        return;
-
-    for (auto node = finishedBufferList.next, next = node->next; node != &finishedBufferList; node = next, next = node->next)
+    for (auto node = activeBufferList.next, next = node->next; node != &activeBufferList; node = next, next = node->next)
     {
         if (node->hdr.dwFlags & MHDR_DONE)
         {
-            midi_dispose_buffer(node, "midi_gc_buffers");
+            numActiveMidiBuffers--;
+            midi_dispose_buffer(node, "midi_collect_buffers");
         }
     }
+}
+
+static void midi_gc_buffers(void)
+{
+    midi_collect_buffers();
 
     // prune excess spare buffers for when users hold down buttons on the music toggle in the menu
     for (auto node = spareBufferList.next, next = node->next; node != &spareBufferList; node = next, next = node->next)
@@ -189,14 +191,11 @@ static void midi_gc_buffers(void)
 
 static void midi_free_buffers(void)
 {
-    //Bassert(activeBufferList.next == activeBufferList.prev);
-    while (activeBufferList.next != activeBufferList.prev)
-        WaitForSingleObject(midiBufferFinishedEvent, INFINITE);
-
-    for (auto node = finishedBufferList.next, next = node->next; node != &finishedBufferList; node = next, next = node->next)
+    while (activeBufferList.next != &activeBufferList)
     {
-        LL::Move(node, &spareBufferList);
-        numSpareMidiBuffers++;
+        midi_collect_buffers();
+        if (activeBufferList.next != &activeBufferList)
+            WaitForSingleObject(midiBufferFinishedEvent, INFINITE);
     }
 
     for (auto node = spareBufferList.next, next = node->next; node != &spareBufferList; node = next, next = node->next)
@@ -209,97 +208,73 @@ static void midi_free_buffers(void)
 
     Bassert(numSpareMidiBuffers == 0);
 
-    numActiveMidiBuffers = 0;
+    Xfree(currentMidiBuffer);
     currentMidiBuffer = nullptr;
 }
 
 static void midi_flush_current_buffer(void)
 {
-    BOOL needsPrepare = FALSE;
-    BOOL running = midiStreamRunning;
-
     if (!currentMidiBuffer)
+        return;
+
+    auto const node = currentMidiBuffer;
+    currentMidiBuffer = nullptr;
+    auto &hdr = node->hdr;
+    auto const evt = (MIDIEVENT *)node->data;
+    auto const out = (HMIDIOUT)midiStream;
+    bool const running = midiStreamRunning;
+
+    if (!running && MEVT_EVENTTYPE(evt->dwEvent) == MEVT_SHORTMSG)
     {
-        //LOG_F(INFO, "no buffer");
+        auto const rv = midiOutShortMsg(out, evt->dwEvent);
+        if (rv != MMSYSERR_NOERROR)
+            midi_error(rv, "midi_flush_current_buffer: error in midiOutShortMsg");
+        midi_dispose_buffer(node, "midi_flush_current_buffer");
         return;
     }
-    auto evt = (MIDIEVENT *)&currentMidiBuffer->data[0];
 
+    hdr.dwBufferLength = hdr.dwBytesRecorded;
     if (!running)
     {
-        // immediate messages don't use a MIDIEVENT header so strip it off and
-        // make some adjustments
-
-        if (currentMidiBuffer->hdr.dwBytesRecorded)
-        {
-            currentMidiBuffer->hdr.dwBufferLength  = currentMidiBuffer->hdr.dwBytesRecorded - 12;
-            currentMidiBuffer->hdr.dwBytesRecorded = 0;
-        }
-
-        if (currentMidiBuffer->hdr.dwBufferLength > 0)
-            needsPrepare = TRUE;
+        // midiOutLongMsg takes the raw SysEx message without its MIDIEVENT header or padding.
+        hdr.lpData = (LPSTR)evt->dwParms;
+        hdr.dwBufferLength = MEVT_EVENTPARM(evt->dwEvent);
+        hdr.dwBytesRecorded = 0;
     }
-    else
-        needsPrepare = TRUE;
 
-    if (needsPrepare)
+    Bassert((hdr.dwFlags & MHDR_PREPARED) == 0);
+    auto rv = midiOutPrepareHeader(out, &hdr, sizeof(hdr));
+    if (rv != MMSYSERR_NOERROR)
     {
-        Bassert((currentMidiBuffer->hdr.dwFlags & MHDR_PREPARED) == 0);
-        // playing a file, or sending a sysex when not playing means
-        // we need to prepare the buffer
-        currentMidiBuffer->hdr.dwBufferLength = currentMidiBuffer->hdr.dwBytesRecorded;
-        auto rv = midiOutPrepareHeader((HMIDIOUT)midiStream, &currentMidiBuffer->hdr, sizeof(MIDIHDR));
-        if (rv != MMSYSERR_NOERROR)
-        {
-            midi_error(rv, "midi_flush_current_buffer: error in midiOutPrepareHeader");
-            return;
-        }
+        midi_error(rv, "midi_flush_current_buffer: error in midiOutPrepareHeader");
+        midi_dispose_buffer(node, "midi_flush_current_buffer");
+        return;
     }
 
     if (running)
     {
-        // midi file playing, so send events to the stream
-        auto rv = midiStreamOut(midiStream, &currentMidiBuffer->hdr, sizeof(MIDIHDR));
-        if (rv != MMSYSERR_NOERROR)
-            midi_error(rv, "midi_flush_current_buffer: error in midiStreamOut");
-
-        //LOG_F(INFO, "MME midi_flush_current_buffer queued buffer %p", currentMidiBuffer);
+        rv = midiStreamOut(midiStream, &hdr, sizeof(hdr));
+        if (rv == MMSYSERR_NOERROR)
+        {
+            LL::Insert(&activeBufferList, node);
+            if (++numActiveMidiBuffers > maxActiveMidiBuffers)
+                maxActiveMidiBuffers = numActiveMidiBuffers;
+            return;
+        }
+        midi_error(rv, "midi_flush_current_buffer: error in midiStreamOut");
     }
     else
     {
-        // midi file not playing, so send immediately
-        if (currentMidiBuffer->hdr.dwBufferLength > 0)
+        rv = midiOutLongMsg(out, &hdr, sizeof(hdr));
+        if (rv == MMSYSERR_NOERROR)
         {
-            currentMidiBuffer->hdr.dwUser = 0x1337;
-            auto rv = midiOutLongMsg((HMIDIOUT)midiStream, &currentMidiBuffer->hdr, sizeof(MIDIHDR));
-            if (rv == MMSYSERR_NOERROR)
-            {
-                // busy-wait for Windows to be done with it
+            while (!(hdr.dwFlags & MHDR_DONE))
                 WaitForSingleObject(midiBufferFinishedEvent, INFINITE);
-
-                //LOG_F(INFO, "MME midi_flush_current_buffer sent immediate long");
-            }
-            else
-                midi_error(rv, "midi_flush_current_buffer: error in midiOutLongMsg");
-
-            midi_dispose_buffer(currentMidiBuffer, "midi_flush_current_buffer");
-            currentMidiBuffer = 0;
         }
         else
-        {
-            auto rv = midiOutShortMsg((HMIDIOUT)midiStream, evt->dwEvent);
-            if (rv != MMSYSERR_NOERROR)
-                midi_error(rv, "midi_flush_current_buffer: error in midiOutShortMsg");
-        }
-        return;
+            midi_error(rv, "midi_flush_current_buffer: error in midiOutLongMsg");
     }
-
-    LL::Insert((MidiBuffer *)&activeBufferList, currentMidiBuffer);
-
-    if (++numActiveMidiBuffers > maxActiveMidiBuffers)
-        maxActiveMidiBuffers = numActiveMidiBuffers;
-
-    currentMidiBuffer = 0;
+    midi_dispose_buffer(node, "midi_flush_current_buffer");
 }
 
 static void midi_setup_event(int length, unsigned char **data)
@@ -331,7 +306,6 @@ static void midi_setup_event(int length, unsigned char **data)
  */
 static BOOL midi_get_buffer(int length, unsigned char **data)
 {
-    BOOL const running = midiStreamRunning;
     uint32_t    datalen;
 
     // determine the space to alloc.
@@ -358,27 +332,20 @@ static BOOL midi_get_buffer(int length, unsigned char **data)
         // not enough space in the current buffer to accommodate the
         // new data, so flush it to the stream
         midi_flush_current_buffer();
-        currentMidiBuffer = 0;
     }
 
     // check if there's a spare buffer big enough to hold the message
-    if (running)
+    for (auto node = spareBufferList.next; node != &spareBufferList; node = node->next)
     {
-        for (auto node = spareBufferList.next; node != &spareBufferList; node = node->next)
+        if (node->hdr.dwBufferLength >= datalen)
         {
-            if (node->hdr.dwBufferLength >= datalen)
-            {
-                // yes!
-                LL::Remove(node);
-                numSpareMidiBuffers--;
-                node->hdr.dwBytesRecorded = 0;
-                Bmemset(node->hdr.lpData, 0, node->hdr.dwBufferLength);
-
-                currentMidiBuffer = node;
-
-                VLOG_F(LOG_DEBUG, "MME midi_get_buffer fetched buffer %p", node);
-                break;
-            }
+            LL::Remove(node);
+            numSpareMidiBuffers--;
+            node->hdr.dwBytesRecorded = 0;
+            Bmemset(node->hdr.lpData, 0, node->hdr.dwBufferLength);
+            currentMidiBuffer = node;
+            VLOG_F(LOG_DEBUG, "MME midi_get_buffer fetched buffer %p", node);
+            break;
         }
     }
 
@@ -388,7 +355,6 @@ static BOOL midi_get_buffer(int length, unsigned char **data)
         int const size = max(MME_MIDI_BUFFER_SPACE, datalen);
         auto      node = (MidiBuffer *)Xcalloc(1, sizeof(MidiBuffer) + size);
 
-        node->hdr.dwUser = (DWORD_PTR)node;
         node->hdr.lpData = (LPSTR)node->data;
 
         node->hdr.dwBufferLength  = size;
@@ -408,7 +374,7 @@ static BOOL midi_get_buffer(int length, unsigned char **data)
 
 static inline void midi_sequence_event(void)
 {
-    if (!midiThread)
+    if (!midiStreamRunning)
     {
         // a midi event being sent out of playback (streaming) mode
         midi_flush_current_buffer();
@@ -564,7 +530,6 @@ int WinMMDrv_MIDI_Init(midifuncs * funcs)
     if (midiInstalled)
         WinMMDrv_MIDI_Shutdown();
 
-    LL::Reset(&finishedBufferList);
     LL::Reset(&activeBufferList);
     LL::Reset(&spareBufferList);
 
@@ -578,6 +543,8 @@ int WinMMDrv_MIDI_Init(midifuncs * funcs)
 
     if ((midiBufferFinishedEvent = CreateEvent(nullptr, FALSE, FALSE, nullptr)) == 0)
     {
+        CloseHandle(midiMutex);
+        midiMutex = 0;
         ErrorCode = WinMMErr_MIDICreateEvent;
         return WinMMErr_Error;
     }
@@ -590,7 +557,9 @@ int WinMMDrv_MIDI_Init(midifuncs * funcs)
     if (!midiOutGetDevCaps(WinMM_DeviceID, &midicaps, sizeof(MIDIOUTCAPS)))
         LOG_F(INFO, ": [%d] %s", WinMM_DeviceID, midicaps.szPname);
 
-    auto rv = midiStreamOpen(&midiStream, &WinMM_DeviceID, 1, (DWORD_PTR)midi_callback, (DWORD_PTR)0, CALLBACK_FUNCTION);
+    // WinMM can notify while holding its internal lock. Let it signal an event
+    // without entering code that takes midiMutex.
+    auto rv = midiStreamOpen(&midiStream, &WinMM_DeviceID, 1, (DWORD_PTR)midiBufferFinishedEvent, 0, CALLBACK_EVENT);
 
     if (rv != MMSYSERR_NOERROR)
     {
@@ -616,21 +585,23 @@ int WinMMDrv_MIDI_Init(midifuncs * funcs)
 
 void WinMMDrv_MIDI_Shutdown(void)
 {
-    WinMMDrv_MIDI_HaltPlayback();
-    midi_free_buffers();
+    midi_destroy_thread();
+    midiStreamRunning = FALSE;
 
     if (midiStream)
     {
-        // LOG_F(INFO, "stopping stream");
-        auto rv = midiStreamClose(midiStream);
+        auto rv = midiStreamStop(midiStream);
+        if (rv != MMSYSERR_NOERROR)
+            midi_error(rv, "WinMMDrv_MIDI_Shutdown: error in midiStreamStop");
+
+        midi_free_buffers();
+
+        rv = midiStreamClose(midiStream);
         if (rv != MMSYSERR_NOERROR)
             midi_error(rv, "WinMMDrv_MIDI_Shutdown: error in midiStreamClose");
-        // LOG_F(INFO, "stream stopped");
 
         midiStream = 0;
     }
-
-    midi_destroy_thread();
 
     if (midiMutex)
     {
@@ -666,32 +637,6 @@ static DWORD midi_get_tick(void)
     return mmtime.u.ticks;
 }
 
-static void CALLBACK midi_callback(HMIDIOUT out, UINT msg, DWORD_PTR dwInstance, DWORD_PTR dwParam1, DWORD_PTR dwParam2)
-{
-    UNREFERENCED_PARAMETER(out);
-    UNREFERENCED_PARAMETER(dwInstance);
-    UNREFERENCED_PARAMETER(dwParam2);
-
-    if (msg != MOM_DONE)
-        return;
-
-    WinMMDrv_MIDI_Lock();
-    for (auto node = activeBufferList.next; node != &activeBufferList; node = node->next)
-    {
-        if (&node->hdr == (MIDIHDR *)dwParam1)
-        {
-            Bassert(node->hdr.dwUser != 0x1337);
-            numActiveMidiBuffers--;
-            LL::Move(node, &finishedBufferList);
-            SetEvent(midiBufferFinishedEvent);
-            WinMMDrv_MIDI_Unlock();
-            return;
-        }
-    }
-    debug_break();
-    WinMMDrv_MIDI_Unlock();
-}
-
 static unsigned WINAPI midiDataThread(LPVOID lpParameter)
 {
     UNREFERENCED_PARAMETER(lpParameter);
@@ -702,29 +647,34 @@ static unsigned WINAPI midiDataThread(LPVOID lpParameter)
 
     do
     {
-        HANDLE const events[3] = { midiThreadQuitEvent, midiBufferFinishedEvent, midiThreadResetEvent };
-        auto result = WaitForMultipleObjects(3, events, false, sleepAmount);
+        // Poll completed stream buffers on each queue wake. Only the synchronous
+        // SysEx and shutdown paths wait for the WinMM event.
+        HANDLE const events[] = { midiThreadQuitEvent, midiThreadResetEvent };
+        auto result = WaitForMultipleObjects(ARRAY_SIZE(events), events, false, sleepAmount);
 
-        if (result != WAIT_OBJECT_0 && midiStreamRunning == false)
+        if (result == WAIT_OBJECT_0)
+            return 0;
+
+        WinMMDrv_MIDI_Lock();
+        if (!midiStreamRunning)
+        {
+            sleepAmount = INFINITE;
+            WinMMDrv_MIDI_Unlock();
             continue;
+        }
 
         switch (result)
         {
-        case WAIT_OBJECT_0+2: // midiThreadResetEvent
+        case WAIT_OBJECT_0+1: // midiThreadResetEvent
+            sleepAmount          = 100 / MME_THREAD_QUEUE_INTERVAL;
             midiThreadTimer      = midi_get_tick();
             midiLastEventTime    = midiThreadTimer;
             midiThreadQueueTimer = midiThreadTimer + midiThreadQueueTicks;
             break;
-        case WAIT_OBJECT_0+1: // midiBufferFinishedEvent
-            sleepAmount = 0;
-            WinMMDrv_MIDI_Lock();
-            midi_gc_buffers();
-            WinMMDrv_MIDI_Unlock();
-            break;
         case WAIT_TIMEOUT:
         {
             // queue a tick
-            WinMMDrv_MIDI_Lock();
+            midi_gc_buffers();
             DWORD sequenceTime = midi_get_tick();
             sleepAmount = 100 / MME_THREAD_QUEUE_INTERVAL;
 
@@ -733,8 +683,7 @@ static unsigned WINAPI midiDataThread(LPVOID lpParameter)
                 // we're running ahead, so sleep for half the usual
                 // amount and try again
                 sleepAmount /= 2;
-                WinMMDrv_MIDI_Unlock();
-                continue;
+                break;
             }
 
             midiThreadQueueTimer = sequenceTime + midiThreadQueueTicks;
@@ -744,12 +693,10 @@ static unsigned WINAPI midiDataThread(LPVOID lpParameter)
                 midiThreadTimer++;
             }
             midi_flush_current_buffer();
-            WinMMDrv_MIDI_Unlock();
             break;
         }
-        case WAIT_OBJECT_0: // midiThreadQuitEvent
-            return 0;
         }
+        WinMMDrv_MIDI_Unlock();
     } while (1);
 
     return 0;
@@ -801,24 +748,26 @@ int WinMMDrv_MIDI_StartPlayback(void)
 {
     WinMMDrv_MIDI_HaltPlayback();
 
+    WinMMDrv_MIDI_Lock();
     auto rv = midiStreamRestart(midiStream);
     if (rv != MMSYSERR_NOERROR)
     {
         midi_error(rv, "WinMMDrv_MIDI_StartPlayback: error in midiStreamRestart");
-        WinMMDrv_MIDI_HaltPlayback();
+        WinMMDrv_MIDI_Unlock();
         ErrorCode = WinMMErr_MIDIStreamRestart;
         return WinMMErr_Error;
     }
 
     if (!midiThread && midi_create_thread() != WinMMErr_Ok)
+    {
+        WinMMDrv_MIDI_Unlock();
         return WinMMErr_Error;
+    }
 
     midiLastDivision = 0;
-
-    if (midiThread)
-        SetEvent(midiThreadResetEvent);
-
     midiStreamRunning = TRUE;
+    SetEvent(midiThreadResetEvent);
+    WinMMDrv_MIDI_Unlock();
 
     return WinMMErr_Ok;
 }
@@ -826,11 +775,19 @@ int WinMMDrv_MIDI_StartPlayback(void)
 
 void WinMMDrv_MIDI_HaltPlayback(void)
 {
+    WinMMDrv_MIDI_Lock();
     midiStreamRunning = FALSE;
+    if (currentMidiBuffer)
+    {
+        midi_dispose_buffer(currentMidiBuffer, "WinMMDrv_MIDI_HaltPlayback");
+        currentMidiBuffer = nullptr;
+    }
+    WinMMDrv_MIDI_Unlock();
 }
 
 void WinMMDrv_MIDI_SetTempo(int tempo, int division)
 {
+    WinMMDrv_MIDI_Lock();
     //LOG_F(INFO, "MIDI_SetTempo %d/%d", tempo, division);
     MIDIPROPTEMPO   propTempo   = { sizeof(MIDIPROPTEMPO), (DWORD)(60000000l / tempo) };
     MIDIPROPTIMEDIV propTimediv = { sizeof(MIDIPROPTIMEDIV), (DWORD)division };
@@ -861,6 +818,7 @@ void WinMMDrv_MIDI_SetTempo(int tempo, int division)
     midiThreadQueueTicks = (int)ceil((((double)tempo * (double)division) / 60.0) / (double)MME_THREAD_QUEUE_INTERVAL);
     if (midiThreadQueueTicks <= 0)
         midiThreadQueueTicks = 1;
+    WinMMDrv_MIDI_Unlock();
 }
 
 void WinMMDrv_MIDI_Lock(void)
