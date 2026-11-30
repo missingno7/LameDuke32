@@ -58,6 +58,7 @@ extern volatile unsigned char keystatus[256];
 extern long turn_velocity, strafe_velocity, forward_velocity;
 extern char tempbuf[];
 extern intptr_t frameplace;
+extern long qsetmode;
 extern short screenpeek;
 extern short myconnectindex;
 extern short tilesizx[4096];
@@ -77,7 +78,7 @@ extern char diz[];
 #define lookup_filename "lookup.dat"
 #define lookup_missing "Palette remaps not found."
 /* The exit banner opens the shared GAME pool (2:00004); provisional like the two above. */
-#define exit_banner "ÞßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßÝÞ DUKE DUKEM 3D Beta version 1.3.95 -- DO NOT DISTRIBUTE!!! That would be bad. ÝÞÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÝ"
+#define exit_banner "ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ DUKE DUKEM 3D Beta version 1.3.95 -- DO NOT DISTRIBUTE!!! That would be bad. ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½"
 
 typedef char user_defs_size_check[sizeof(struct user_defs) == 21 ? 1 : -1];
 
@@ -209,7 +210,7 @@ extern char output_path[];
 #define encode_mapname "L?.MAP"
 #define encode_message "Encoding %s\n"
 extern int saveboard(char *filename, long *x, long *y, long *z, short *ang, short *sectnum);
-#define main_banner "ÞßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßÝÞ DUKE DUKEM 3D Beta version 1.3.95 -- DO NOT DISTRIBUTE!!! That would be bad. ÝÞÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÝ"
+#define main_banner "ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ DUKE DUKEM 3D Beta version 1.3.95 -- DO NOT DISTRIBUTE!!! That would be bad. ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½ï¿½"
 #define main_loading_stats "Loading user stats..."
 #define main_init_cache "Init BootLeg CacheMaster..."
 #define main_checking "Checking program integrety..."
@@ -1226,35 +1227,275 @@ void draw_water_distortion(void)
     }
 }
 
-/* Draw the 2D map or the 3D view (player or camera). Duke Nukem 3D 1.5 keeps the name (Ken's drawscreen). */
-void displayrooms(short snum)
-{
-    short s;
+enum { FRAME_WIDTH = 320, FRAME_HEIGHT = 200, CAMERA_SIZE = 96,
+       MAX_SUBVIEWS = 2, MAX_OVERLAY_DRAWS = 256 };
 
-    if (ps[snum].dimensionmode == 2) {
-        draw2dscreen(ps[snum].posx, ps[snum].posy, ps[snum].ang + ps[snum].look_ang, ps[snum].zoom, 0);
+static struct {
+    ld_view_window reference;
+    ld_view_pass subviews[MAX_SUBVIEWS], main;
+    ld_lava_view lava;
+    ld_overlay_draw overlay[MAX_OVERLAY_DRAWS];
+    unsigned subview_count, overlay_count;
+    int map, border, water, presented;
+    long zoom, border_palette;
+    unsigned char framebuffer[FRAME_WIDTH * FRAME_HEIGHT];
+    unsigned char camera_pixels[MAX_SUBVIEWS][CAMERA_SIZE * CAMERA_SIZE];
+} view_frame;
+static const ld_view_window camera_window = {0, 0, CAMERA_SIZE - 1, CAMERA_SIZE - 1};
+static void (*view_ui)(short);
+static int collecting_view, custom_window, verify_view;
+static unsigned extra_presents, present_every = 1, present_cursor, verified_passes;
+static ld_view_window present_window;
+
+void ld_view_set_ui(void (*update)(short))
+{
+    view_ui = update;
+}
+
+int ld_view_collecting(void)
+{
+    return collecting_view;
+}
+
+void ld_view_configure_presentation(unsigned extra, unsigned skip, const ld_view_window *window)
+{
+    extra_presents = extra;
+    present_every = skip;
+    custom_window = window != NULL;
+    if (window)
+        present_window = *window;
+}
+
+void ld_view_verify_visibility(int enabled)
+{
+    verify_view = enabled;
+}
+
+unsigned ld_view_verified_passes(void)
+{
+    return verified_passes;
+}
+
+void ld_view_capture_camera(long x, long y, long z, short angle, short sect, short tile)
+{
+    if (view_frame.subview_count >= MAX_SUBVIEWS)
+        ld_fatal("too many camera views");
+    ld_view_pass *pass = &view_frame.subviews[view_frame.subview_count++];
+    pass->x = x;
+    pass->y = y;
+    pass->z = z;
+    pass->angle = angle;
+    pass->horizon = 100;
+    pass->sector = sect;
+    pass->target = tile;
+    ld_render_set_window(camera_window);
+    ld_render_pass(pass, 1, 0);
+
+    /* The 1:1 rotation also used the destination ART tile historically. */
+    ld_overlay_draw rotate;
+    ld_render_capture_overlay(&rotate, 1);
+    rotatesprite(47L << 16, 47L << 16, 1L << 16, 0, tile);
+    ld_render_end_overlay();
+    ld_render_set_window(view_frame.reference);
+}
+
+void ld_view_logical_frame(short snum)
+{
+    void (*update_ui)(short) = view_ui;
+    view_ui = NULL;
+    view_frame.presented = 0;
+    view_frame.subview_count = 0;
+    view_frame.border = 0;
+    view_frame.map = ps[snum].dimensionmode == 2;
+    if (verify_view && !view_frame.map)
+        memcpy(view_frame.framebuffer, (const void *)frameplace, sizeof(view_frame.framebuffer));
+    ld_view_reference_window(screenpeek, &view_frame.reference);
+    ld_view_window old_window = ld_render_get_window();
+    ld_view_pass *main = &view_frame.main;
+    main->x = ps[snum].posx;
+    main->y = ps[snum].posy;
+    main->z = ps[snum].posz;
+    main->angle = ps[snum].ang + ps[snum].look_ang;
+    main->horizon = ps[snum].horiz;
+    main->sector = ps[snum].cursectnum;
+    main->target = -1;
+    view_frame.zoom = ps[snum].zoom;
+
+    if (!view_frame.map) {
+        collecting_view = 1;
+        ld_render_set_window(view_frame.reference);
+        view_frame.border = (syncbits[snum] & (SB_ENLARGE_VIEW | SB_SHRINK_VIEW | SB_MAP)) != 0;
+        view_frame.border_palette = ld_render_get_pal();
+        if (view_frame.border) {
+            ld_overlay_draw border;
+            ld_render_capture_overlay(&border, 1);
+            permanentwritesprite(0, 0, 0x492, 0, 0, 0, 319, 199);
+            ld_render_end_overlay();
+        }
+        animatewalls();
+        ld_render_snapshot_lava(&view_frame.lava);
+        ld_render_reset_tile_use();
+        animatecamsprite(snum);
+        if (ud.camerasprite >= 0) {
+            short camera = ud.camerasprite;
+            main->x = sprite[camera].x;
+            main->y = sprite[camera].y;
+            main->z = sprite[camera].z;
+            main->angle = sprite[camera].ang;
+            main->horizon = ld_render_effect_camera_horizon(camera);
+            main->sector = sprite[camera].sectnum;
+        }
+        ld_render_pass(main, 1, 0);
+        view_frame.water = ld_render_tile_used(572) && ld_render_art_resident(572);
+        collecting_view = 0;
+    }
+
+    ld_render_capture_overlay(view_frame.overlay, MAX_OVERLAY_DRAWS);
+    if (update_ui)
+        update_ui(snum);
+    view_frame.overlay_count = ld_render_end_overlay();
+    if (verify_view && !view_frame.map &&
+        memcmp(view_frame.framebuffer, (const void *)frameplace, sizeof(view_frame.framebuffer)))
+        ld_fatal("logical view changed the framebuffer");
+    ld_render_set_window(old_window);
+}
+
+static void draw_view_frame(ld_view_window window, int verify)
+{
+    ld_view_pass *main = &view_frame.main;
+    if (view_frame.map) {
+        draw2dscreen(main->x, main->y, main->angle, view_frame.zoom, 0);
         return;
     }
-    if ((syncbits[snum] & SB_ENLARGE_VIEW) || (syncbits[snum] & SB_SHRINK_VIEW) || (syncbits[snum] & SB_MAP))
+    ld_render_set_window(window);
+    if (view_frame.border) {
+        ld_render_set_pal(view_frame.border_palette);
         permanentwritesprite(0, 0, 0x492, 0, 0, 0, 319, 199);
-    animatewalls();
-    ld_render_reset_tile_use();
-    animatecamsprite(snum);
-    if (ud.camerasprite >= 0) {
-        s = ud.camerasprite;
-        short horizon = ld_render_effect_camera_horizon(s);
-        drawrooms(sprite[s].x, sprite[s].y, sprite[s].z, sprite[s].ang,
-                  horizon, sprite[s].sectnum);
-        animatesprites(sprite[s].ang);
-    } else {
-        drawrooms(ps[snum].posx, ps[snum].posy, ps[snum].posz, ps[snum].ang + ps[snum].look_ang,
-                  ps[snum].horiz, ps[snum].cursectnum);
-        animatesprites(ps[snum].ang + ps[snum].look_ang);
     }
-    drawmasks();
-    if (ld_render_tile_used(572) && waloff[572] != -1) {
+    ld_render_present_lava(&view_frame.lava);
+    for (unsigned i = 0; i < view_frame.subview_count; ++i) {
+        ld_view_pass *pass = &view_frame.subviews[i];
+        ld_render_set_window(camera_window);
+        ld_render_pass(pass, 0, verify);
+        ld_view_copy_camera(pass->target);
+    }
+    ld_render_set_window(window);
+    ld_render_pass(main, 0, verify);
+    if (view_frame.water)
         draw_water_distortion();
+    ld_render_draw_overlay(view_frame.overlay, view_frame.overlay_count);
+}
+
+extern void loadtile(long tile);
+
+static void restore_view_pixels(int restore)
+{
+    if (view_frame.map)
+        return;
+
+    if (restore)
+        memcpy((void *)frameplace, view_frame.framebuffer, sizeof(view_frame.framebuffer));
+    else
+        memcpy(view_frame.framebuffer, (const void *)frameplace, sizeof(view_frame.framebuffer));
+    for (unsigned i = 0; i < view_frame.subview_count; ++i) {
+        short tile = view_frame.subviews[i].target;
+        if (waloff[tile] == -1)
+            loadtile(tile);
+        ld_render_probe_camera_tile(tile);
+        if (restore)
+            memcpy((void *)waloff[tile], view_frame.camera_pixels[i],
+                   sizeof(view_frame.camera_pixels[i]));
+        else
+            memcpy(view_frame.camera_pixels[i], (const void *)waloff[tile],
+                   sizeof(view_frame.camera_pixels[i]));
     }
+}
+
+void ld_view_present(short snum)
+{
+    (void)snum;
+    ld_view_window previous_window = ld_render_get_window();
+    long previous_palette = ld_render_get_pal();
+    ld_render_set_presenting(1);
+    restore_view_pixels(view_frame.presented);
+    int verify = verify_view && !view_frame.presented;
+    if (verify && custom_window) {
+        draw_view_frame(view_frame.reference, 1);
+        restore_view_pixels(1);
+    }
+    draw_view_frame(custom_window ? present_window : view_frame.reference, verify && !custom_window);
+    if (verify && !view_frame.map)
+        verified_passes += 1 + view_frame.subview_count;
+    view_frame.presented = 1;
+    ld_render_set_window(previous_window);
+    ld_render_set_pal(previous_palette);
+    ld_render_set_presenting(0);
+}
+
+int ld_view_present_requested(short snum)
+{
+    if (++present_cursor % present_every != 0) {
+        if (verify_view) {
+            ld_render_probe_begin();
+            ld_view_present(snum);
+            ld_render_probe_end();
+            view_frame.presented = 0;
+        }
+        return 0;
+    }
+    ld_view_present(snum);
+    for (unsigned i = 0; i < extra_presents; ++i) {
+        ld_render_present_page();
+        ld_view_present(snum);
+    }
+    return 1;
+}
+
+/* Legacy test entry point for a complete, rooms-only frame. */
+void displayrooms(short snum)
+{
+    ld_view_logical_frame(snum);
+    ld_view_present(snum);
+}
+
+void ld_view_player_hud(short player)
+{
+    if (ps[player].newowner >= 0) {
+        cameratext();
+    } else {
+        displayweapon(player);
+        displaystatus(player);
+        operatefta(player);
+    }
+}
+
+void ld_view_demo_hud(short player)
+{
+    if (ps[player].newowner >= 0 || ud.camerasprite == -1)
+        ld_view_player_hud(player);
+}
+
+void ld_view_camera_icon(int presented)
+{
+    if (ud.camerasprite < 0)
+        return;
+    ld_overlay_draw icon;
+    ld_render_capture_overlay(&icon, 1);
+    overwritesprite(268, 156, 481, 0, 4, 0);
+    unsigned count = ld_render_end_overlay();
+    if (presented) {
+        ld_render_set_presenting(1);
+        ld_render_draw_overlay(&icon, count);
+        ld_render_set_presenting(0);
+    }
+}
+
+void ld_view_finish_page(int presented)
+{
+    if (presented)
+        nextpage();
+    else if (qsetmode == 200)
+        ld_render_effect_present_events();
 }
 
 /* myos's body, written out where the overlay draws. */
@@ -1328,7 +1569,8 @@ void nonsharedkeys(void)
     if (keystatus[0x11] && ud.debug && (ps[myconnectindex].gm & MODE_TYPE) == 0) {
         keystatus[0x11] = 0;
         while ((keystatus[0x1c] | keystatus[0x9c] | keystatus[0x39] | keystatus[1]) == 0) {
-            displayrooms(screenpeek);
+            ld_view_logical_frame(screenpeek);
+            ld_view_present_requested(screenpeek);
             if (keystatus[0xc9]) {
                 ps[0].volume++;
                 keystatus[0xc9] = 0;
@@ -1483,6 +1725,41 @@ void wait_for_players(void)
 
 /* Program entry: initialise, run demos and the game loop, save scores and exit. */
 #if !defined(LAMEDUKE_NATIVE)
+static void legacy_live_ui(short view)
+{
+    if (ps[myconnectindex].gm & MODE_TYPE) {
+        short p;
+        short write_index; /* COMPILER_STEERED: scope the packet index to typing mode. */
+
+        if (strget(10, 140, next_text_shade(), 79)) {
+            short k;
+
+            tempbuf[0] = 4;
+            write_index = 1;
+            for (p = 0; p < typemessageleng; p++)
+                tempbuf[write_index++] = typemessage[p];
+            for (k = connecthead; k >= 0; k = connectpoint2[k])
+                if (k != myconnectindex)
+                    sendpacket(k, (unsigned char *)tempbuf, p);
+            ps[myconnectindex].gm ^= MODE_TYPE;
+        }
+    }
+    if (ud.gamepaused && ps[screenpeek].dimensionmode == 3)
+        draw_pause_sign();
+    if ((ps[myconnectindex].gm & MODE_GAME) &&
+        (((ps[myconnectindex].gm & MODE_MENU) == 0 && numplayers < 2) ||
+         ((ps[myconnectindex].gm & MODE_MENU) && numplayers >= 2))) {
+        if (totalclock < 360 && numplayers > 1 && ud.debug) {
+            if (myconnectindex == connecthead) {
+                gametext(120, 48, main_master, 0);
+            } else {
+                gametext(130, 48, main_slave, 0);
+            }
+        }
+        ld_view_player_hud(view);
+    }
+}
+
 void main(int argc, char **argv)
 {
     unsigned char which;
@@ -1564,46 +1841,12 @@ play:
     while ((ps[myconnectindex].gm & MODE_END) == 0) {
         nonsharedkeys();
         i = screenpeek;
-        displayrooms(i);
-        if (ps[myconnectindex].gm & MODE_TYPE) {
-            short write_index; /* COMPILER_STEERED: scope the packet index to typing mode. */
-
-            if (strget(10, 140, next_text_shade(), 79)) {
-                short k;
-
-                tempbuf[0] = 4;
-                write_index = 1;
-                for (p = 0; p < typemessageleng; p++)
-                    tempbuf[write_index++] = typemessage[p];
-                for (k = connecthead; k >= 0; k = connectpoint2[k])
-                    if (k != myconnectindex)
-                        sendpacket(k, (unsigned char *)tempbuf, p);
-                ps[myconnectindex].gm ^= MODE_TYPE;
-            }
-        }
-        if (ud.gamepaused && ps[screenpeek].dimensionmode == 3)
-            draw_pause_sign();
+        ld_view_set_ui(legacy_live_ui);
+        ld_view_logical_frame(i);
+        int presented = ld_view_present_requested(i);
         if ((ps[myconnectindex].gm & MODE_GAME) &&
             (((ps[myconnectindex].gm & MODE_MENU) == 0 && numplayers < 2) ||
              ((ps[myconnectindex].gm & MODE_MENU) && numplayers >= 2))) {
-            if (totalclock < 360 && numplayers > 1 && ud.debug) {
-                if (myconnectindex == connecthead) {
-                    gametext(120, 48, main_master, 0);
-                } else {
-                    gametext(130, 48, main_slave, 0);
-                }
-            }
-            if (ps[screenpeek].newowner >= 0)
-                cameratext();
-            else {
-                short view = screenpeek; /* COMPILER_STEERED: use a local view index for the weapon. */
-
-                displayweapon(view);
-                i = screenpeek;
-                displaystatus(i);
-                i = screenpeek;
-                operatefta(i);
-            }
             if (numplayers < 2) {
                 getinput(0);
                 domovethings();
@@ -1621,7 +1864,7 @@ play:
             if (ps[myconnectindex].gm & MODE_DEMO)
                 goto attract;
         }
-        nextpage();
+        ld_view_finish_page(presented || (ps[myconnectindex].gm & MODE_MENU));
         pan3dsound();
     }
     if (ud.debug == 0 && (ps[myconnectindex].gm & MODE_DEMO) == 0) {
@@ -1630,14 +1873,16 @@ play:
             while (getscorename(p) == 0) {
                 nextpage();
                 i = screenpeek;
-                displayrooms(i);
+                ld_view_logical_frame(i);
+                ld_view_present_requested(i);
                 displayhighscores();
             }
             memcpy(score_names[p], typemessage, 31);
         }
         do {
             i = screenpeek;
-            displayrooms(i);
+            ld_view_logical_frame(i);
+            ld_view_present_requested(i);
             displayhighscores();
             nextpage();
         } while (keystatus[1] == 0 && keystatus[0x39] == 0 && keystatus[0x1c] == 0);
@@ -1753,14 +1998,9 @@ restart:
         }
         while (totalclock <= lockclock) {
             snum = screenpeek;
-            displayrooms(snum);
-            if (ps[screenpeek].newowner >= 0)
-                cameratext();
-            else if (ud.camerasprite == -1) {
-                displayweapon(screenpeek);
-                displaystatus(screenpeek);
-                operatefta(screenpeek);
-            }
+            ld_view_set_ui(ld_view_demo_hud);
+            ld_view_logical_frame(snum);
+            int presented = ld_view_present_requested(snum);
             if (keystatus[1]) {
                 keystatus[1] = 0;
                 current_menu = 0;
@@ -1770,13 +2010,9 @@ restart:
                 ps[myconnectindex].gm &= ~MODE_TYPE;
                 menus();
             }
-            if (ud.camerasprite >= 0) {
-                long camera_x = 268; /* COMPILER_STEERED: keep this inlined draw coordinate wide. */
-
-                overwritesprite(camera_x, 156, 481, 0, 4, 0);
-            }
+            ld_view_camera_icon(presented || (ps[myconnectindex].gm & MODE_MENU));
             pan3dsound();
-            nextpage();
+            ld_view_finish_page(presented || (ps[myconnectindex].gm & MODE_MENU));
             if (ps[myconnectindex].gm == MODE_END)
                 return;
             if (ps[myconnectindex].gm & MODE_GAME) {

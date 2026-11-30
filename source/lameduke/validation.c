@@ -289,6 +289,10 @@ static ld_render_effect_counts proof_counts;
 
 int ldv_render_proof_open(unsigned modes)
 {
+    render_modes = modes;
+    ld_view_verify_visibility((modes & LDV_RENDER_VISIBILITY) != 0);
+    if (!(modes & (LDV_RENDER_REPLAY | LDV_RENDER_PURITY)))
+        return 1;
     if (!register_game_state(&render_state, 1))
         return 0;
 
@@ -322,11 +326,12 @@ int ldv_render_proof_open(unsigned modes)
     PROOF_EXTENT(lavadropy);
     PROOF_EXTENT(lavadropsiz);
     PROOF_EXTENT(lavabakpic);
+    PROOF_EXTENT(ld_logical_art);
+    PROOF_EXTENT(ld_lava_evolved);
     PROOF_EXTENT(sound_voices);
 #undef PROOF_EXTENT
     render_state.previous = malloc(render_state.state_size);
     render_state.current = malloc(render_state.state_size);
-    render_modes = modes;
     return render_state.previous && render_state.current;
 }
 
@@ -396,6 +401,10 @@ static int check_render_state(const uint8_t *expected, uint32_t cursor, const ch
 int ldv_render_proof_frame(void (*render)(void), uint32_t cursor)
 {
     ++proof_frames;
+    if (!(render_modes & (LDV_RENDER_REPLAY | LDV_RENDER_PURITY))) {
+        render();
+        return 1;
+    }
     snapshot_render_state(render_state.previous);
     ld_render_effect_record();
     render();
@@ -419,13 +428,12 @@ int ldv_render_proof_frame(void (*render)(void), uint32_t cursor)
         ++replay_frames;
     }
     if (render_modes & LDV_RENDER_PURITY) {
-        if (!restore_render_state(render_state.previous))
-            return 0;
+        short view;
+        memcpy(&view, screenpeek, sizeof(view));
         ld_render_probe_begin();
-        ld_render_effect_no_apply(1);
         for (unsigned pass = 0; pass < 2; ++pass) {
-            render();
-            if (!check_render_state(render_state.previous, cursor, "purity"))
+            ld_view_present(view);
+            if (!check_render_state(render_state.current, cursor, "purity"))
                 return 0;
             if (!ld_render_probe_lava_unchanged()) {
                 fprintf(stderr, "Render purity frame %u cursor %u: resident lava pixels changed\n",
@@ -435,17 +443,17 @@ int ldv_render_proof_frame(void (*render)(void), uint32_t cursor)
             ++purity_passes;
             ld_render_probe_reset();
         }
-        ld_render_effect_no_apply(0);
         ld_render_probe_end();
-        if (!restore_render_state(render_state.current))
-            return 0;
     }
     return 1;
 }
 
 void ldv_render_proof_close(void)
 {
-    printf("Render effects proof: frames=%u replay=%u purity_passes=%u events=%" PRIu64
+    if (render_modes & LDV_RENDER_VISIBILITY)
+        printf("Visibility proof: frames=%u views=%u\n", proof_frames, ld_view_verified_passes());
+    if (render_modes & (LDV_RENDER_REPLAY | LDV_RENDER_PURITY))
+        printf("Render effects proof: frames=%u replay=%u purity_passes=%u events=%" PRIu64
            " rng_calls=%" PRIu64 " sprite_visits=%" PRIu64 " sound_requests=%" PRIu64 "\n",
            proof_frames, replay_frames, purity_passes, proof_counts.events,
            proof_counts.rng_calls, proof_counts.sprite_visits, proof_counts.sound_requests);
