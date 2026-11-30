@@ -44,7 +44,7 @@ is removed. The Windows file resolver remains scheduled for the VFS cutover.
 | CON actor roots, interpreter cursor and compiler write pointers | Retired. Actor roots, compiler destinations and fixups, and the interpreter cursor use checked script IDs. Compiler label scratch stores IDs for references. |
 | Process-address CON bytecode words and actor cells | Retired. `int32_t` words/cells hold historical values projected at the fixed original script base `0x0026B6C8`; identity is the provenance tag; dereferences resolve tags only. |
 | `paths_win32.c`, CRT asset macros and map alias | Remain until production VFS/content/level-request integration; remove together after byte/precedence/write-isolation checks. |
-| Pointer-bearing records and trace export | Remain until canonical state/reference migration proves semantic equality, then full Windows x64 and Linux replay gates. |
+| Pointer-bearing records and trace export | Retired for Windows: host addresses use `intptr_t`/typed pointers, and LDC0001 canonical traces are identical on x86 and x64 for all 83 recordings in both profiles. Linux LP64 needs the legacy engine `long` arithmetic/API migration, then its replay gate. |
 | Actor historical-long binding and untyped-restore hook | Retired with typed actor storage and the raw save path. Explicit store/copy/update semantics remain; no inferred-reference fallback. |
 | Raw native saves | Retired. Versioned native save v1 (`.LDS`, content identities, CRC, transactional load) is the only save path; DOS import remains deferred. |
 | Packed legacy settings | Remain until a single-owner settings model replaces them; no second persistent format. |
@@ -356,6 +356,8 @@ requirement to assign separate teams or maintain half-integrated backends.
 1. **Finish the portable foundation first:** canonical state export and the
    full Windows x64 game, with x86/x64 semantic equivalence across the full
    recorded corpus. No renderer behavior changes are introduced before this.
+   *Completed 2026-11-30* (see the canonical/x64 section of
+   [VALIDATION.md](VALIDATION.md)); 5a is next.
 2. **Then the rendering progression, in this order:** 5a separate
    simulation-affecting render operations from presentation; 5b
    resolution- and framerate-independent gameplay; 5c modern software

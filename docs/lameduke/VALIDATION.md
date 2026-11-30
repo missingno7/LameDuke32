@@ -3,6 +3,67 @@
 This is a measured checkpoint for the historical game/renderer baseline.
 Shared NBlood/Rednukem service integration is progressing incrementally.
 
+## Canonical state trace and Windows x64
+
+The full game builds and runs as Windows x64 (PE32+, LLP64) as well as x86.
+Host addresses held in integers use `intptr_t`/`uintptr_t`, following the
+EDuke32 Build convention: tile and palette offsets, `frameplace`, the
+column buffers and the C replacements for the original assembly routines.
+Implicit pointer/integer conversions are compile errors on both targets.
+Gameplay arithmetic keeps its 32-bit values.
+
+`LDC0001` is an address-free canonical trace. It uses the LDV0001 sparse
+page and input record format, but its extent table holds only names and
+sizes. Pointer-bearing state is encoded semantically:
+
+* animation targets as world kind/index/field triples for all 512 slots;
+* player rows with their song and chat IDs, and the user-quote source ID;
+* script words and actor cells as their historical values plus explicit
+  tag extents.
+
+`obj/lameduke/lane-notes/canonical-extent-audit.md` documents every
+extent's type, encoding and width evidence. A raw LDV0001 trace cannot
+distinguish a scalar from a reference with the same bits. The game
+therefore also writes an `LDT0001` tag companion for the conversion proof.
+
+| Gate | Debug | Release |
+|---|---|---|
+| x86 vs preceding native build (`con-cells`), existing pointer normalization, no cosmetic mask | 83/83 | 83/83 |
+| Exact input and frame/clock schedules | 83/83 | 83/83 |
+| LDV0001 + tags converted to canonical == native LDC0001, byte for byte | 83/83 | 83/83 |
+| x86 vs x64 canonical traces and schedules identical | 83/83 | 83/83 |
+| Shipped DOS: strict / cosmetic | 1 / 7 | 1 / 7 |
+| Additional DOS: strict / cosmetic / documented UB | 52 / 18 / 5 | 52 / 18 / 5 |
+| 29-map sweep (x86 release) | — | 29/29 |
+
+The x64 lane also ran all eight shipped demos with exact DOS schedules on
+both x64 profiles, ran the 29-map sweep, and compared 74 framebuffer pairs
+against the `con-cells` x86 renderer; all matched.
+
+One layout-dependent read diverged on x64 and is now explicit. `cansee`
+read `sector[-1]` for a player with sector −1 (`certnavL2`, cursor 739). It
+now uses the original sprite-tail alias already used by the geometry
+queries; see O5 in [RECON_FEEDBACK.md](RECON_FEEDBACK.md).
+
+All LameDuke harnesses pass on i686 and x86_64 in both profiles
+(`obj/lameduke/harness-portable/receipt.json`).
+
+The orchestrator is `tools/lameduke/run_checkpoint.py --canonical-proof
+--x64-debug-exe ... --x64-release-exe ...`. Its summary and raw captures
+are in `obj/checkpoints/portable/summary.json`. The x64 lane's evidence is
+in `obj/lameduke/lane-notes/windows-x64.txt`. Build receipts are
+`obj/lameduke/build-portable-{debug,release,x64-debug,x64-release}.json`.
+The archived executables have these SHA-256 hashes:
+
+- `lameduke32-portable-debug.exe` `25543715157a4a0bb66df582cba3ee401b3b66bfc22f4cf191ddf404b286980a`
+- `lameduke32-portable-release.exe` `59aa1cdc065e1c1c26b03eb64ce77f6e0716020010a0ada3f3291546aade51f8`
+- `lameduke32-portable-x64-debug.exe` `e091e87ecc1b718fc092f879b83ba75496a6790163057465066971e37f7f4094`
+- `lameduke32-portable-x64-release.exe` `0d5b795bfe31f7aabe919f2599acf01c5f3d19a4a22bffe769fc8d24c8557930`
+
+Linux LP64 still needs `long` replaced by fixed-width types in the legacy
+engine arithmetic and APIs. Windows keeps the `sizeof(long) == 4` assertion
+for now.
+
 ## CON bytecode words, actor cells and native save v1
 
 `script[]` and `hittype[]` are now `int32_t`. They hold the original

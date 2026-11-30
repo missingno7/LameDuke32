@@ -4,7 +4,8 @@ A native source port of the December 30, 1994 Duke Nukem 3D prototype, built in
 the NBlood/EDuke32 tree. It keeps LameDuke's historical version-5 engine, CON,
 gameplay and software renderer, and loads the original assets directly.
 
-The current target is Windows x86. Default startup follows the original
+It builds and runs as Windows x64 and x86; both produce identical canonical
+state across the recorded corpus. Default startup follows the original
 attract demos and menus. Shared SDL2 services provide the window, events,
 relative mouse and indexed presentation; AudioLib provides SDL effects and
 Windows MIDI while retaining the game's original rules.
@@ -13,10 +14,11 @@ graph; the Python command below is a convenience wrapper and test orchestrator.
 
 ## Build and play
 
-Install the MSYS2 MinGW-w64 i686 C/C++ toolchain and Python, then run:
+Install the MSYS2 MinGW-w64 x86_64 (and optionally i686) C/C++ toolchain and
+Python, then run:
 
 ```powershell
-& C:\msys64\mingw64\bin\python.exe -B tools\build_lameduke.py
+& C:\msys64\mingw64\bin\python.exe -B tools\build_lameduke.py --cc C:\msys64\mingw64\bin\gcc.exe
 .\lameduke32.exe --data D:\Games\LameDuke --userdir D:\Games\LameDuke32-user --sound
 ```
 
@@ -80,9 +82,11 @@ script indices. The compiler also stores label references as IDs. Bytecode
 words and actor cells are fixed-width values: references hold the original
 DOS script addresses, and identity comes from compiler/actor tags rather
 than process pointers. The raw save dump is replaced by a versioned native
-save format with content identities and transactional loading. Canonical
-snapshot export and the remaining pointer-bearing records still gate the
-full x64 game. The [render-effects audit](docs/lameduke/RENDER_EFFECTS.md)
+save format with content identities and transactional loading. An address-free
+canonical trace (LDC0001) proves x86/x64 equivalence on all 83 recordings
+in both profiles; the full game builds and runs as Windows x64. Linux LP64
+still needs fixed-width replacements for the legacy engine's `long`
+arithmetic. The [render-effects audit](docs/lameduke/RENDER_EFFECTS.md)
 plans the widescreen, higher-resolution and Polymost work.
 The recorded corpus does not cover every renderer path: an original reflective
 water invalid read is documented as R6 in the reconstruction feedback and remains

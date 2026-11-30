@@ -335,7 +335,7 @@ Do not turn it into save relocation or widen it to arbitrary words.
 | Animation targets (formerly `animateptr`) | Implemented world kind, record index and field ID, with allocated-capacity and allowed-field checks. Runtime pointer storage is retired; inactive slots remain observed through validation-only legacy projection. Full canonical wire export remains pending. |
 | `ps[].music` | Implemented song ID identifying an exact music table row independently of its filename. Canonical saves will also need content identity. |
 | Chat source (formerly `user_quote`) | Implemented nullable typing-buffer source ID. The actual assignment site always selected the buffer start. Help quotes already use the separate player quote index. |
-| Tile/framebuffer/cache/device addresses | Runtime resources. Rebuild or bind them from stable identities; they are not gameplay integers merely because the current code stores them in `long`. Renderer side effects still require the separate schedule audit. |
+| Tile/framebuffer/cache/device addresses | Implemented for Windows: `intptr_t`/typed pointers (EDuke32 convention); never part of gameplay state or the LDC0001 canonical trace. Renderer side effects are the milestone 5a boundary. |
 
 Source anchors: `game/gamedef.c` (`transword`, `transnum`, `parsecommand`,
 `loadefs`, `parse`, `execute`); `game/{premap,sector,actors,game}.c` actor-cell

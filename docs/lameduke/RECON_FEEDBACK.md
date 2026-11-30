@@ -408,6 +408,18 @@ unexplained first fields remain strict. Evidence includes
 `obj/lameduke/validation/native-audio-sector-focused-debug/additional-recordings.json`.
 No reconstruction source change is requested for this original adjacency.
 
+The Windows x64 port found one more consumer of the same view. At
+`certnavL2` cursor 739, `movefta` calls `cansee` for sprite 72 against a
+player with `cursectnum` −1, and `cansee` reads that sector's wall range and
+portal bounds directly. On x86 the raw `sector[-1]` happened to read
+`waloff` tail bytes, which gave wall pointer and count 65535 and therefore
+no iterations. On x64 it read key state, which gave 40010/3356 and walls
+from index −25526. Sprite 72's status diverged as a result. `cansee` now
+reads its current sector through `ld_legacy_sector`, the same original
+sprite-tail alias, whose wall pointer and count are zero. Both architectures
+then return 1, which is the result x86 already produced. Evidence is in
+`obj/lameduke/lane-notes/windows-x64.txt`.
+
 ### O6 — an ownerless hand bomb reads `hittype[-1][0]`
 
 `moveactors` takes a HEAVYHBOMB's player from `hittype[owner][0]`. For an

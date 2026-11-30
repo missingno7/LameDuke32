@@ -437,3 +437,19 @@ It requires the documented DOS classifications and exact schedules, plus
 cosmetic mask. It also records the DOS script-base evidence for every
 capture. Any deviation fails the run, and raw captures are kept. The output
 root must lie outside `obj/lameduke`.
+
+## Canonical traces and x86/x64 comparison
+
+`--canonical-out PATH` writes an address-free LDC0001 trace, and
+`--provenance-out PATH` writes the LDT0001 tag companion used for the
+conversion proof. The tools are:
+
+* `ldv_to_canonical.py` converts LDV0001 plus tags into LDC0001;
+* `compare_canonical.py` compares two canonical traces field by field;
+* `run_canonical_suite.py` compares two builds over all 83 recordings,
+  including schedules.
+
+`run_checkpoint.py --canonical-proof --x64-debug-exe ... --x64-release-exe ...`
+adds two checks to every checkpoint: the conversion proof, and identical
+x86/x64 canonical traces. Build x64 with
+`tools\build_lameduke.py --cc C:\msys64\mingw64\bin\gcc.exe [--release]`.
