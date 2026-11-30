@@ -22,6 +22,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "game_engine.h"
 #include "config.h"
+#include "demo.h"
 #include "fx_man.h"
 #include "input.h"
 #include "osdcmds.h"
@@ -91,6 +92,8 @@ int osdcmd_saveload(osdcmdptr_t command)
         return OSDCMD_OK;
 
     bool const saving = !Bstrcasecmp(command->name, "save");
+    if (!saving)
+        ld_demo_end_level();
     if (saving ? ld_savegame_write(slot) : ld_savegame_read(slot))
         OSD_Printf("%s game slot %d.\n", saving ? "Saved" : "Loaded", slot);
     else
@@ -390,6 +393,7 @@ static int osdcmd_cvar_set_game(osdcmdptr_t parm)
 
 void registerosdcommands(void)
 {
+    ld_demo_register_commands();
     FX_InitCvars();
     char tempbuf[256];
     OSD_SetVersion("LameDuke", 0, 0);

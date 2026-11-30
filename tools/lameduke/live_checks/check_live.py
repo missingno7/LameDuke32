@@ -201,7 +201,7 @@ def probe(request):
         text_events = ((13, b"j"), (12, b"i"), (16, b"m"))
         if port:
             emit(41, True)  # Escape opens the in-game menu.
-            menu = gdb.Breakpoint("lameduke::menus")
+            menu = gdb.Breakpoint("lameduke::M_DisplayMenus")
             gdb.execute("continue")
             menu.delete()
             emit(41, False)

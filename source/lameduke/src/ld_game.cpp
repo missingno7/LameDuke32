@@ -4,7 +4,9 @@
 #include "timer.h"
 
 #include "config.h"
+#include "demo.h"
 #include "input.h"
+#include "menus.h"
 #include "view.h"
 
 
@@ -52,6 +54,7 @@ namespace
 {
 bool levelRequested;
 bool levelFromMenu;
+bool restoredView;
 bool smokeTest;
 int demoSmoothRatio = -1;
 
@@ -91,7 +94,9 @@ int ld_game_init(void)
 
 void ld_game_start(uint8_t episode, uint8_t level, uint8_t skill)
 {
+    ld_demo_end_level();
     newgame(episode, level, skill);
+    ld_demo_new_game();
     levelRequested = true;
 }
 
@@ -99,6 +104,12 @@ void ld_game_start_from_menu(unsigned char skill)
 {
     ld_game_start(ps[0].volume, 0, skill);
     levelFromMenu = true;
+}
+
+void ld_game_reset_restored_view()
+{
+    ld_view_reset_interpolations();
+    restoredView = true;
 }
 
 void ld_game_start_demo(uint8_t episode, uint8_t level, uint8_t skill,
@@ -156,7 +167,7 @@ void ld_game_demo_iteration(void)
 }
 
 /* input = {forward, strafe, turn, tics, buttons[0..3]}, after the playback mask. */
-void ld_game_simulate_step(const uint8_t input[8])
+static void simulateDemoStep(const uint8_t input[8], bool interpolate)
 {
     syncvel[0] = (signed char)input[0];
     syncsvel[0] = (signed char)input[1];
@@ -167,11 +178,16 @@ void ld_game_simulate_step(const uint8_t input[8])
                 | ((uint32_t)input[6] << 16)
                 | ((uint32_t)input[7] << 24);
     syncbits[0] &= ~0x180000UL;
-    if (demoSmoothRatio >= 0)
+    if (interpolate)
         ld_view_update_interpolations(screenpeek);
     domovethings();
-    if (demoSmoothRatio >= 0)
+    if (interpolate)
         ld_view_finish_interpolations();
+}
+
+void ld_game_simulate_step(const uint8_t input[8])
+{
+    simulateDemoStep(input, demoSmoothRatio >= 0);
 }
 
 namespace
@@ -303,124 +319,274 @@ void pushSmokeKey(SDL_Scancode code, bool down)
         ld_fatal("Could not inject smoke-test SDL key");
 }
 
-void smokeInput(unsigned frame)
+struct SmokeRoute
 {
-    struct KeyEvent { unsigned frame; SDL_Scancode key; bool down; };
-    static constexpr KeyEvent events[] = {
-        {4, SDL_SCANCODE_F12, true}, {5, SDL_SCANCODE_F12, false},
-        {7, SDL_SCANCODE_ESCAPE, true}, {8, SDL_SCANCODE_ESCAPE, false},
-        {11, SDL_SCANCODE_F12, true}, {12, SDL_SCANCODE_F12, false},
-        {14, SDL_SCANCODE_UP, true}, {15, SDL_SCANCODE_UP, false},
-        {16, SDL_SCANCODE_UP, true}, {17, SDL_SCANCODE_UP, false},
-        {18, SDL_SCANCODE_UP, true}, {19, SDL_SCANCODE_UP, false},
-        {20, SDL_SCANCODE_RETURN, true}, {21, SDL_SCANCODE_RETURN, false},
-        {24, SDL_SCANCODE_UP, true}, {25, SDL_SCANCODE_UP, false},
-        {26, SDL_SCANCODE_UP, true}, {27, SDL_SCANCODE_UP, false},
-        {28, SDL_SCANCODE_UP, true}, {29, SDL_SCANCODE_UP, false},
-        {30, SDL_SCANCODE_RETURN, true}, {31, SDL_SCANCODE_RETURN, false},
-        {34, SDL_SCANCODE_UP, true}, {35, SDL_SCANCODE_UP, false},
-        {36, SDL_SCANCODE_UP, true}, {37, SDL_SCANCODE_UP, false},
-        {38, SDL_SCANCODE_UP, true}, {39, SDL_SCANCODE_UP, false},
-        {40, SDL_SCANCODE_RETURN, true}, {41, SDL_SCANCODE_RETURN, false},
-        {46, SDL_SCANCODE_SPACE, true}, {47, SDL_SCANCODE_SPACE, false},
-        {50, SDL_SCANCODE_MINUS, true}, {54, SDL_SCANCODE_MINUS, false},
-        {55, SDL_SCANCODE_W, true}, {56, SDL_SCANCODE_RCTRL, true},
-        {100, SDL_SCANCODE_F12, true}, {101, SDL_SCANCODE_F12, false},
-        {110, SDL_SCANCODE_GRAVE, true}, {111, SDL_SCANCODE_GRAVE, false},
-        {118, SDL_SCANCODE_GRAVE, true}, {119, SDL_SCANCODE_GRAVE, false},
-        {120, SDL_SCANCODE_W, false}, {120, SDL_SCANCODE_RCTRL, false},
-        {127, SDL_SCANCODE_W, true}, {134, SDL_SCANCODE_W, false},
-        {136, SDL_SCANCODE_GRAVE, true}, {137, SDL_SCANCODE_GRAVE, false},
-        {142, SDL_SCANCODE_GRAVE, true}, {143, SDL_SCANCODE_GRAVE, false},
-        {148, SDL_SCANCODE_ESCAPE, true}, {149, SDL_SCANCODE_ESCAPE, false},
-        {154, SDL_SCANCODE_Q, true}, {155, SDL_SCANCODE_Q, false},
+    enum Phase
+    {
+        Attract, OpenMain, NewGame, DismissIntermission, StartMoving, MoveAndFire,
+        Pause, WaitPaused, Resume, OpenConsole, Save, WaitClosed, Aim, StartWalking,
+        VerifyPitch, OpenRestoreConsole, Restore, WaitRestored, OpenPause, InspectMenus, Quit, Done
     };
-    for (auto const &event : events)
-        if (event.frame == frame)
-            pushSmokeKey(event.key, event.down);
-    if (frame == 126)
-    {
-        SDL_Event motion = {};
-        motion.type = SDL_MOUSEMOTION;
-        motion.motion.xrel = 24;
-        motion.motion.yrel = -110;
-        if (SDL_PushEvent(&motion) != 1)
-            ld_fatal("Could not inject smoke-test SDL mouse motion");
-    }
-}
 
-bool checkSmoke(unsigned frame, unsigned mode)
-{
-    static int32_t x, y;
-    static int ammo, angle, horizon;
-    static int aimedHorizon;
-    static int32_t savedX, savedY;
-    static int savedAmmo, savedAngle, savedHorizon;
-    auto const &player = ps[myconnectindex];
-    switch (frame)
+    struct MenuAction
     {
-    case 4:
-        return mode == MODE_DEMO;
-    case 11:
-        return mode == (MODE_MENU | MODE_DEMO) && (current_menu & 127) == 0;
-    case 24:
-        return (current_menu & 127) == 1;
-    case 34:
-        return (current_menu & 127) == 2;
-    case 54:
-        x = player.posx;
-        y = player.posy;
-        ammo = player.ammo_amount;
-        return mode == MODE_GAME && player.volume == 0 && player.level == 0;
-    case 109:
-        LOG_F(INFO, "Smoke L1 position (%d, %d) -> (%d, %d), pistol ammo %d -> %d.",
-              x, y, player.posx, player.posy, ammo, player.ammo_amount);
-        return (player.posx != x || player.posy != y) && player.ammo_amount < ammo;
-    case 113:
-        if (!consoleOpen())
-            return false;
-        OSD_Dispatch("save 7");
-        OSD_Dispatch("snd_fxvolume 91");
-        savedX = player.posx;
-        savedY = player.posy;
-        savedAmmo = player.ammo_amount;
-        savedAngle = player.ang;
-        savedHorizon = player.horiz;
-        return !*ld_savegame_error() && gSetup.effectsVolume == 91 && ud.sound_volume == 91;
-    case 115:
-        ld_view_request_screenshot();
-        return consoleOpen() && !syncbits[0] && !syncvel[0];
-    case 125:
-        angle = player.ang;
-        horizon = player.horiz;
-        return !consoleOpen() && !syncbits[0] && !syncvel[0];
-    case 127:
+        MenuID_t page;
+        SDL_Scancode key;
+        unsigned presses = 1;
+    };
+
+    Phase phase = Attract;
+    SDL_Scancode release = SDL_SCANCODE_UNKNOWN;
+    unsigned action = 0, presses = 0, startStep = 0;
+    int32_t x = 0, y = 0, savedX = 0, savedY = 0;
+    int ammo = 0, angle = 0, horizon = 0, aimedHorizon = 0;
+    int savedAmmo = 0, savedAngle = 0, savedHorizon = 0;
+
+    void tap(SDL_Scancode key)
     {
-        int const yaw = (player.ang - angle) & 2047;
-        aimedHorizon = player.horiz;
-        LOG_F(INFO, "Smoke mouse motion (24, -110), view angle %d -> %d, horizon %d -> %d.",
-              angle, player.ang, horizon, aimedHorizon);
-        return yaw >= 14 && yaw <= 15 && aimedHorizon > horizon && aimedHorizon < 150;
+        pushSmokeKey(key, true);
+        release = key;
     }
-    case 133:
-        LOG_F(INFO, "Smoke walking with mouse pitch held horizon %d at %d (forward command %d).",
-              aimedHorizon, player.horiz, syncvel[0]);
-        return syncvel[0] != 0 && aimedHorizon == player.horiz;
-    case 139:
-        if (!consoleOpen() || player.ang == savedAngle)
-            return false;
-        OSD_Dispatch("load 7");
-        return !*ld_savegame_error() && player.gm == MODE_GAME &&
-               player.posx == savedX && player.posy == savedY && player.ammo_amount == savedAmmo &&
-               player.ang == savedAngle && player.horiz == savedHorizon;
-    case 146:
-        return !consoleOpen() && !syncbits[0] && !syncvel[0];
-    case 152:
-        return mode == (MODE_GAME | MODE_MENU) && (current_menu & 127) == 100;
-    default:
+
+    template <size_t N>
+    bool navigate(MenuAction const (&actions)[N], unsigned mode)
+    {
+        if (action == N)
+        {
+            action = 0;
+            return true;
+        }
+
+        auto const &next = actions[action];
+        if ((mode & MODE_MENU) && g_currentMenu == next.page)
+        {
+            tap(next.key);
+            if (++presses == next.presses)
+            {
+                presses = 0;
+                ++action;
+            }
+        }
+        return false;
+    }
+
+    bool advance(unsigned liveSteps)
+    {
+        auto const &player = ps[myconnectindex];
+        if (release != SDL_SCANCODE_UNKNOWN)
+        {
+            pushSmokeKey(release, false);
+            release = SDL_SCANCODE_UNKNOWN;
+            return true;
+        }
+
+        // Every menu action waits for the page it targets. Key releases and
+        // physical update counts keep the route independent of render speed.
+        static constexpr MenuAction start[] = {
+            {MENU_MAIN, SDL_SCANCODE_HOME}, {MENU_MAIN, SDL_SCANCODE_RETURN},
+            {MENU_EPISODE, SDL_SCANCODE_HOME}, {MENU_EPISODE, SDL_SCANCODE_RETURN},
+            {MENU_SKILL, SDL_SCANCODE_HOME}, {MENU_SKILL, SDL_SCANCODE_RETURN},
+        };
+        static constexpr MenuAction pages[] = {
+            {MENU_MAIN_INGAME, SDL_SCANCODE_HOME}, {MENU_MAIN_INGAME, SDL_SCANCODE_DOWN, 2},
+            {MENU_MAIN_INGAME, SDL_SCANCODE_RETURN}, {MENU_SAVE, SDL_SCANCODE_ESCAPE},
+            {MENU_MAIN_INGAME, SDL_SCANCODE_HOME}, {MENU_MAIN_INGAME, SDL_SCANCODE_DOWN, 3},
+            {MENU_MAIN_INGAME, SDL_SCANCODE_RETURN}, {MENU_LOAD, SDL_SCANCODE_ESCAPE},
+            {MENU_MAIN_INGAME, SDL_SCANCODE_HOME}, {MENU_MAIN_INGAME, SDL_SCANCODE_DOWN, 4},
+            {MENU_MAIN_INGAME, SDL_SCANCODE_RETURN},
+            {MENU_OPTIONS, SDL_SCANCODE_HOME}, {MENU_OPTIONS, SDL_SCANCODE_RETURN},
+            {MENU_VIDEOSETUP, SDL_SCANCODE_ESCAPE},
+            {MENU_OPTIONS, SDL_SCANCODE_DOWN}, {MENU_OPTIONS, SDL_SCANCODE_RETURN},
+            {MENU_SOUND, SDL_SCANCODE_ESCAPE},
+            {MENU_OPTIONS, SDL_SCANCODE_DOWN}, {MENU_OPTIONS, SDL_SCANCODE_RETURN},
+            {MENU_MOUSESETUP, SDL_SCANCODE_ESCAPE},
+            {MENU_OPTIONS, SDL_SCANCODE_DOWN}, {MENU_OPTIONS, SDL_SCANCODE_RETURN},
+            {MENU_JOYSTICKSETUP, SDL_SCANCODE_ESCAPE},
+            {MENU_OPTIONS, SDL_SCANCODE_DOWN}, {MENU_OPTIONS, SDL_SCANCODE_RETURN},
+            {MENU_KEYBOARDSETUP, SDL_SCANCODE_HOME}, {MENU_KEYBOARDSETUP, SDL_SCANCODE_RETURN},
+            {MENU_KEYBOARDKEYS, SDL_SCANCODE_ESCAPE},
+            {MENU_KEYBOARDSETUP, SDL_SCANCODE_ESCAPE}, {MENU_OPTIONS, SDL_SCANCODE_ESCAPE},
+        };
+
+        switch (phase)
+        {
+            case Attract:
+                if (player.gm == MODE_DEMO)
+                {
+                    tap(SDL_SCANCODE_F12);
+                    phase = OpenMain;
+                }
+                break;
+            case OpenMain:
+                tap(SDL_SCANCODE_ESCAPE);
+                phase = NewGame;
+                break;
+            case NewGame:
+                if (navigate(start, player.gm))
+                    phase = DismissIntermission;
+                break;
+            case DismissIntermission:
+                if (ld_bonus_active())
+                {
+                    tap(SDL_SCANCODE_SPACE);
+                    phase = StartMoving;
+                }
+                break;
+            case StartMoving:
+                if (player.gm == MODE_GAME && !ld_bonus_active())
+                {
+                    if (player.volume != 0 || player.level != 0)
+                        return false;
+                    x = player.posx;
+                    y = player.posy;
+                    ammo = player.ammo_amount;
+                    startStep = liveSteps;
+                    pushSmokeKey(SDL_SCANCODE_W, true);
+                    pushSmokeKey(SDL_SCANCODE_RCTRL, true);
+                    phase = MoveAndFire;
+                }
+                break;
+            case MoveAndFire:
+                if (player.ammo_amount < ammo || liveSteps - startStep >= 75)
+                {
+                    LOG_F(INFO, "Smoke L1 position (%d, %d) -> (%d, %d), pistol ammo %d -> %d.",
+                          x, y, player.posx, player.posy, ammo, player.ammo_amount);
+                    if ((x == player.posx && y == player.posy) || ammo <= player.ammo_amount)
+                        return false;
+                    pushSmokeKey(SDL_SCANCODE_W, false);
+                    pushSmokeKey(SDL_SCANCODE_RCTRL, false);
+                    phase = Pause;
+                }
+                break;
+            case Pause:
+                tap(SDL_SCANCODE_P);
+                phase = WaitPaused;
+                break;
+            case WaitPaused:
+                if (ud.gamepaused)
+                {
+                    x = player.posx;
+                    y = player.posy;
+                    ld_view_request_screenshot();
+                    phase = Resume;
+                }
+                break;
+            case Resume:
+                if (x != player.posx || y != player.posy)
+                    return false;
+                tap(SDL_SCANCODE_P);
+                phase = OpenConsole;
+                break;
+            case OpenConsole:
+                if (!ud.gamepaused)
+                {
+                    tap(SDL_SCANCODE_GRAVE);
+                    phase = Save;
+                }
+                break;
+            case Save:
+                if (consoleOpen() && !syncbits[0] && !syncvel[0])
+                {
+                    OSD_Dispatch("save 7");
+                    OSD_Dispatch("snd_fxvolume 91");
+                    if (*ld_savegame_error() || gSetup.effectsVolume != 91 || ud.sound_volume != 91)
+                        return false;
+                    savedX = player.posx;
+                    savedY = player.posy;
+                    savedAmmo = player.ammo_amount;
+                    savedAngle = player.ang;
+                    savedHorizon = player.horiz;
+                    ld_view_request_screenshot();
+                    tap(SDL_SCANCODE_GRAVE);
+                    phase = WaitClosed;
+                }
+                break;
+            case WaitClosed:
+                if (!consoleOpen())
+                {
+                    angle = player.ang;
+                    horizon = player.horiz;
+                    phase = Aim;
+                }
+                break;
+            case Aim:
+            {
+                SDL_Event motion = {};
+                motion.type = SDL_MOUSEMOTION;
+                motion.motion.xrel = 24;
+                motion.motion.yrel = -110;
+                if (SDL_PushEvent(&motion) != 1)
+                    ld_fatal("Could not inject smoke-test SDL mouse motion");
+                startStep = liveSteps;
+                phase = StartWalking;
+                break;
+            }
+            case StartWalking:
+                if (liveSteps > startStep)
+                {
+                    int const yaw = (player.ang - angle) & 2047;
+                    aimedHorizon = player.horiz;
+                    LOG_F(INFO, "Smoke mouse motion (24, -110), view angle %d -> %d, horizon %d -> %d.",
+                          angle, player.ang, horizon, aimedHorizon);
+                    if (yaw < 14 || yaw > 15 || aimedHorizon <= horizon || aimedHorizon >= 150)
+                        return false;
+                    pushSmokeKey(SDL_SCANCODE_W, true);
+                    startStep = liveSteps;
+                    phase = VerifyPitch;
+                }
+                break;
+            case VerifyPitch:
+                if (liveSteps - startStep >= 4)
+                {
+                    LOG_F(INFO, "Smoke walking with mouse pitch held horizon %d at %d (forward command %d).",
+                          aimedHorizon, player.horiz, syncvel[0]);
+                    if (!syncvel[0] || aimedHorizon != player.horiz)
+                        return false;
+                    pushSmokeKey(SDL_SCANCODE_W, false);
+                    phase = OpenRestoreConsole;
+                }
+                break;
+            case OpenRestoreConsole:
+                tap(SDL_SCANCODE_GRAVE);
+                phase = Restore;
+                break;
+            case Restore:
+                if (consoleOpen())
+                {
+                    OSD_Dispatch("load 7");
+                    if (*ld_savegame_error() || player.gm != MODE_GAME ||
+                        player.posx != savedX || player.posy != savedY || player.ammo_amount != savedAmmo ||
+                        player.ang != savedAngle || player.horiz != savedHorizon)
+                        return false;
+                    tap(SDL_SCANCODE_GRAVE);
+                    phase = WaitRestored;
+                }
+                break;
+            case WaitRestored:
+                if (!consoleOpen())
+                    phase = OpenPause;
+                break;
+            case OpenPause:
+                tap(SDL_SCANCODE_ESCAPE);
+                phase = InspectMenus;
+                break;
+            case InspectMenus:
+                if (navigate(pages, player.gm))
+                    phase = Quit;
+                break;
+            case Quit:
+                if ((player.gm & MODE_MENU) && g_currentMenu == MENU_MAIN_INGAME)
+                {
+                    tap(SDL_SCANCODE_Q);
+                    phase = Done;
+                }
+                break;
+            case Done:
+                break;
+        }
         return true;
     }
-}
+};
 } // namespace
 
 void ld_enable_smoke_test() { smokeTest = true; }
@@ -432,12 +598,14 @@ int lameduke_run_game()
 
     auto &player = ps[myconnectindex];
     unsigned nextDemo = 1, demoCount = 0, demoCursor = 0;
+    unsigned demoTics = 0;
     bool startAttract = !(player.gm & MODE_GAME);
     bool warping = false;
     bool acceptInput = true, wasMenu = false;
     uint32_t deadline = liveNow();
     uint32_t liveClock = deadline;
     unsigned frame = 0;
+    SmokeRoute smoke;
     bool viewReady = false;
     MouseViewInput appliedMouse{};
     unsigned liveFrames = 0, liveSteps = 0;
@@ -485,10 +653,12 @@ int lameduke_run_game()
         {
             ld_input_poll();
             ld_menu_update_cursor(614);
+            current_menu = 0;
             levelFromMenu = false;
         }
         viewReady = false;
         ld_view_reset_interpolations();
+        ld_demo_entered_level();
         liveClock = deadline = liveNow();
     };
     auto bonusFrame = [&] {
@@ -500,6 +670,7 @@ int lameduke_run_game()
         }
     };
     auto beginEntry = [&] {
+        ld_demo_end_level();
         levelRequested = false;
         startAttract = false;
         demoCount = 0;
@@ -535,6 +706,7 @@ int lameduke_run_game()
             }
             startAttract = false;
             demoCursor = 0;
+            demoTics = 0;
             deadline = liveNow();
         }
 
@@ -557,14 +729,25 @@ int lameduke_run_game()
         bool const due = bonus || levelRequested ||
                          (live ? beforeEvents - liveClock >= LD_LIVE_TICS
                                : int32_t(beforeEvents - deadline) >= 0);
-        if (smokeTest && due)
-            smokeInput(frame);
+        if (smokeTest && due && (++frame >= 900 || !smoke.advance(liveSteps)))
+        {
+            LOG_F(ERROR, "Interactive smoke failed at stage %d, action %u (mode %u, page %d, map %u:%u)",
+                  smoke.phase, smoke.action, player.gm, g_currentMenu, player.volume + 1, player.level + 1);
+            result = 1;
+            break;
+        }
         if (ld_live_script_enabled)
             ld_live_script_input();
         else
             handleevents();
         OSD_DispatchQueued();
         S_Poll();
+        if (restoredView)
+        {
+            viewReady = false;
+            appliedMouse = {};
+            restoredView = false;
+        }
         if (quitevent)
             break;
         if (demoCount && player.gm == MODE_GAME && !levelRequested)
@@ -615,15 +798,6 @@ int lameduke_run_game()
                 videoSetPalette(ud.brightness, 0, 0);
             }
         }
-        if (smokeTest && (!checkSmoke(frame, player.gm) || frame >= 166))
-        {
-            LOG_F(ERROR, "Interactive smoke failed at frame %u (mode %u, menu %d, map %u:%u)",
-                  frame, player.gm, current_menu, player.volume + 1, player.level + 1);
-            result = 1;
-            break;
-        }
-        ++frame;
-
         if (levelRequested)
         {
             beginEntry();
@@ -665,6 +839,7 @@ int lameduke_run_game()
             continue;
         }
 
+        bool const interpolateDemo = demo && r_interpolate && !ld_live_script_enabled;
         if (demo)
         {
             while (totalclock > lockclock && demoCursor < demoCount)
@@ -676,13 +851,15 @@ int lameduke_run_game()
                     recsynctics[i], uint8_t(bits), uint8_t(bits >> 8), uint8_t(bits >> 16),
                     uint8_t(bits >> 24),
                 };
-                ld_game_simulate_step(input);
+                demoTics = input[3];
+                simulateDemoStep(input, interpolateDemo && player.dimensionmode == 3);
             }
             if (demoCursor >= demoCount - 1 && !(player.gm & MODE_MENU))
                 startAttract = true;
             if (totalclock > lockclock && !menu)
                 continue;
-            deadline = now + max(1, lockclock - totalclock + 1);
+            deadline = now + (menu && !ld_live_script_enabled ? LD_LIVE_TICS
+                                                             : max(1, lockclock - totalclock + 1));
         }
 
         short const view = screenpeek;
@@ -708,14 +885,23 @@ int lameduke_run_game()
         bool presented = false;
         if (deferPresentation)
             ld_view_prepare_cameras();
+        else if (interpolateDemo && demoTics && player.dimensionmode == 3)
+        {
+            auto const elapsed = clamp(totalclock - lockclock + int(demoTics), 0, int(demoTics));
+            ld_view_present_interpolated(view, divscale16(elapsed, demoTics));
+            presented = true;
+        }
         else
             presented = ld_view_present_requested(view);
-        if (demo && focused && ld_input_take_action(gamefunc_Menu))
+        if (demo && focused && !(player.gm & MODE_MENU) && ld_input_take_action(gamefunc_Menu))
         {
             // The attract loop opens the main page before dispatching its menu.
             ::keySetState(sc_Escape, 0);
             current_menu = 0;
             player.gm |= MODE_MENU;
+            startAttract = false;
+            if (!ld_live_script_enabled)
+                deadline = now + LD_LIVE_TICS;
         }
         if (live && !(player.gm & MODE_MENU) && (player.gm & MODE_GAME))
         {
@@ -746,7 +932,9 @@ int lameduke_run_game()
                 synctics = LD_LIVE_TICS;
                 if (deferPresentation)
                     ld_view_update_interpolations(view);
+                ld_demo_before_tick();
                 domovethings();
+                ld_demo_after_tick();
                 if (deferPresentation)
                 {
                     ld_view_finish_interpolations();
@@ -773,7 +961,6 @@ int lameduke_run_game()
             viewReady = false;
             presented = ld_view_present_requested(view);
         }
-        bool const fullscreenMenu = drawMenu && ld_live_menu_fullscreen();
         if (drawMenu)
         {
             player.gm &= ~MODE_TYPE;
@@ -790,7 +977,7 @@ int lameduke_run_game()
                 continue;
             }
         }
-        if (demo && !fullscreenMenu)
+        if (demo && (player.gm & MODE_DEMO) && (!(player.gm & MODE_MENU) || !ld_live_menu_fullscreen()))
             ld_view_camera_icon(1);
         if (!deferPresentation || !viewReady)
             ld_view_finish_page(presented || drawMenu);
@@ -807,6 +994,7 @@ int lameduke_run_game()
         }
         else if ((demo && (player.gm & MODE_GAME)) || (!demo && (player.gm & MODE_DEMO)))
         {
+            ld_demo_end_level();
             if (!demo)
                 nextDemo = 1;
             startAttract = true;
@@ -814,16 +1002,17 @@ int lameduke_run_game()
         }
     }
 
+    ld_demo_end_level();
     if (smokeTest && !result)
     {
         if (lastPresentation > firstPresentation)
             LOG_F(INFO, "Live presentation %.1f FPS (%u frames, %u fixed updates, r_maxfps %d, r_vsync %d).",
                   1000 * (liveFrames - 1) / (lastPresentation - firstPresentation),
                   liveFrames, liveSteps, r_maxfps, vsync);
-        if (frame < 155 || !(player.gm & MODE_END))
+        if (smoke.phase != SmokeRoute::Done || !(player.gm & MODE_END))
             result = 1;
         else
-            LOG_F(INFO, "Interactive smoke passed: attract, menus, L1 movement/fire, console, mouse look, save, load, settings change, quit.");
+            LOG_F(INFO, "Interactive smoke passed: attract, all options pages, L1 movement/fire, pause, console, mouse look, save, load, settings change, quit.");
     }
     else if (!result && !quitevent && (player.gm & MODE_END))
         runQuitScores();

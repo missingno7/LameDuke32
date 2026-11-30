@@ -104,6 +104,8 @@ def main():
     parser.add_argument("--reference-work", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     add_recording_options(parser)
+    parser.add_argument("--no-debug", action="store_true",
+                        help="force debug off for a standalone recording in both builds")
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--discard-traces", action="store_true")
     parser.add_argument("--presentation", action="store_true",
@@ -127,6 +129,8 @@ def main():
         parser.error("--interpolated requires --presentation")
     if args.frame and not args.interpolated:
         parser.error("--frame requires --interpolated")
+    if args.no_debug and not args.recording:
+        parser.error("--no-debug requires --recording")
     if not args.interpolated and args.oracle is None:
         parser.error("--oracle is required for baseline comparison")
     capture_root = (args.capture_root or reference_work / "replay").resolve()
@@ -157,7 +161,13 @@ def main():
                     marker.unlink(missing_ok=True)
                 for path in (trace, schedule):
                     path.unlink(missing_ok=True)
-                command = replay_command(exe, assets, root / f"{side}-user", case)
+                user = root / f"{side}-user"
+                command = replay_command(exe, assets, user, case)
+                if args.no_debug:
+                    # The older reference accepts the debug setting in its legacy profile.
+                    profile = bytearray((assets / "USERDEFS.TMP").read_bytes())
+                    profile[5:7] = b"\0\0"
+                    (user / "userdefs.tmp").write_bytes(profile)
                 command.extend(("--presentation-out" if args.presentation else "--canonical-out",
                                 str(trace), "--schedule-out", str(schedule)))
                 if ratio is not None:

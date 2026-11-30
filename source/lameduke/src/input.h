@@ -38,5 +38,6 @@ bool ld_input_take_action(GameFunction function);
 
 enum class MenuKey { Up, Down, Left, Right, PageUp, PageDown, Accept, Back, Quit };
 bool ld_menu_take_key(MenuKey key);
+bool ld_menu_right_released();
 void ld_menu_update_cursor(short tile, short shade = -1);
 } // namespace lameduke

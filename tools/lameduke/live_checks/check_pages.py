@@ -1,4 +1,4 @@
-"""Capture and verify the live 4:3 pages in a 2560x1080 SDL window. Requires Pillow."""
+"""Capture and verify the live menu and 2D pages at widescreen or 640x400. Requires Pillow."""
 from __future__ import annotations
 
 import argparse
@@ -6,9 +6,20 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import struct
 import subprocess
 import sys
+
+
+MENU_PAGES = (
+    ("main", 0), ("pause", 50), ("episode", 100), ("user-map", 101), ("skill", 110),
+    ("options", 202), ("video", 203), ("keyboard-setup", 204), ("mouse", 205),
+    ("controller", 206), ("controller-buttons", 207), ("controller-axes", 208),
+    ("configure-keys", 209), ("controller-advanced", 212), ("controller-axis", 213),
+    ("load", 300), ("save", 351), ("help", 401), ("ordering", 402),
+    ("menu-scores", 403), ("sound", 500), ("overwrite-save", 2000),
+)
 
 
 def probe(request):
@@ -64,10 +75,18 @@ def probe(request):
     try:
         gdb.execute("set confirm off")
         gdb.execute("set pagination off")
+        if request.get("verify_bindings"):
+            gdb.execute("tbreak lameduke::lameduke_run_game")
+            gdb.execute("run")
+            if (get("KeyboardKeys[0][0]"), get("KeyboardKeys[0][1]")) != (0x42, 0x43):
+                raise RuntimeError("The bindings changed after restart")
+            (directory / "bindings-reloaded.txt").write_text("Move Forward: F8 / F9\n")
+            return
         gdb.execute("tbreak lameduke::ld_bonus_frame")
         gdb.execute("run")
-        if (int(evaluate("xdim")), int(evaluate("ydim"))) != (2560, 1080):
-            raise RuntimeError("The live SDL session did not open at 2560x1080")
+        resolution = tuple(request["resolution"])
+        if (int(evaluate("xdim")), int(evaluate("ydim"))) != resolution:
+            raise RuntimeError(f"The live SDL session did not open at {resolution}")
         if int(evaluate("rendmode")) != request["render_mode"]:
             raise RuntimeError("The requested renderer was unavailable")
         inferior.write_memory(int(evaluate("&screenshot_dir")), directory.as_posix().encode() + b"\0")
@@ -96,22 +115,69 @@ def probe(request):
         stop_at("lameduke::getinput")
         emit(44, False)
         call("handleevents")
+        if int(call("lameduke::ld_savegame_write", "0")) != 1:
+            raise RuntimeError("Could not write save slot 0 for menu display")
         for sample, color in enumerate((40, 80)):
             poison(color)
             capture(f"entering-{sample}", lambda: call("lameduke::enterlevel", "2"))
             poison(color)
             put("keystatus[0x25]", 1)
             capture(f"logo-{sample}", lambda: call("lameduke::nonsharedkeys"))
-        put("ps[0].gm", 4)
-        for name, page in (("help", 20), ("ordering", 40), ("menu-scores", 60)):
+        menu_clock = 0
+        # A visible mouse pointer is allowed in the margins. Check the pages
+        # themselves with the pointer outside the SDL client area.
+        gdb.execute("set variable g_mouseInsideWindow = false")
+        for name, page in MENU_PAGES:
+            put("ps[0].gm", 3 if page == 0 else 5)
+            if page == 2000:
+                call("lameduke::Menu_Change", "351")
+            if int(call("lameduke::Menu_Change", str(page))) != 0:
+                raise RuntimeError(f"Could not open menu page {name}")
+            if page in (300, 351):
+                text = evaluate("lameduke::slotNames[0]").string()
+                if not text.startswith("0  E1 L1  "):
+                    raise RuntimeError(f"Missing native save metadata on {name}: {text}")
+            if page == 101:
+                files = set()
+                node = evaluate("lameduke::M_USERMAP.fnlist.findfiles")
+                while int(node):
+                    files.add(node["name"].string().lower())
+                    node = node["next"]
+                if not {"l1.map", "menu-test.map"} <= files:
+                    raise RuntimeError("User map browser did not list both data and profile maps")
             for sample, color in enumerate((40, 80)):
+                menu_clock += 96 if sample == 0 else 4
                 def draw_menu():
-                    call("lameduke::ld_draw_live_menus", str(4 * sample))
+                    call("lameduke::ld_draw_live_menus", str(menu_clock))
                     call("lameduke::nextpage")
 
-                poison(color)
-                put("current_menu", page if sample == 0 else page | 128)
+                poison(color if int(call("lameduke::Menu_Fullscreen")) else 0)
                 capture(f"{name}-{sample}", draw_menu)
+
+        if resolution == (2560, 1080):
+            put("ps[0].gm", 3)
+            call("lameduke::Menu_Change", "0")
+            gdb.execute("set variable g_mouseInsideWindow = true")
+            gdb.execute("set variable g_mouseAbs.x = 120")
+            gdb.execute("set variable g_mouseAbs.y = 540")
+            poison(0)
+            capture("full-window-pointer", draw_menu)
+            gdb.execute("set variable g_mouseInsideWindow = false")
+
+        put("ps[0].gm", 5)
+        call("lameduke::Menu_Change", "209")
+        def tap(scan):
+            for down in (True, False):
+                emit(scan, down)
+                call("handleevents")
+                call("lameduke::ld_input_poll")
+                call("lameduke::ld_draw_live_menus", str(menu_clock))
+
+        for scan in (40, 65, 79, 40, 66):
+            tap(scan)
+        if (get("KeyboardKeys[0][0]"), get("KeyboardKeys[0][1]")) != (0x42, 0x43):
+            raise RuntimeError("The two-column editor failed to bind F8 / F9")
+        call("lameduke::CONFIG_WriteSetup")
 
         put("ps[0].gm", 128)
         stop_at("lameduke::(anonymous namespace)::runQuitScores()")
@@ -129,7 +195,8 @@ def probe(request):
     finally:
         if inferior.pid:
             gdb.execute("kill")
-        (directory / "captures.json").write_text(json.dumps(captures, indent=2) + "\n")
+        if not request.get("verify_bindings"):
+            (directory / "captures.json").write_text(json.dumps(captures, indent=2) + "\n")
 
 
 def main():
@@ -139,46 +206,64 @@ def main():
     parser.add_argument("--port", type=Path, required=True)
     parser.add_argument("--assets", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--resolution", choices=("2560x1080", "640x400"), default="2560x1080")
     parser.add_argument("--gdb", default="C:/msys64/mingw64/bin/gdb.exe")
     args = parser.parse_args()
+    width, height = map(int, args.resolution.split("x"))
+    widescreen = args.resolution == "2560x1080"
     for mode, render_mode, depth in (("classic", 0, 8), ("polymost", 3, 32)):
         directory = args.output.resolve() / mode
         directory.mkdir(parents=True)
+        shutil.copyfile(args.assets / "L1.MAP", directory / "menu-test.map")
+        shutil.copyfile(args.assets / "L1.MAP", directory / "00-WWWWWWWWWWWWWWWWWWWW.map")
         profile = bytearray((args.assets / "USERDEFS.TMP").read_bytes())
         profile[5:7] = b"\0\0"
         (directory / "userdefs.tmp").write_bytes(profile)
         (directory / "lameduke32.cfg").write_text(
-            f"[Screen Setup]\nScreenWidth = 2560\nScreenHeight = 1080\nScreenBPP = {depth}\nScreenMode = 0\n"
+            f"[Screen Setup]\nScreenWidth = {width}\nScreenHeight = {height}\nScreenBPP = {depth}\nScreenMode = 0\n"
             "[Sound Setup]\nSoundEnabled = 0\nMusicEnabled = 0\n", encoding="ascii")
         startup = directory / "startup.cfg"
         startup.write_text("ld_keys_classic\nwarp 1 1 2\n", encoding="ascii")
         environment = dict(os.environ, LD_PAGE_CHECK=json.dumps(
-            {"directory": str(directory), "render_mode": render_mode}), SDL_AUDIODRIVER="dummy")
+            {"directory": str(directory), "render_mode": render_mode, "resolution": [width, height]}),
+            SDL_AUDIODRIVER="dummy")
         command = [args.gdb, "-q", "-nx", "-batch", "-ex", f"source {Path(__file__).resolve().as_posix()}",
                    "--args", str(args.port.resolve()), "--data", str(args.assets.resolve()),
                    "--userdir", str(directory), "--no-setup", "--windowed", "--" + mode, "--exec", str(startup)]
         with (directory / "host.log").open("wb") as log:
             subprocess.run(command, env=environment, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=90)
         captures = json.loads((directory / "captures.json").read_text())
-        if len(captures) != 30:
+        if len(captures) != 24 + int(widescreen) + 2 * len(MENU_PAGES):
             raise RuntimeError(f"Incomplete {mode} captures. See {directory / 'host.log'}")
         color = None
         pulse_frames = set()
         for name, filename in captures.items():
             with Image.open(directory / filename) as image:
-                if image.size != (2560, 1080):
+                if image.size != (width, height):
                     raise RuntimeError(f"Unexpected size for {mode} {name}: {image.size}")
                 image = image.convert("RGB")
                 if color is None:
                     color = image.getpixel((0, 0))
-                for left, right in ((0, 560), (2000, 2560)):
-                    if image.crop((left, 0, right, 1080)).getextrema() != tuple((c, c) for c in color):
-                        raise RuntimeError(f"Uncleared widescreen margin in {mode} {name}")
+                if name == "full-window-pointer":
+                    if image.crop((60, 480, 180, 600)).getextrema() == tuple((c, c) for c in color):
+                        raise RuntimeError(f"No {mode} mouse pointer in the widescreen margin")
+                    continue
+                if widescreen:
+                    for left, right in ((0, 560), (2000, 2560)):
+                        if image.crop((left, 0, right, 1080)).getextrema() != tuple((c, c) for c in color):
+                            raise RuntimeError(f"Uncleared widescreen margin in {mode} {name}")
                 if name.startswith("intermission-"):
-                    pulse_frames.add(hashlib.sha256(image.crop((560, 0, 2000, 1080)).tobytes()).digest())
+                    interior = image.crop((560, 0, 2000, 1080)) if widescreen else image
+                    pulse_frames.add(hashlib.sha256(interior.tobytes()).digest())
         if len(pulse_frames) < 6:
             raise RuntimeError(f"Missing visible intermission pulse in {mode}")
-        print(f"{mode}: {len(captures)} widescreen captures, cleared margins, {len(pulse_frames)} pulse shades")
+        environment["LD_PAGE_CHECK"] = json.dumps({"directory": str(directory), "verify_bindings": True})
+        with (directory / "bindings-restart.log").open("wb") as log:
+            subprocess.run(command[:-2], env=environment, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=30)
+        if not (directory / "bindings-reloaded.txt").is_file():
+            raise RuntimeError(f"Could not verify persisted bindings in {mode}")
+        print(f"{mode}: {len(captures)} captures at {args.resolution}, "
+              f"{len(pulse_frames)} pulse shades, key bindings reloaded")
 
 
 if "LD_PAGE_CHECK" in os.environ:

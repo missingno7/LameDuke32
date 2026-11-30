@@ -62,7 +62,7 @@ bool mappedKeyDown(GameFunction function)
     for (auto const key : KeyboardKeys[function])
         if (key != KEYUNDEFINED && !CONTROL_KeyIsBound(key) && keysDown[key])
             return true;
-    if (ld_input_classic_keys && function <= gamefunc_Turn_Right)
+    if (function <= gamefunc_Turn_Right && CONFIG_UsesLegacyMovementKeys(function))
     {
         static constexpr kb_scancode arrows[][2] = {
             {sc_UpArrow, sc_kpad_8}, {sc_DownArrow, sc_kpad_2},
@@ -160,6 +160,7 @@ void keytimerstuff()
 void movementKey(int32_t scan, int32_t down)
 {
     timerUpdateClock();
+    KB_KeyEvent(scan, down);
     keysDown[scan] = down != 0;
 }
 
@@ -419,6 +420,15 @@ bool ld_menu_take_key(MenuKey key)
     if (pressed)
         CONTROL_ClearUserInput(input);
     return pressed;
+}
+
+bool ld_menu_right_released()
+{
+    static bool held;
+    bool const down = (mouseReadButtons() & M_RIGHTBUTTON) != 0;
+    bool const release = held && !down;
+    held = down;
+    return release && appactive && !(osd && (osd->flags & OSD_CAPTURE));
 }
 
 void ld_menu_update_cursor(short tile, short shade)

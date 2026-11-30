@@ -1478,7 +1478,40 @@ the fixture in both renderers and repeats the full module gate with
 `obj/checkpoints/finalize-cstat/full-gate/`, and the negative control is
 under `obj/checkpoints/finalize-cstat/scratch/gate/`.
 
-## Live timing
+## Milestone 6 interpolation and menus
+
+The merged module keeps four-tic simulation updates while Classic and
+Polymost draw extra 3D frames. Menu and 2D page updates retain the 30 Hz
+cadence. Restoring a saved game invalidates the displayed interpolation
+history before the next presentation.
+
+| Gate | Result |
+|---|---|
+| Canonical state and schedules | Debug 83/83 and release 83/83. |
+| Presentation, interpolation off | Classic 83/83 exact ordered LDP0003 and Polymost 83/83 by draw identity. The separate can-shot fixture passed in both. |
+| Classic framebuffer regression | Release 83/83 across 44,459 frames and debug 8/8 across 16,995 frames. |
+| Moving door and Troop at 180 Hz phases | Both renderers passed all five strict interior samples and drew seven distinct poses. |
+| Live differential | 69/69 tick-exact, including 13 save/restore checkpoints. |
+| Focused live checks | 15/15 matched. After the induced stall the live loop caught up through 38 consecutive four-tic updates. |
+| Menu and 2D pages | 69 captures per renderer at 2560×1080 with cleared margins and a full-window pointer. 68 per renderer at 640×400, the 320×200-equivalent windowed mode. Both sizes showed nine intermission shades and both key bindings survived restart. Controller pages also passed visual review with a virtual SDL gamepad. |
+| State-driven smoke | Classic 3/3 and Polymost 3/3 in fresh profiles with interpolation and AudioLib OPL3 music enabled. |
+| User map and recording | A profile v5 map started through the browser in both renderers. Each recording contained 47 four-tic commands and the native trailing sentinel. The decoded commands matched those sampled live across 182 3D draws with interpolation enabled in each renderer. |
+| Map editor | 29 shipped v5 maps round-tripped. The extra-record fixture also preserved its opaque trailer. |
+| Windows links | EDuke32, Rednukem, PCExhumed, NBlood, Mapster32, RRMapster32 and LameMapster32. |
+
+The live attract probe sampled five four-tic menu intervals in each
+renderer and observed intermediate 3D poses behind the menu. The recording
+replay reproduced the live player position, angle, pitch and ammunition.
+Canonical state and replay schedules also matched the standalone reference
+with debug off. Each recording produced byte-identical canonical output
+and schedules in four replay modes, covering the endpoint and a midpoint
+in both renderers. Use `--no-debug` for newly recorded demos when replaying
+against the original data profile.
+
+The module checkpoint is under `obj/checkpoints/m6-verified/`. Live
+user-map and recording results are under `obj/checkpoints/m6-verified-runtime/`.
+
+## Live timing in the earlier shared-frontend checkpoint
 
 Live play now has a sound-independent 120 Hz clock and four-tic updates
 (30 paired simulation/render frames per second), following the later ports.

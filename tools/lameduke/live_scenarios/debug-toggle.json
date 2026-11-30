@@ -38,7 +38,7 @@
         {"ms": 400, "scan": "d0", "tap_ms": 80},
         {"ms": 700, "scan": "d0", "tap_ms": 80},
         {"ms": 1000, "scan": "d0", "tap_ms": 80},
-        {"ms": 1300, "scan": "d0", "tap_ms": 80},
+        {"ms": 1300, "scan": "d0", "tap_ms": 80, "port_scan": "c8"},
         {"ms": 1700, "scan": "1c", "tap_ms": 80}
       ]
     },
@@ -166,7 +166,7 @@
         {"ms": 400, "scan": "d0", "tap_ms": 80},
         {"ms": 700, "scan": "d0", "tap_ms": 80},
         {"ms": 1000, "scan": "d0", "tap_ms": 80},
-        {"ms": 1300, "scan": "d0", "tap_ms": 80},
+        {"ms": 1300, "scan": "d0", "tap_ms": 80, "port_scan": "c8"},
         {"ms": 1700, "scan": "1c", "tap_ms": 80}
       ]
     },
