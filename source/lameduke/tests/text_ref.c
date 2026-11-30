@@ -37,7 +37,6 @@ int main(void)
 }
 #else
 #include "actors.h"
-#include "ld_host.h"
 
 extern struct user_defs ud;
 extern ld_quote_source user_quote_source;
@@ -46,8 +45,6 @@ extern unsigned char typemessage[80];
 extern void movefx(void);
 extern void getpackets(void);
 extern void operatefta(short player);
-extern void saveplayer(char slot);
-extern void loadplayer(char slot);
 
 int ld_sound_enabled;
 static const char *played;
@@ -84,21 +81,8 @@ void __wrap_overwritesprite(long x, long y, long tile, long shade, long flags, l
     ++glyphs;
 }
 
-/* Keep the actual save stream and overlay behavior, with board I/O isolated. */
-int __wrap_saveboard(char *name, long *x, long *y, long *z, short *ang, short *sect)
+int main(void)
 {
-    (void)name; (void)x; (void)y; (void)z; (void)ang; (void)sect;
-    return 0;
-}
-
-int __wrap_loadboard(char *name, long *x, long *y, long *z, short *ang, short *sect)
-{
-    return __wrap_saveboard(name, x, y, z, ang, sect);
-}
-
-int main(int argc, char **argv)
-{
-    check(argc == 3 && ld_platform_init(argv[1], argv[2], 1) == 0, "writable test overlay");
     check_music_rows();
     strcpy(music_fn[1][2], "MATCH.MID");
     strcpy(env_music_fn[3], "MATCH.MID");
@@ -111,14 +95,14 @@ int main(int argc, char **argv)
 
     movefx();
     check(starts == 1 && volume_calls == 1 && played == music_fn[1][2], "level song selection");
-    hittype[1][0] = 0;
+    LD_ACTOR_SCALAR(hittype[1][0]) = 0;
     movefx();
     check(starts == 1 && volume_calls == 1, "same ID does not restart");
-    hittype[1][0] = 2;
+    LD_ACTOR_SCALAR(hittype[1][0]) = 2;
     movefx();
     check(starts == 2 && volume_calls == 2 && played == env_music_fn[3], "distinct rows with matching names restart");
     sprite[1].lotag = 10;
-    hittype[1][0] = 2;
+    LD_ACTOR_SCALAR(hittype[1][0]) = 2;
     movefx();
     check(starts == 2 && hittype[1][0] == 3 && ps[0].music == ld_environment_music(3),
           "invalid selection leaves current song and advances the effect");
@@ -131,23 +115,7 @@ int main(int argc, char **argv)
     operatefta(0);
     check(glyphs == 1 && user_quote_time == 15, "quote follows current buffer and decrements");
 
-    saveplayer(0);
-    check(ps[0].music == ld_environment_music(3), "save leaves the live selection intact");
-    const char *save = "SAVE___1.SAV";
-    FILE *fp = fopen(save, "rb");
-    struct player_struct saved;
-    check(fp && fread(&saved, sizeof(saved), 1, fp) == 1 && fclose(fp) == 0, "read saved player row");
-    check(saved.music == LD_MUSIC_NONE && saved.volume == 1 && saved.level == 2, "save keeps the old layout with null music");
-    /* A truncated old save reaches one byte into the music pointer slot. */
-    saved.music = 3;
-    fp = fopen(save, "wb");
-    size_t bytes = offsetof(struct player_struct, music) + 1;
-    check(fp && fwrite(&saved, 1, bytes, fp) == bytes && fclose(fp) == 0, "write partial old player row");
-    ps[1].music = ld_level_music(1, 2);
-    loadplayer(0);
-    check(ps[0].music == LD_MUSIC_NONE && ps[1].music == ld_level_music(1, 2) && starts == 2,
-          "restore clears only touched music slots and does not start playback");
-    puts("real music selection, mutable chat, and transitional save boundaries passed");
+    puts("real music selection and mutable chat passed");
     return 0;
 }
 #endif

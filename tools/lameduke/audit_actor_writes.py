@@ -6,10 +6,14 @@ import re
 
 ROOT = Path(__file__).resolve().parents[2]
 ALIASES = {"actors.c": {"t"}, "game.c": {"t"}, "sector.c": {"data"},
-           "premap.c": set(), "gamedef.c": set()}
+           "premap.c": set(), "gamedef.c": set(), "savegame.c": set()}
 TOKEN = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|'
                    r'[A-Za-z_]\w*|<<=|>>=|\+\+|--|[+*/%&|^=-]=|[^\s]', re.S)
 ASSIGNMENTS = {"=", "+=", "-=", "*=", "/=", "%=", "<<=", ">>=", "&=", "|=", "^="}
+BULK_DESTINATION = {
+    "read": 1, "_read": 1, "pread": 1, "ReadFile": 1, "fread": 0, "fread_s": 0,
+    "memcpy": 0, "memmove": 0, "memset": 0, "clearbuf": 0, "fill_dwords": 0,
+}
 
 @dataclass
 class Mutation:
@@ -62,6 +66,30 @@ def long_storage(source: str, aliases: set[str]):
     return [source.count("\n", 0, m.start()) + 1 for m in pattern.finditer(code)]
 
 
+def bulk_writes(source: str, aliases: set[str]):
+    """Find bulk calls whose destination uses the table or a reviewed row alias."""
+    targets = {"hittype", *aliases}
+    tokens = [m for m in TOKEN.finditer(source) if not m.group().startswith(("/*", "//"))]
+    for i, token in enumerate(tokens[:-1]):
+        name = token.group()
+        if name not in BULK_DESTINATION or tokens[i+1].group() != "(":
+            continue
+        destination = BULK_DESTINATION[name]
+        argument, depth = 0, 0
+        for item in tokens[i+2:]:
+            value = item.group()
+            if depth == 0 and value == ")":
+                break
+            if depth == 0 and value == ",":
+                if argument == destination:
+                    break
+                argument += 1
+            elif argument == destination and value in targets:
+                yield source.count("\n", 0, token.start()) + 1, name
+                break
+            depth += (value in {"(", "[", "{"}) - (value in {")", "]", "}"})
+
+
 def check():
     failures = []
     for filename, aliases in ALIASES.items():
@@ -71,14 +99,8 @@ def check():
                         for m in scan(source, aliases))
         failures.extend(f"{filename}:{line}: actor cells and row aliases require int32_t"
                         for line in long_storage(source, aliases))
-        # The sole historical bulk restore has an explicit unknown-origin boundary.
-        bulk = re.findall(r'\bread\s*\(\s*fil\s*,\s*hittype\s*,\s*sizeof\(hittype\)\s*\)', source)
-        if bulk and (filename != "game.c" or len(bulk) != 1 or
-                     "ld_actor_legacy_read_result(read(fil, hittype, sizeof(hittype)))" not in source):
-            failures.append(filename+": unclassified raw actor restore")
-        names = "|".join(sorted({"hittype", *aliases}))
-        if re.search(r'\b(?:memcpy|memmove|memset|clearbuf|fill_dwords)\s*\(\s*&?(?:'+names+r')\b', source):
-            failures.append(filename+": unaudited actor bulk mutation")
+        failures.extend(f"{filename}:{line}: raw actor bulk mutation via {name}"
+                        for line, name in bulk_writes(source, aliases))
     return failures
 
 
@@ -86,4 +108,4 @@ if __name__ == "__main__":
     errors = check()
     if errors:
         raise SystemExit("\n".join(errors))
-    print("actor write audit passed: fixed-width aliases, explicit writes and legacy restore boundary")
+    print("actor write audit passed: fixed-width aliases and explicit writes")

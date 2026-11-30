@@ -20,7 +20,7 @@ short sintable[2048];
 short screenpeek;
 short numsectors;
 signed char syncangvel[MAXPLAYERS];
-const long *ld_con_actor_header(unsigned tile)
+const int32_t *ld_con_actor_header(unsigned tile)
 {
     (void)tile;
     return NULL;

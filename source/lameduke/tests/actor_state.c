@@ -204,29 +204,22 @@ int main(int argc,char **argv)
     expect_type(row,4,LD_CON_SCALAR,0); expect_type(row,1,LD_CON_SCALAR,0);
     check(!hittype[row][4] && !hittype[row][1],"reuse clears old references only when original code stores");
 
-    ld_actor_legacy_read_result(0); ld_actor_legacy_read_result(-1);
-    check(ld_actor_validate(&bad)==0,"failed/empty reads retain identity");
-    ld_actor_legacy_read_result(1);
-    expect_type(0,0,LD_ACTOR_UNCLASSIFIED,0);
-    LD_ACTOR_COPY(hittype[row][2],hittype[0][0]);
-    LD_ACTOR_MODIFY(hittype[row][2])+=1;
-    expect_type(row,2,LD_ACTOR_UNCLASSIFIED,0);
-    check(ld_actor_validate(&bad)==LD_ACTOR_OBSERVATION_UNCLASSIFIED,"unknown restore rejects canonical observation");
+    check(ld_actor_validate(&bad)==LD_CON_OBSERVATION_OK,"spawn rewrites the expression cells");
     LD_ACTOR_SCRIPT(hittype[row][4],script_word(root+1));
+    LD_ACTOR_COPY(hittype[row][2],hittype[row][4]);
+    LD_ACTOR_MODIFY(hittype[row][2])^=1;
+    check(ld_actor_validate(&bad)==LD_CON_OBSERVATION_ADDRESS_EXPRESSION &&
+          bad==(unsigned)row*LD_ACTOR_CELLS+2,"address expression identified");
     hittype[row][4]+=4; /* Deliberate negative control bypasses the production API. */
-    check(ld_actor_validate(&bad)==LD_CON_OBSERVATION_INVALID && bad==(unsigned)row*5+4,
-          "mismatched reference has priority over unknown data");
+    check(ld_actor_validate(&bad)==LD_CON_OBSERVATION_INVALID &&
+          bad==(unsigned)row*LD_ACTOR_CELLS+4,"mismatched reference has priority over the expression");
     LD_ACTOR_SCRIPT(hittype[row][4],script_word(root+1));
-    ld_actor_legacy_read_result(5);
-    expect_type(0,0,LD_ACTOR_UNCLASSIFIED,0); expect_type(0,1,LD_ACTOR_UNCLASSIFIED,0);
-    check(ld_actor_cell_type(0,2)->kind!=LD_ACTOR_UNCLASSIFIED,"partial read invalidates only touched cells");
-    LD_ACTOR_SCALAR(hittype[0][0])=0; LD_ACTOR_SCALAR(hittype[0][1])=0;
     LD_ACTOR_SCALAR(hittype[row][2])=0;
-    check(ld_actor_validate(&bad)==0,"explicit overwrites restore known identity");
+    check(ld_actor_validate(&bad)==LD_CON_OBSERVATION_OK,"explicit overwrites restore valid metadata");
     check(ld_actor_observe_cell(LD_ACTOR_ROWS,0,&observed)==LD_CON_OBSERVATION_INVALID &&
           !ld_actor_cell_type(0,LD_ACTOR_CELLS),"observer bounds");
 
     ld_platform_shutdown(); ld_runtime_shutdown();
-    puts("actor state passed: real map, constructors, CON, renderer, stale sector cells and restore boundaries");
+    puts("actor state passed: real map, constructors, CON, renderer, stale sector cells and metadata checks");
     return 0;
 }

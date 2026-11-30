@@ -50,6 +50,13 @@ def main():
     assert not audit.scan('"t[1]++;"; /* hittype[i][1]=0; */ LD_ACTOR_SCALAR(t[1])=0;', {"t"})
     assert audit.long_storage("extern long hittype[4096][5];\nlong *t;", {"t"}) == [1, 2]
     assert not audit.long_storage('/* long *t; */ int32_t *t = hittype[i];', {"t"})
+    assert list(audit.bulk_writes(
+        "read(open_slot(1, 2), (void *)&hittype[row][cell], len);\nfread(t, 4, 5, fp);", {"t"}
+    )) == [(1, "read"), (2, "fread")]
+    assert not list(audit.bulk_writes(
+        "read(fd, scratch, sizeof(hittype)); memcpy(scratch, hittype, n); /* fread(hittype, 4, 5, fp); */",
+        set(),
+    ))
     audit_errors = audit.check()
     assert not audit_errors, audit_errors
     print("actor source mutation audit and negative controls passed", flush=True)

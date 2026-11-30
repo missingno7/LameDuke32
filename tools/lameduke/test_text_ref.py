@@ -1,4 +1,4 @@
-"""Exercise song IDs, the chat buffer reference and the legacy save boundary."""
+"""Exercise song IDs and the chat buffer reference."""
 from __future__ import annotations
 
 import argparse
@@ -44,18 +44,16 @@ def main():
         print(run([exe]), flush=True)
 
     if not args.semantics_only:
-        data = out / "data"
-        data.mkdir()
         for release in (False, True):
             mode = "release" if release else "debug"
             plan = native_build.build(str(cc), release, 8, "lameduke-objects", {"PRETTY_OUTPUT": "0"})
             obj, exe = out / (mode + ".o"), out / (mode + ".exe")
             run([*plan["components"]["lameduke_game"]["compile_c"], "-DLD_TEXT_GAME_TEST", "-c", test, "-o", obj])
             objects = [p for p in native_build.objects(plan) if p.name != "main.o"]
-            wraps = ["playmusic", "ld_music_set_volume", "getpacket", "overwritesprite", "saveboard", "loadboard"]
+            wraps = ["playmusic", "ld_music_set_volume", "getpacket", "overwritesprite"]
             run([*plan["compilers"]["CXX"]["command"], obj, *objects, "-o", exe, *native_build.link_flags(plan),
                  *("-Wl,--wrap=" + name for name in wraps)])
-            print(run([exe, data, out / ("user-" + mode)]), flush=True)
+            print(run([exe]), flush=True)
     print(out / "runs.json")
 
 

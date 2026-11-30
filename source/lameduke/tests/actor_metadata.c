@@ -74,17 +74,9 @@ static void check_spans(void)
     check(ld_actor_script_span(0, 1, LD_ACTOR_ACTION_WORDS) == NULL &&
           ld_actor_unresolved_count() == ++unresolved, "too-short action span is unresolved");
 
-    LD_ACTOR_SCALAR(hittype[0][0]) = 0;
-    ld_actor_legacy_read_result(1);
-    LD_ACTOR_COPY(hittype[0][4], hittype[0][0]);
-    check(ld_actor_observe_cell(0, 4, &observed) == LD_ACTOR_OBSERVATION_UNCLASSIFIED &&
-          ld_actor_script_span(0, 4, LD_ACTOR_ACTION_WORDS) == NULL &&
-          ld_actor_unresolved_count() == ++unresolved, "unclassified zero is unresolved");
-    check(ld_actor_modified_type(*ld_actor_cell_type(0, 4)).kind == LD_ACTOR_UNCLASSIFIED,
-          "arithmetic keeps unknown provenance");
-    check(ld_actor_observe_value((ld_con_value){LD_ACTOR_UNCLASSIFIED, 1}, 0, &observed) ==
-          LD_CON_OBSERVATION_INVALID, "unknown tag has no payload");
-    check(ld_actor_observe_value((ld_con_value){LD_ACTOR_UNCLASSIFIED, 0}, 0, NULL) ==
+    check(ld_actor_observe_value((ld_con_value){3, 0}, 0, &observed) ==
+          LD_CON_OBSERVATION_INVALID, "retired kind is rejected");
+    check(ld_actor_observe_value(reference, (uint32_t)script[0], NULL) ==
           LD_CON_OBSERVATION_INVALID, "observation requires an output");
 }
 
@@ -107,7 +99,7 @@ static void check_save_cells(void)
     }, invalid[] = {
         {{LD_CON_SCALAR, 1}, 0},
         {{LD_CON_ADDRESS_EXPRESSION, 1}, 0},
-        {{LD_ACTOR_UNCLASSIFIED, 0}, reference_bits},
+        {{3, 0}, reference_bits}, /* Retired raw-restore kind. */
         {{UINT32_MAX, 0}, 0},
         {{LD_CON_SCRIPT_REFERENCE, 18}, reference_bits},
         {{LD_CON_SCRIPT_REFERENCE, LD_CON_SCRIPT_WORDS}, (int32_t)ld_con_reference_bits(LD_CON_SCRIPT_WORDS)},

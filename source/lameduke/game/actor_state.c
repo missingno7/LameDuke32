@@ -89,8 +89,7 @@ int ld_actor_import_cell(unsigned row, unsigned cell, ld_con_value type, int32_t
 {
     ld_con_value observation;
     if (row >= LD_ACTOR_ROWS || cell >= LD_ACTOR_CELLS) return 0;
-    if (type.kind == LD_ACTOR_UNCLASSIFIED ||
-        (type.kind == LD_CON_SCRIPT_REFERENCE && type.value >= LD_CON_SCRIPT_WORDS) ||
+    if ((type.kind == LD_CON_SCRIPT_REFERENCE && type.value >= LD_CON_SCRIPT_WORDS) ||
         ld_actor_observe_value(type, (uint32_t)bits, &observation) == LD_CON_OBSERVATION_INVALID)
         return 0;
     cell_types[row*LD_ACTOR_CELLS+cell] = type;
