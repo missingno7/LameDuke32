@@ -100,7 +100,12 @@
       "dos_ms": 11900,
       "when": {
         "bonus": 1,
-        "ud.debug": 0
+        "ud.debug": 0,
+        "volume": 0,
+        "level": 0,
+        "skill": 0,
+        "ammo.pistol": 24,
+        "score": 0
       },
       "events": [
         {"ms": 1200, "scan": "39", "tap_ms": 80}

@@ -5,7 +5,6 @@
 
 #include "config.h"
 #include "input.h"
-#include "ld_clock.h"
 #include "view.h"
 
 
@@ -41,7 +40,6 @@ unsigned ld_load_attract_demo(unsigned slot);
 
 namespace
 {
-constexpr uint32_t kLiveTics = 4;
 bool levelRequested;
 bool levelFromMenu;
 bool smokeTest;
@@ -71,17 +69,7 @@ int ld_game_init(void)
     setgamemode();
 
     if (!ld_headless)
-    {
-        unsigned char setup[6] = {};
-        if (auto *file = ld_fopen("SETUP.DAT", "rb"))
-        {
-            if (fread(setup, 1, sizeof(setup), file) != sizeof(setup))
-                setup[2] = 0;
-            fclose(file);
-        }
-        option[2] = setup[2];
         inittimer();
-    }
     return 0;
 }
 
@@ -386,6 +374,7 @@ int lameduke_run_game()
     bool warping = false;
     bool acceptInput = true, wasMenu = false;
     uint32_t deadline = timer120();
+    uint32_t liveClock = deadline;
     unsigned frame = 0;
     int result = 0;
     mouseLockToWindow(1);
@@ -399,7 +388,7 @@ int lameduke_run_game()
             nextpage();
             levelFromMenu = false;
         }
-        deadline = timer120();
+        liveClock = deadline = timer120();
     };
     auto bonusFrame = [&] {
         if (!ld_bonus_frame(appactive && !consoleOpen() && ld_input_keyboard_confirm()))
@@ -413,7 +402,7 @@ int lameduke_run_game()
         startAttract = false;
         demoCount = 0;
         recstat = 0;
-        ld_input_set_movement(false, true);
+        ld_input_set_movement(false);
         enterlevel(MODE_GAME);
         if (ld_bonus_active())
             bonusFrame();
@@ -425,7 +414,7 @@ int lameduke_run_game()
     {
         if (startAttract && !levelRequested)
         {
-            ld_input_set_movement(false, false);
+            ld_input_set_movement(false);
             for (int attempt = 0; attempt < 8; ++attempt)
             {
                 demoCount = ld_load_attract_demo(nextDemo);
@@ -446,7 +435,13 @@ int lameduke_run_game()
 
         bool const menu = (player.gm & MODE_MENU) != 0;
         bool const bonus = ld_bonus_active();
-        bool const due = bonus || warping || levelRequested || int32_t(timer120() - deadline) >= 0;
+        bool const live = !demoCount && (player.gm & MODE_GAME) && !menu && !bonus && !warping;
+        uint32_t const beforeEvents = timer120();
+        if (!live)
+            liveClock = beforeEvents;
+        bool const due = bonus || warping || levelRequested ||
+                         (live ? beforeEvents - liveClock >= LD_LIVE_TICS
+                               : int32_t(beforeEvents - deadline) >= 0);
         if (smokeTest && due)
             smokeInput(frame);
         handleevents();
@@ -471,7 +466,7 @@ int lameduke_run_game()
         }
         bool const demo = demoCount != 0;
         ld_input_set_movement(focused && !menu && !warping && !bonus &&
-                              (player.gm & MODE_GAME) && !(player.gm & MODE_TYPE), !demo);
+                              (player.gm & MODE_GAME) && !(player.gm & MODE_TYPE));
 
         if (!due && !levelRequested)
         {
@@ -479,7 +474,7 @@ int lameduke_run_game()
             continue;
         }
         uint32_t const now = timer120();
-        deadline = demo ? now + 1 : now + kLiveTics;
+        deadline = demo ? now + 1 : now + LD_LIVE_TICS;
         if (focused && !bonus)
         {
             if ((::keyGetState(sc_LeftAlt) || ::keyGetState(sc_RightAlt)) && ::keyGetState(sc_Enter))
@@ -539,7 +534,7 @@ int lameduke_run_game()
                     ::keySetState(key, 0);
                 if (!cancel)
                     beginEntry();
-                deadline = timer120();
+                liveClock = deadline = timer120();
             }
             else
                 drawWarpFrame();
@@ -575,17 +570,31 @@ int lameduke_run_game()
             current_menu = 0;
             player.gm |= MODE_MENU;
         }
-        if (!demo && !(player.gm & MODE_MENU) && (player.gm & MODE_GAME) && totalclock > lockclock)
+        if (live && !(player.gm & MODE_MENU) && (player.gm & MODE_GAME))
         {
+            timerUpdateClock();
             if (focused && !(player.gm & MODE_TYPE))
                 getinput(myconnectindex);
             else
             {
                 syncvel[0] = syncsvel[0] = syncangvel[0] = 0;
                 syncbits[0] = 0;
-                ld_input_set_elapsed();
             }
-            domovethings();
+            // Like Rednukem, consume the outstanding fixed steps after a draw.
+            // If one step takes a full interval, give events and rendering a
+            // turn and resume from this cursor on the next pass.
+            do
+            {
+                uint32_t const moveClock = timer120();
+                liveClock += LD_LIVE_TICS;
+                synctics = LD_LIVE_TICS;
+                domovethings();
+                timerUpdateClock();
+                if ((player.gm & (MODE_MENU | MODE_EOL | MODE_END)) || !(player.gm & MODE_GAME) ||
+                    timer120() - moveClock >= LD_LIVE_TICS)
+                    break;
+            } while (timer120() - liveClock >= LD_LIVE_TICS);
+
             if (player.gm & MODE_EOL)
             {
                 ++player.level;
@@ -603,6 +612,7 @@ int lameduke_run_game()
                 wasMenu = true;
             }
             ld_view_draw_menus();
+            liveClock = timer120();
             if (levelRequested)
             {
                 beginEntry();

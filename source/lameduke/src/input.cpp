@@ -20,8 +20,7 @@ extern signed char syncvel[], syncsvel[], syncangvel[];
 extern uint32_t syncbits[];
 extern short menu_x, menu_y, menu_drag, menu_previous_buttons, menu_mouse;
 extern user_defs ud;
-extern int32_t recstat, totalclock, lockclock;
-extern unsigned char option[];
+extern int32_t recstat, totalclock;
 extern short myconnectindex;
 extern player_struct ps[];
 
@@ -54,7 +53,7 @@ ControlInfo axes;
 MouseViewInput mouseView[LD_MAXPLAYERS];
 int64_t cursorRemainderX, cursorRemainderY;
 
-bool movementActive, legacyClockRate;
+bool movementActive;
 bool keysDown[NUMKEYS];
 uint64_t deviceMovement;
 
@@ -169,13 +168,6 @@ void liveTimerTick()
     ++totalclock;
     if (movementActive)
         keytimerstuff();
-    if (legacyClockRate && option[2] != 0)
-    {
-        totalclock += 5;
-        if (movementActive)
-            for (int i = 0; i < 5; ++i)
-                keytimerstuff();
-    }
 }
 
 int commandByte(int value)
@@ -226,10 +218,9 @@ void ld_input_stop()
     movementActive = false;
 }
 
-void ld_input_set_movement(bool active, bool legacyClock)
+void ld_input_set_movement(bool active)
 {
     movementActive = active;
-    legacyClockRate = legacyClock;
 }
 
 void ld_input_poll()
@@ -241,14 +232,6 @@ void ld_input_poll()
     for (int i = gamefunc_Move_Forward; i <= gamefunc_Strafe_Right; ++i)
         if (BUTTON(i) && !mappedKeyDown(static_cast<GameFunction>(i)))
             deviceMovement |= uint64_t(1) << i;
-}
-
-void ld_input_set_elapsed()
-{
-    short elapsed = uint32_t(totalclock) - uint32_t(lockclock);
-    if (elapsed > 255)
-        elapsed = 255;
-    synctics = elapsed;
 }
 
 bool ld_input_keyboard_confirm()
@@ -280,7 +263,7 @@ bool ld_input_take_action(GameFunction function)
 void ld_input_sample(short player)
 {
     if (player < 16)
-        ld_input_set_elapsed();
+        synctics = LD_LIVE_TICS;
     if (ld_input_take_action(gamefunc_Mouse_Aiming))
         aimmode ^= 1;
     if (ps[myconnectindex].gm & MODE_MENU)

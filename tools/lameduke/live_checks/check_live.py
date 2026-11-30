@@ -14,6 +14,7 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
+import time
 
 
 def probe(request):
@@ -66,7 +67,7 @@ def probe(request):
             if port:
                 evaluate(f"((void (*)()) {timer:#x})()")
             else:
-                call("timerhandler")
+                call("ld_game_timer_tick")
 
     def position():
         return [get("ps[0]." + field) for field in ("volume", "level")]
@@ -75,6 +76,22 @@ def probe(request):
         return [get("ps[0]." + field) for field in (
             "ammo_amount", "ammo_r_amount", "ammo_h_amount", "ammo_bat_amount", "score"
         )]
+
+    def held_fire():
+        # Compare from the same clock, including the weapon clock's low-byte wrap.
+        for name, value in (("totalclock", 216), ("lockclock", 216), ("angvel", 0), ("svel", 0), ("vel", 0)):
+            put(name, value)
+        emit(224, True)  # Left Ctrl in the classic preset.
+        pump()
+        remaining = []
+        for _ in range(57):
+            ticks(4)
+            call(prefix + "getinput", "0")
+            call(prefix + "domovethings")
+            remaining.append(get("ps[0].ammo_amount"))
+        emit(224, False)
+        pump()
+        return remaining
 
     def bonus():
         put("ps[0].gm", 8)
@@ -204,6 +221,28 @@ def probe(request):
             raise RuntimeError(f"Unexpected legacy settings header or file extent in {path}")
         return list(data[21:])
 
+    def check_late_frame():
+        steps = []
+
+        class Step(gdb.Breakpoint):
+            def stop(self):
+                steps.append((get("lockclock"), get("synctics")))
+                return False
+
+        step = Step("lameduke::domovethings", internal=True)
+        draw = gdb.Breakpoint("lameduke::ld_view_logical_frame", internal=True)
+        try:
+            # The inferior is paused at getinput after drawing a live frame.
+            time.sleep(1.2)
+            gdb.execute("continue")
+        finally:
+            step.delete()
+            draw.delete()
+        if (len(steps) < 2 or any(tics != 4 for _, tics in steps)
+                or any(right[0] - left[0] != 4 for left, right in zip(steps, steps[1:]))):
+            raise RuntimeError(f"Expected fixed catch-up steps after a stalled frame: {steps}")
+        print(f"Late frame: {len(steps)} consecutive four-tic updates before the next draw")
+
     def emit_text(character):
         text = bytearray(56)
         struct.pack_into("<I", text, 0, 0x303)  # SDL_TEXTINPUT
@@ -233,7 +272,7 @@ def probe(request):
             call("timerSetCallback", "0")
             timer = int(evaluate("&'lameduke::(anonymous namespace)::liveTimerTick()'"))
             call("lameduke::ld_input_clear")
-            call("lameduke::ld_input_set_movement", "true, true")
+            call("lameduke::ld_input_set_movement", "true")
         else:
             call("ld_timer_stop")
 
@@ -285,6 +324,7 @@ def probe(request):
             ticks(4)
             samples[f"decay_{option}"] = command()
 
+        samples["held_fire"] = held_fire()
         put("ud.debug", 1)
         call(prefix + "newgame", "0, 0, 1")
         samples["debug_new_game"] = position() + ammo()
@@ -294,7 +334,9 @@ def probe(request):
         call("lameduke::ld_input_start" if port else "ld_timer_start_live")
         samples["warp_cancel"] = warp(True, 82)
         samples["warp_confirm"] = warp(False, 81)
-        if not port:
+        if port:
+            check_late_frame()
+        else:
             call("ld_timer_stop")
         samples["scorefile"] = scorefile()
     finally:
@@ -338,12 +380,14 @@ def main():
             subprocess.run(command, env=environment, stdout=log, stderr=subprocess.STDOUT,
                            check=True, timeout=40)
         results[label] = json.loads(result.read_text())
-        if len(results[label]) != 14:
+        if len(results[label]) != 15:
             raise SystemExit(f"Incomplete {label} checkpoints. See {profile / 'host.log'}")
     for name, reference in results["reference"].items():
         candidate = results["port"][name]
         if name == "scorefile":
             print(f"{name}: {len(candidate)} bytes {'equal' if candidate == reference else 'differ'}")
+        elif name == "held_fire" and candidate == reference:
+            print(f"{name}: {len(candidate)} fixed steps, {candidate[-1]} rounds remaining, equal")
         else:
             print(f"{name}: {candidate} {'equal' if candidate == reference else f'vs {reference}'}")
     return results["port"] != results["reference"]

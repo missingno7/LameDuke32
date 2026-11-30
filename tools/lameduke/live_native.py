@@ -143,7 +143,7 @@ def observe(request):
     result = {}
     hits = []
     probes = [Observation("handleevents" if port else "ld_pump_events", "pump", hits),
-              Observation("drawIntermission" if port else "dobonus", "bonus", hits)]
+              Observation("lameduke::dobonus" if port else "dobonus", "bonus", hits)]
     if any(phase.get("native_site") == "resetplayer" for phase in phases):
         probes.append(Observation("resetplayer", "resetplayer", hits))
     session = Session(port)
