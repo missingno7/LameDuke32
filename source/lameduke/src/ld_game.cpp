@@ -319,6 +319,20 @@ void pushSmokeKey(SDL_Scancode code, bool down)
         ld_fatal("Could not inject smoke-test SDL key");
 }
 
+int SDLCALL filterSmokePointer(void *, SDL_Event *event)
+{
+    switch (event->type)
+    {
+        case SDL_MOUSEMOTION:
+        case SDL_MOUSEBUTTONDOWN:
+        case SDL_MOUSEBUTTONUP:
+        case SDL_MOUSEWHEEL:
+            return 0;
+        default:
+            return 1;
+    }
+}
+
 struct SmokeRoute
 {
     enum Phase
@@ -358,7 +372,9 @@ struct SmokeRoute
         }
 
         auto const &next = actions[action];
-        if ((mode & MODE_MENU) && g_currentMenu == next.page)
+        // A link publishes its ID before the legacy page initialization.
+        if ((mode & MODE_MENU) && (current_menu & 128) && g_currentMenu == next.page &&
+            appactive && !consoleOpen())
         {
             tap(next.key);
             if (++presses == next.presses)
@@ -515,7 +531,8 @@ struct SmokeRoute
                 motion.type = SDL_MOUSEMOTION;
                 motion.motion.xrel = 24;
                 motion.motion.yrel = -110;
-                if (SDL_PushEvent(&motion) != 1)
+                // Queue the scripted motion past the desktop pointer filter.
+                if (SDL_PeepEvents(&motion, 1, SDL_ADDEVENT, 0, 0) != 1)
                     ld_fatal("Could not inject smoke-test SDL mouse motion");
                 startStep = liveSteps;
                 phase = StartWalking;
@@ -619,7 +636,12 @@ int lameduke_run_game()
         keySetCallback(nullptr);
     }
     if (smokeTest)
+    {
         r_maxfps = 0;
+        // Pointer motion, including cursor restoration on ungrab, can change
+        // menu selection between a scripted navigation key and its confirmation.
+        SDL_SetEventFilter(filterSmokePointer, nullptr);
+    }
 
     auto presentLive = [&](short view, bool focused) {
         if (!viewReady || !engineFPSLimit(!appactive))
@@ -1021,6 +1043,8 @@ int lameduke_run_game()
         write_userdefs();
     ld_input_stop();
     mouseLockToWindow(0);
+    if (smokeTest)
+        SDL_SetEventFilter(nullptr, nullptr);
     return result;
 }
 
