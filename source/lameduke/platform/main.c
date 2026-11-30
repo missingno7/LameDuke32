@@ -7,6 +7,7 @@
 #include "records.h"
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <inttypes.h>
 
 int ld_sound_enabled;
 static uint32_t diagnostic_cursor;
@@ -42,9 +43,14 @@ static LONG WINAPI crash_report(EXCEPTION_POINTERS *exception)
     fprintf(stderr, "LameDuke32 native fault 0x%08lx at %p (cursor %u clocks %ld/%ld)\n",
             exception->ExceptionRecord->ExceptionCode,
             exception->ExceptionRecord->ExceptionAddress, diagnostic_cursor, totalclock, lockclock);
-    fprintf(stderr, "Image-relative address 0x%08lx (addr2line address 0x%08lx)\n",
-            (unsigned long)((uintptr_t)exception->ExceptionRecord->ExceptionAddress - (uintptr_t)GetModuleHandleA(NULL)),
-            (unsigned long)((uintptr_t)exception->ExceptionRecord->ExceptionAddress - (uintptr_t)GetModuleHandleA(NULL) + 0x400000));
+    {
+        const unsigned char *image = (const unsigned char *)GetModuleHandleA(NULL);
+        const IMAGE_DOS_HEADER *dos = (const IMAGE_DOS_HEADER *)image;
+        const IMAGE_NT_HEADERS *nt = (const IMAGE_NT_HEADERS *)(image + dos->e_lfanew);
+        uintptr_t rva = (uintptr_t)exception->ExceptionRecord->ExceptionAddress - (uintptr_t)image;
+        fprintf(stderr, "Image-relative address 0x%" PRIxPTR " (addr2line address 0x%" PRIxPTR ")\n",
+                rva, rva + (uintptr_t)nt->OptionalHeader.ImageBase);
+    }
     if (exception->ExceptionRecord->NumberParameters >= 2)
         fprintf(stderr, "Access %s at %p\n",
             exception->ExceptionRecord->ExceptionInformation[0] ? "write" : "read",
@@ -56,7 +62,7 @@ static LONG WINAPI crash_report(EXCEPTION_POINTERS *exception)
 
 static void usage(void)
 {
-    puts("LameDuke32 - December 1994 native software bootstrap (Win32/x86)\n"
+    puts("LameDuke32 - December 1994 native software bootstrap (Windows x86/x64)\n"
          "Usage: lameduke32 --data DIR [--demo FILE | --load-map MAP]\n"
          "  --headless             Render offscreen; preserve rendering side effects\n"
          "  --state-out FILE       Export each demo simulation return for comparison\n"
