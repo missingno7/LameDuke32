@@ -2,6 +2,7 @@
 #define SECTOR_H
 
 #include "records.h"
+#include "ld_actor_state.h"
 #include "ld_animation.h"
 
 #define MAXANIMATES LD_ANIMATION_CAPACITY
@@ -27,7 +28,6 @@ extern spritetype sprite[MAXSPRITES];
 extern sectortype sector[MAXSECTORS];
 extern walltype wall[MAXWALLS];
 extern playertype ps[17];
-extern int32_t hittype[MAXSPRITES][5];
 extern short connecthead, connectpoint2[];
 extern short headspritestat[], nextspritestat[];
 extern short headspritesect[], nextspritesect[];

@@ -91,7 +91,6 @@ extern struct player_struct ps[17];
 char demo_filename[] = "mydemo__.dmo";
 #define demo_missing "Demo not found."
 
-extern int32_t hittype[4096][5];
 extern long msx[1024], msy[1024], tempwallptr;
 extern short connecthead, connectpoint2[], randomstash;
 extern short camerasprite, camsprite, gamepaused, numplayers, numsectors, numwalls;
@@ -1204,7 +1203,7 @@ void scratchmarks(long x, long y, long n, unsigned char s)
 void animatesprites(short daang)
 {
     short j, k, sect;
-    long l;
+    int32_t l;
 
     for (j = 0; j < spritesortcnt; j++) {
         short i; /* COMPILER_STEERED: the sprite index belongs to this iteration. */
@@ -2483,12 +2482,13 @@ void moveeffectors(void)
                 }
             if (j >= 0) {
                 if (t[3] == 0)
-                    LD_ACTOR_SCALAR(t[3]) = klabs(sprite[i].x - sprite[j].x) + klabs(sprite[i].y - sprite[j].y);
+                    LD_ACTOR_SCALAR(t[3]) = (int32_t)klabs(sprite[i].x - sprite[j].x) +
+                                           (int32_t)klabs(sprite[i].y - sprite[j].y);
                 sprite[i].xvel = t[3];
                 sprite[i].x = sprite[j].x;
                 sprite[i].y = sprite[j].y;
                 sprite[i].ang += l * q;
-                LD_ACTOR_MODIFY(t[2]) += l * q;
+                LD_ACTOR_MODIFY(t[2]) += (int32_t)l * (int32_t)q;
             }
             ms(i);
             break;
@@ -2602,10 +2602,10 @@ void moveeffectors(void)
             q = getincangle(sprite[i].ang, x, 3);
             sprite[i].ang += q;
             if ((krand() >> 8) >= 223) {
-                LD_ACTOR_MODIFY(t[2]) += q;
+                LD_ACTOR_MODIFY(t[2]) += (int32_t)q;
                 sector[sect].ceilingshade = 127;
             } else {
-                LD_ACTOR_MODIFY(t[2]) += getincangle(t[2] + 512, getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y), 2);
+                LD_ACTOR_MODIFY(t[2]) += (int32_t)getincangle(t[2] + 512, getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y), 2);
                 sector[sect].ceilingshade = 0;
             }
             if (ifhitbyweapon(i) >= 0) {
@@ -2663,7 +2663,7 @@ void moveeffectors(void)
             if (sprite[i].xvel) {
                 x = getangle(sprite[sprite[i].owner].x - sprite[i].x, sprite[sprite[i].owner].y - sprite[i].y);
                 q = getincangle(sprite[i].ang, x, 3);
-                LD_ACTOR_MODIFY(t[2]) += q;
+                LD_ACTOR_MODIFY(t[2]) += (int32_t)q;
                 sprite[i].ang += q;
                 if (sprite[i].xvel == 256 && sound_voices[32].num == 0) {
                     d = 1;
@@ -2704,7 +2704,7 @@ void moveeffectors(void)
             else
                 x = t[3];
             if (st == 9)
-                x = -x;
+                x = -(int32_t)x;
             for (j = headspritestat[STAT_EFFECTOR]; j >= 0; j = nextspritestat[j]) {
                 k = sprite[j].sectnum;
                 m = sprite[j].shade;
@@ -3109,16 +3109,16 @@ void moveeffectors(void)
                 for (j = startwall; j < endwall; j++)
                     if (sector[wall[j].nextsector1].hitag == sector[l].hitag)
                         wall[j].picnum = 49;
-                q = 0x80000000;
+                q = INT32_MIN;
                 for (x = 0; x < t[0]; x++) {
-                    l = msx[t[1] + x];
+                    l = msx[t[1] + (int32_t)x];
                     if (q < sector[l].floorz && (sector[l].lotag & 1)) {
                         q = sector[l].floorz;
-                        LD_ACTOR_SCALAR(t[2]) = l;
+                        LD_ACTOR_SCALAR(t[2]) = (int32_t)l;
                     }
                 }
                 for (x = 0; x < t[0]; x++) {
-                    l = msx[t[1] + x];
+                    l = msx[t[1] + (int32_t)x];
                     if (sector[l].floorpicnum != 49)
                         sector[l].floorpicnum = 49;
                     if ((sector[l].lotag & 0x7fff) == 2)

@@ -7,7 +7,6 @@
 #include <string.h>
 #include "sector.h"
 #include "ld_compat.h"
-#include "ld_actor_state.h"
 
 extern void qsetmode640350(void);
 

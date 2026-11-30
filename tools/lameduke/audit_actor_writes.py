@@ -1,4 +1,4 @@
-"""Guard audited historical actor-array writes; not a general C alias analyser."""
+"""Check explicit actor-cell writes and the width of reviewed row aliases."""
 from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,6 +50,18 @@ def scan(source: str, aliases: set[str]):
     return result
 
 
+def long_storage(source: str, aliases: set[str]):
+    """Return line numbers of long declarations of hittype or its reviewed row aliases."""
+    alias_names = "|".join(sorted(aliases))
+    names = r"\s+hittype\b"
+    if alias_names:
+        names += rf"|\s*\*\s*(?:const\s+)?(?:{alias_names})\s*(?=[;=,])"
+    pattern = re.compile(rf"\blong(?:\s+int)?(?:{names})")
+    code = TOKEN.sub(lambda m: re.sub(r"[^\n]", " ", m.group())
+                     if m.group().startswith(("/*", "//", '"', "'")) else m.group(), source)
+    return [source.count("\n", 0, m.start()) + 1 for m in pattern.finditer(code)]
+
+
 def check():
     failures = []
     for filename, aliases in ALIASES.items():
@@ -57,6 +69,8 @@ def check():
         source = path.read_bytes().decode("latin-1")
         failures.extend(f"{filename}:{m.line}: raw actor mutation: {m.expression} {m.operation}"
                         for m in scan(source, aliases))
+        failures.extend(f"{filename}:{line}: actor cells and row aliases require int32_t"
+                        for line in long_storage(source, aliases))
         # The sole historical bulk restore has an explicit unknown-origin boundary.
         bulk = re.findall(r'\bread\s*\(\s*fil\s*,\s*hittype\s*,\s*sizeof\(hittype\)\s*\)', source)
         if bulk and (filename != "game.c" or len(bulk) != 1 or
@@ -72,4 +86,4 @@ if __name__ == "__main__":
     errors = check()
     if errors:
         raise SystemExit("\n".join(errors))
-    print("actor write audit passed: explicit stores/copies/updates and legacy restore boundary")
+    print("actor write audit passed: fixed-width aliases, explicit writes and legacy restore boundary")

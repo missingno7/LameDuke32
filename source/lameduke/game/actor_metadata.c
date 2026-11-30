@@ -1,4 +1,5 @@
 #include "ld_actor_state.h"
+#include "ld_con_ref.h"
 
 ld_con_value ld_actor_modified_type(ld_con_value previous)
 {
@@ -10,10 +11,15 @@ ld_con_value ld_actor_modified_type(ld_con_value previous)
     return previous;
 }
 
-int ld_actor_observe_value(ld_con_value type, uint64_t raw, uint64_t base,
-                          uint32_t word_bytes, ld_con_value *out)
+int ld_actor_observe_value(ld_con_value type, uint32_t bits, ld_con_value *out)
 {
     if (type.kind == LD_ACTOR_UNCLASSIFIED)
         return out && !type.value ? LD_ACTOR_OBSERVATION_UNCLASSIFIED : LD_CON_OBSERVATION_INVALID;
-    return ld_con_observe(type, raw, base, word_bytes, out);
+    if (type.kind == LD_CON_SCRIPT_REFERENCE) {
+        if (!out || type.value > LD_CON_SCRIPT_WORDS || bits != ld_con_reference_bits(type.value))
+            return LD_CON_OBSERVATION_INVALID;
+        *out = type;
+        return LD_CON_OBSERVATION_OK;
+    }
+    return ld_con_observe(type, bits, 0, sizeof(int32_t), out);
 }

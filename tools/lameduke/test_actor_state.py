@@ -1,4 +1,4 @@
-"""Validate actor identity with the real game and portable semantic controls."""
+"""Exercise fixed-width actor cells in the real game and a portable test image."""
 from __future__ import annotations
 
 import argparse
@@ -48,30 +48,39 @@ def main():
     controls = audit.scan('hittype[sprite[i].owner][4] = 1; ++t[1]; data[3] ^= 1;', {"t", "data"})
     assert [m.operation for m in controls] == ["=", "++", "^="]
     assert not audit.scan('"t[1]++;"; /* hittype[i][1]=0; */ LD_ACTOR_SCALAR(t[1])=0;', {"t"})
-    assert not audit.check(), audit.check()
+    assert audit.long_storage("extern long hittype[4096][5];\nlong *t;", {"t"}) == [1, 2]
+    assert not audit.long_storage('/* long *t; */ int32_t *t = hittype[i];', {"t"})
+    audit_errors = audit.check()
+    assert not audit_errors, audit_errors
     print("actor source mutation audit and negative controls passed", flush=True)
 
     for opt in ("-O0", "-O2"):
         exe = out/("semantics-"+opt[1:]+(".exe" if os.name == "nt" else ""))
         run([cc, "-std=c99", opt, "-Wall", "-Wextra", "-Werror", "-I"+str(SOURCE/"include"),
-             SOURCE/"tests/actor_metadata.c", SOURCE/"game/actor_metadata.c", SOURCE/"game/con_metadata.c", "-o", exe])
+             SOURCE/"tests/actor_metadata.c", SOURCE/"game/actor_state.c",
+             SOURCE/"game/actor_metadata.c", SOURCE/"game/con_metadata.c", "-o", exe])
         print(run([exe]).strip(), flush=True)
+        assert runs[-1]["stderr"].count("cannot resolve a script span") == 1, runs[-1]
 
     if not args.semantics_only:
         if args.assets is None:
-            parser.error("--assets is required for the actual-game binding checks")
+            parser.error("--assets is required for the actual-game actor checks")
         for release in (False, True):
             mode = "release" if release else "debug"
             plan = native_build.build(str(cc), release, 8, "lameduke-objects", {"PRETTY_OUTPUT": "0"})
             obj, exe = out/(mode+".o"), out/(mode+".exe")
             run([*plan["components"]["lameduke_game"]["compile_c"],
+                 "-Werror=int-conversion", "-Werror=incompatible-pointer-types",
                  "-c", SOURCE/"tests/actor_state.c", "-o", obj])
             selected = [p for p in native_build.objects(plan) if p.name != "main.o"]
             objects[mode] = {str(p.relative_to(ROOT)): sha(p) for p in selected}
             run([*plan["compilers"]["CXX"]["command"], obj, *selected,
                  "-o", exe, *native_build.link_flags(plan)])
             print(run([exe, args.assets.resolve(), out/("user-"+mode)]).strip(), flush=True)
+            assert runs[-1]["stderr"].count("cannot resolve a script span") == 1, runs[-1]
             controls = {"cell": "actor-cell write is outside", "script": "actor-cell source is outside",
+                        "span": "actor-cell reference read is outside",
+                        "export": "actor-cell export is outside",
                         "root": "CON actor header is outside", "cursor": "CON instruction is outside",
                         "branch": "CON branch operand does not identify"}
             for kind, diagnostic in controls.items():
@@ -80,7 +89,8 @@ def main():
 
     sources = [SOURCE/"include/ld_actor_state.h", SOURCE/"game/actor_state.c", SOURCE/"game/actor_metadata.c",
                SOURCE/"tests/actor_state.c", SOURCE/"tests/actor_metadata.c", SOURCE/"validation.c",
-               SOURCE/"include/ld_con_ref.h", SOURCE/"game/con_ref.c", SOURCE/"game/gamedef.c",
+               SOURCE/"include/ld_host.h", SOURCE/"include/ld_con_ref.h", SOURCE/"include/ld_con_metadata.h",
+               SOURCE/"game/con_ref.c", SOURCE/"game/con_metadata.c",
                *(SOURCE/"game"/name for name in audit.ALIASES), Path(audit.__file__), Path(__file__)]
     receipt = {"compiler": subprocess.check_output([cc, "--version"], text=True), "runs": runs,
                "source_sha256": {str(p.relative_to(ROOT)): sha(p) for p in sources}, "objects_sha256": objects,

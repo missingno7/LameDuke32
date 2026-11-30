@@ -2,6 +2,7 @@
 #define ACTORS_H
 
 #include "records.h"
+#include "ld_actor_state.h"
 
 #define MAXSPRITES 4096
 #define MAXSECTORS 1024
@@ -26,7 +27,6 @@ extern short randomstash, disable_armor;
 extern unsigned long syncbits[];
 extern unsigned char synctics, parallaxtype;
 
-extern int32_t hittype[MAXSPRITES][5];
 extern long msy[1024], msx[1024];
 
 /* The can passes a full tile slot. EGS uses its low 16 bits. */
