@@ -1,4 +1,5 @@
 #include "ld_validation.h"
+#include "ld_actor_state.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -130,6 +131,17 @@ int ldv_step(uint32_t cursor, const uint8_t input8[8])
     bits &= ~0x00180000u;
     memcpy(expected+4,&bits,4);
     if (memcmp(expected,input8,8)) return 0;
+    unsigned actor_cell;
+    int actor_status = ld_actor_validate(&actor_cell);
+    if (actor_status == LD_CON_OBSERVATION_INVALID) {
+        fprintf(stderr, "actor reference metadata mismatch at row %u cell %u\n",
+                actor_cell/LD_ACTOR_CELLS, actor_cell%LD_ACTOR_CELLS);
+        return 0;
+    }
+    if (actor_status != LD_CON_OBSERVATION_OK)
+        fprintf(stderr, "actor semantic observation unresolved at cursor %u row %u cell %u (kind %u)\n",
+                cursor, actor_cell/LD_ACTOR_CELLS, actor_cell%LD_ACTOR_CELLS,
+                ld_actor_cell_type(actor_cell/LD_ACTOR_CELLS, actor_cell%LD_ACTOR_CELLS)->kind);
     for (uint32_t i=0;i<extent_count;i++) memcpy(current+extents[i].offset,extents[i].address,extents[i].size);
     if (!put_u32(out,cursor) || fwrite(input8,1,8,out)!=8) return 0;
     for (uint32_t page=0;page<state_size;page+=LDV_PAGE) {

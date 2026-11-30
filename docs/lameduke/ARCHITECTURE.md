@@ -46,8 +46,12 @@ remaining CON/actor reference requirements before canonical export and x64.
 The CON compiler now owns explicit emission metadata for scalar/reference/
 address-expression words; all compiler stores and copies update it. This
 semantic view leaves original values and the interpreter intact, with no
-address-range inference or alternative VM. Actor-cell provenance and the
-complete canonical snapshot exporter remain pending.
+address-range inference or alternative VM. The complete canonical snapshot
+exporter remains pending.
+Actor scratch stores/copies/updates now maintain explicit identity too, with
+known references checked during raw validation and untyped legacy restores
+marked unclassified. The existing record values, allocator and simulation
+ownership are unchanged; this does not add a save format or a second VM.
 Native C++ bridges and shared components retain their own headers. Debug/release
 and target-bitness profiles have separate object and executable directories;
 the selected validated product is published as `lameduke32.exe`. A stable

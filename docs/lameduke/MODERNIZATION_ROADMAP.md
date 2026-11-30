@@ -41,6 +41,7 @@ is removed. The Windows file resolver remains scheduled for the VFS cutover.
 | Duplicate engine/game v5 records and raw-struct board I/O | Retired; one fixed-width historical world definition and explicit production wire codecs. |
 | `paths_win32.c`, CRT asset macros and map alias | Remain until production VFS/content/level-request integration; remove together after byte/precedence/write-isolation checks. |
 | Pointer-bearing records and trace export | Remain until canonical state/reference migration proves semantic equality, then full Windows x64 and Linux replay gates. |
+| Actor historical-long binding and untyped-restore hook | Identity tracking is implemented; retire the long binding at typed actor storage and the restore hook with the raw save path. Keep explicit store/copy/update semantics; no inferred-reference fallback. |
 | Packed legacy settings and raw native saves | Remain until single-owner settings and versioned native state replace them; no second persistent format. |
 | Historical key/mouse polling ownership | The host is shared now; MACT/action translation replaces game-side polling only after settings/replay contracts are ready. |
 
@@ -62,9 +63,17 @@ CON emission now records explicit scalar/reference/expression identity through
 labels, aliases, includes, word copies and fixups, following the same principle
 as Rednukem's pointer bitmap. The original values/interpreter and raw LDV policy
 remain authoritative. Actual-compiler differential fixtures cover address-like
-scalars, distinct process bases and retained/overwritten words. Actor-cell
-provenance and the complete canonical exporter remain the next state gates;
-this does not complete the x64 or native-save milestone.
+scalars, distinct process bases and retained/overwritten words. The actor-cell
+boundary follows below; the complete canonical exporter still gates pointer
+migration. This does not complete the x64 or native-save milestone.
+
+Actor-cell provenance is now attached to actual stores, copies and updates
+through the original constructors, interpreter and effects. Free/reused rows
+retain it until the historical code writes them. Untyped legacy restores are
+explicitly unclassified; they are not reconstructed by scanning integers.
+The full canonical exporter and the remaining live-reference families still
+gate pointer-width changes. The long-cell binding and raw restore hook have
+explicit retirement gates in [PORTABLE_STATE.md](PORTABLE_STATE.md).
 
 ## Integration requirement and remaining bootstrap ownership
 

@@ -14,6 +14,21 @@ static void check(int condition, const char *message)
 {
     if (!condition) { fprintf(stderr,"CON compiler: %s\n",message); exit(1); }
 }
+#ifdef LD_CON_TEST_BASELINE
+/* New game objects refer to the metadata API, which the preceding compiler
+ * did not provide. The compile-only oracle must never execute those consumers. */
+const ld_con_metadata *ld_con_compiled_metadata(void)
+{
+    check(0,"baseline compiler oracle unexpectedly entered a metadata consumer");
+    return NULL;
+}
+int ld_con_observe_script_word(uint32_t index, ld_con_value *out)
+{
+    (void)index; (void)out;
+    check(0,"baseline compiler oracle unexpectedly observed native metadata");
+    return LD_CON_OBSERVATION_INVALID;
+}
+#endif
 static void write_text(const char *name, const char *text)
 {
     FILE *file=ld_fopen(name,"wb");

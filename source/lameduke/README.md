@@ -18,6 +18,9 @@ The v5 world records now have one fixed-width definition and explicit
 little-endian production board codecs. Their portable tests run on Windows
 x86/x64 and Linux LP64. This does not make pointer-bearing game state portable;
 see the [state migration contract](../../docs/lameduke/PORTABLE_STATE.md).
+CON and actor cells now maintain explicit reference identity without changing
+the original values. The full canonical exporter and remaining live-reference
+migrations still precede the x64 game and native save format.
 
 ## Build on Windows
 

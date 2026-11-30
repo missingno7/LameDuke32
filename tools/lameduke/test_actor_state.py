@@ -1,0 +1,90 @@
+"""Validate actor identity with the real game and portable semantic controls."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+import audit_actor_writes as audit
+import native_build
+
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = ROOT / "source/lameduke"
+
+
+def sha(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--assets", type=Path)
+    parser.add_argument("--cc", default="C:/msys64/mingw32/bin/gcc.exe" if os.name == "nt" else "cc")
+    parser.add_argument("--semantics-only", action="store_true")
+    args = parser.parse_args()
+    cc = Path(shutil.which(args.cc) or args.cc).resolve()
+    os.environ["PATH"] = str(cc.parent)+os.pathsep+os.environ.get("PATH", "")
+    destination = ROOT / "obj/lameduke/actor-state"
+    destination.mkdir(parents=True, exist_ok=True)
+    out = Path(tempfile.mkdtemp(prefix="check-", dir=destination))
+    runs, objects = [], {}
+
+    def run(command, expected=0):
+        result = subprocess.run([str(x) for x in command], cwd=ROOT, capture_output=True, text=True, timeout=120)
+        runs.append({"command": [str(x) for x in command], "exit_code": result.returncode,
+                     "stdout": result.stdout, "stderr": result.stderr})
+        (out/"runs.json").write_text(json.dumps(runs, indent=2)+"\n")
+        if result.returncode != expected:
+            raise RuntimeError(result.stdout+"\n"+result.stderr)
+        return result.stdout
+
+    # Lexical guard controls include nested indices, prefix/postfix/compound
+    # operations and strings/comments; actual aliases were reviewed separately.
+    controls = audit.scan('hittype[sprite[i].owner][4] = 1; ++t[1]; data[3] ^= 1;', {"t", "data"})
+    assert [m.operation for m in controls] == ["=", "++", "^="]
+    assert not audit.scan('"t[1]++;"; /* hittype[i][1]=0; */ LD_ACTOR_SCALAR(t[1])=0;', {"t"})
+    assert not audit.check(), audit.check()
+    print("actor source mutation audit and negative controls passed", flush=True)
+
+    for opt in ("-O0", "-O2"):
+        exe = out/("semantics-"+opt[1:]+(".exe" if os.name == "nt" else ""))
+        run([cc, "-std=c99", opt, "-Wall", "-Wextra", "-Werror", "-I"+str(SOURCE/"include"),
+             SOURCE/"tests/actor_metadata.c", SOURCE/"game/actor_metadata.c", SOURCE/"game/con_metadata.c", "-o", exe])
+        print(run([exe]).strip(), flush=True)
+
+    if not args.semantics_only:
+        if args.assets is None:
+            parser.error("--assets is required for the actual-game binding checks")
+        for release in (False, True):
+            mode = "release" if release else "debug"
+            plan = native_build.build(str(cc), release, 8, "lameduke-objects", {"PRETTY_OUTPUT": "0"})
+            obj, exe = out/(mode+".o"), out/(mode+".exe")
+            run([*plan["components"]["lameduke_game"]["compile_c"],
+                 "-c", SOURCE/"tests/actor_state.c", "-o", obj])
+            selected = [p for p in native_build.objects(plan) if p.name != "main.o"]
+            objects[mode] = {str(p.relative_to(ROOT)): sha(p) for p in selected}
+            run([*plan["compilers"]["CXX"]["command"], obj, *selected,
+                 "-o", exe, *native_build.link_flags(plan)])
+            print(run([exe, args.assets.resolve(), out/("user-"+mode)]).strip(), flush=True)
+            for kind in ("cell", "script"):
+                run([exe, args.assets.resolve(), out/("invalid-"+mode), kind], expected=3)
+                assert "outside" in runs[-1]["stderr"]
+
+    sources = [SOURCE/"include/ld_actor_state.h", SOURCE/"game/actor_state.c", SOURCE/"game/actor_metadata.c",
+               SOURCE/"tests/actor_state.c", SOURCE/"tests/actor_metadata.c", SOURCE/"validation.c",
+               *(SOURCE/"game"/name for name in audit.ALIASES), Path(audit.__file__), Path(__file__)]
+    receipt = {"compiler": subprocess.check_output([cc, "--version"], text=True), "runs": runs,
+               "source_sha256": {str(p.relative_to(ROOT)): sha(p) for p in sources}, "objects_sha256": objects,
+               "artifacts_sha256": {str(p.relative_to(out)): sha(p) for p in out.rglob("*")
+                                     if p.is_file() and p.name != "runs.json"}}
+    (out/"receipt.json").write_text(json.dumps(receipt, indent=2)+"\n")
+    print(out/"receipt.json")
+
+
+if __name__ == "__main__":
+    main()

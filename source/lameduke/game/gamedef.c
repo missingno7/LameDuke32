@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include "gamedef.h"
 #include "ld_compat.h"
+#include "ld_actor_state.h"
 
 extern short numsectors;
 
@@ -763,7 +764,7 @@ void move_actor(short i, short p, long x)
     if (!hittype[i][ACTOR_MOVE_PTR] || !flags)
         return;
 
-    hittype[i][ACTOR_MOVE_COUNT]++;
+    LD_ACTOR_MODIFY(hittype[i][ACTOR_MOVE_COUNT])++;
     moveptr = (long *)hittype[i][ACTOR_MOVE_PTR];
     if (((unsigned char *)&flags)[1] & (ON_OWNER >> 8)) {
         if (sprite[i].owner >= 0 && sprite[sprite[i].owner].statnum == STAT_ACTOR) {
@@ -884,10 +885,10 @@ case CON_IFDEAD:
     CON_NEXT();
 
 case CON_ACTION:
-    hittype[i][ACTOR_ACTION_COUNT] = 0;
-    hittype[i][ACTOR_ACTION_FRAME] = 0;
+    LD_ACTOR_SCALAR(hittype[i][ACTOR_ACTION_COUNT]) = 0;
+    LD_ACTOR_SCALAR(hittype[i][ACTOR_ACTION_FRAME]) = 0;
     insptr++;
-    hittype[i][ACTOR_ACTION_PTR] = *insptr;
+    LD_ACTOR_SCRIPT(hittype[i][ACTOR_ACTION_PTR], insptr);
     insptr++;
     CON_NEXT();
 
@@ -1010,9 +1011,9 @@ case CON_LBRACE:
     CON_NEXT();
 
 case CON_MOVE:
-    hittype[i][ACTOR_MOVE_COUNT] = 0;
+    LD_ACTOR_SCALAR(hittype[i][ACTOR_MOVE_COUNT]) = 0;
     insptr++;
-    hittype[i][ACTOR_MOVE_PTR] = *insptr++;
+    LD_ACTOR_SCRIPT(hittype[i][ACTOR_MOVE_PTR], insptr++);
     sprite[i].hitag = *insptr++;
     if (sprite[i].hitag & FACE_EXIT)
         sprite[i].ang = furthestangle(i, 8);
@@ -1041,7 +1042,7 @@ case CON_IFACTIONCOUNT:
 
 case CON_RESETACTIONCOUNT:
     insptr++;
-    hittype[i][ACTOR_ACTION_COUNT] = 0;
+    LD_ACTOR_SCALAR(hittype[i][ACTOR_ACTION_COUNT]) = 0;
     CON_NEXT();
 
 case CON_DEBRIS:
@@ -1107,7 +1108,7 @@ case CON_IFMOVECOUNT:
 
 case CON_RESETMOVECOUNT:
     insptr++;
-    hittype[i][ACTOR_MOVE_COUNT] = 0;
+    LD_ACTOR_SCALAR(hittype[i][ACTOR_MOVE_COUNT]) = 0;
     CON_NEXT();
 
 case CON_ADDINVENTORY:
@@ -1254,14 +1255,14 @@ void execute(short i, short p, long x)
         sprite[i].lotag += synctics;
         if (sprite[i].lotag > ACTION_SCRIPT(i)[4]) {
             long step;
-            hittype[i][ACTOR_ACTION_COUNT]++;
+            LD_ACTOR_MODIFY(hittype[i][ACTOR_ACTION_COUNT])++;
             sprite[i].lotag = 0;
             step = ACTION_SCRIPT(i)[3];
-            hittype[i][ACTOR_ACTION_FRAME] += step;
+            LD_ACTOR_MODIFY(hittype[i][ACTOR_ACTION_FRAME]) += step;
         }
         if (klabs(hittype[i][ACTOR_ACTION_FRAME]) >=
             klabs(ACTION_SCRIPT(i)[1] * ACTION_SCRIPT(i)[3]))
-            hittype[i][ACTOR_ACTION_FRAME] = 0;
+            LD_ACTOR_SCALAR(hittype[i][ACTOR_ACTION_FRAME]) = 0;
     }
 
     while (!parse(i, p, x))

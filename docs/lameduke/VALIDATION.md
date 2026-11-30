@@ -3,6 +3,74 @@
 This is a measured checkpoint for the historical game/renderer baseline.
 Shared NBlood/Rednukem service integration is progressing incrementally.
 
+## Actor-cell reference identity
+
+Actor stores, copies and updates now maintain provenance alongside the original
+five-cell rows. The audited boundary covers 281 ordinary mutations, eight
+CON-word copies, two cell copies and one raw restore across the five game units.
+Original values, prefix/postfix results and free-row retention are unchanged.
+An untyped legacy read marks exactly the cells its returned byte count touches
+as unclassified; it does not infer references or implement a save importer.
+
+Every raw LDV snapshot validates declared actor references. Inconsistent tags
+fail with a cell diagnostic; unknown/address-dependent origins are reported
+while raw bytes remain available. Both full-corpus runs have **zero reference
+metadata mismatches and zero unresolved actor-origin diagnostics**. This is
+reference consistency coverage, not a claim that the full canonical snapshot
+format or portable save/load exists. The legacy LDV schema and comparator
+normalization/cosmetic policies are unchanged.
+
+| Check | Result |
+|---|---|
+| Debug against preceding CON-metadata baseline | **83/83 equal**, complete numeric/auxiliary state and exact schedules; no cosmetic mask |
+| Optimized against preceding CON-metadata baseline | **83/83 equal**, same comparison policy |
+| DOS shipped corpus, each build | 8/8 complete with exact schedules; 1 strict equal, 7 cosmetic-only |
+| DOS additional corpus, each build | 75 exact schedules; 52 strict equal, 18 cosmetic-only and the same 5 documented original-UB deviations |
+| Original v5 maps and attract/menu | 29/29 load/render; real original demo transitions, new-game menus and live return pass |
+| Actual actor binding, O0/O2 | Real map initialization, EGS/spawn, CON action/move handlers, PC increments, scalar/address collisions, copies, free-slot reuse, partial legacy-read boundaries and negative controls pass |
+| Portable metadata rules | O0/O2 pass on Windows x86/x64 and Linux LP64, including wide references and unknown/address-expression rejection |
+| Mutation guard | Reviewed `hittype`, `t` and `data` writes have no unwrapped mutations; nested-index/prefix/compound and comment/string controls pass |
+| CON compiler regressions | Original/custom compiled values and actor roots still match the preceding compiler; original semantic images match between profiles |
+| Live production pacing | Optimized headless 60-frame run completes with clock 240/240, exit 0; total wall time 2.140 seconds includes startup |
+
+The actual-game harness exercises the real constructor/interpreter/list
+implementations and deliberately creates an inconsistent reference to prove
+validation fails. Unknown data persists through copies/updates and is replaced
+only by known writes. Observer and native pointer-source bounds are checked.
+The mutation guard is a lexical check over reviewed aliases, not general C
+alias or taint analysis. Numeric operand-role validation remains separate.
+
+Archived products and matching common-build receipts in `obj/lameduke/`:
+
+- `lameduke32-actor-state-debug.exe`, SHA-256
+  `9116df780d6e3f75dae4f9aac128daf7aee4cc49fe39aec94093dfce636c386e`.
+- `lameduke32-actor-state-release.exe`, SHA-256
+  `5b89743f3559e7ca25e41f60c4df0f3a223512f295787b5a62a454a4f1358aed`.
+- `build-actor-state-{debug,release}.json` records current source/header/build
+  hashes, actual compile/link commands and all 63 linked objects.
+- `actor-state-controls.json` verifies those inputs, product hashes, object
+  uniqueness, corpus classifications and absence of actor-origin diagnostics.
+
+Raw corpus evidence remains in
+`validation/{shipped,additional,baseline-cross}-actor-state-{debug,release}/`.
+The raw additional aggregates still report `failed`, retaining the five raw
+`unexplained` classifications and their documented UB explanations; no exclusion
+was added. Map results are in `validation/maps-actor-state-release/map-sweep.json`.
+
+Actor test receipts are in `actor-state/check-vhnttobb/receipt.json` (Windows
+x86/actual game), `check-7z9hvhf1/receipt.json` (Windows x64 rules) and
+`check-su3_ceh1/receipt.json` (Linux LP64 rules). The CON regression receipt is
+`con-metadata/check-w75vn_kd/receipt.json`. Its old compiler oracle now has
+fail-fast bindings for native metadata symbols it does not implement; those
+must never execute in a compile-only comparison and are never production code.
+The migration inventory with before/after source hashes is
+`actor-write-migration.json`; live output is `actor-state-live.json`.
+
+The full game is still x86. The long-cell binding and raw restore hook retire
+at the typed-storage/native-save gates in [PORTABLE_STATE.md](PORTABLE_STATE.md).
+No new persistent format, user-facing feature or alternative gameplay path is
+introduced by this step.
+
 ## CON compiler reference identity
 
 The real compiler now records word/label provenance at emission, copy and

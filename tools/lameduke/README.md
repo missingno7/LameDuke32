@@ -18,6 +18,28 @@ New CON and v5 harnesses consume that command directly. Historical receipts
 remain retained with their original hashes; the correction's object/binary
 equivalence evidence is recorded in the validation guide.
 
+## Actor-cell reference identity checks
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\test_actor_state.py --assets D:\Games\LameDuke
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\test_actor_state.py --semantics-only --cc C:/msys64/mingw64/bin/gcc.exe
+```
+
+The portable rules also run on Linux with `--semantics-only --cc cc`. The
+actual-game harness consumes common Make objects and tests map initialization,
+EGS/spawn, real CON action/move handlers, copies, scalar/address collisions,
+prefix/postfix updates, free-slot reuse, partial legacy-restore boundaries and
+negative controls. It does not claim save/load compatibility. Source/object/
+artifact hashes, commands and outputs remain in `obj/lameduke/actor-state/check-*/`.
+
+`audit_actor_writes.py` guards raw writes through `hittype` and the reviewed
+`t`/`data` aliases in the five game units. It has nested-index/prefix/compound
+and comment/string controls; it is deliberately not a complete C alias analysis.
+Raw LDV generation checks all known actor references at each snapshot. Unknown
+or address-dependent origins are diagnosed without dropping raw evidence or
+expanding the existing comparison masks. See the state contract for retirement
+of the historical-long binding and raw save hook.
+
 ## CON reference identity checks
 
 ```powershell
@@ -40,6 +62,9 @@ warning-confirmation key is wrapped; lexer, cache, includes, emitted values and
 metadata are real. Source/asset/artifact hashes, commands, outputs and fixture
 files live in `obj/lameduke/con-metadata/check-*/`. The full-game LDV/DOS policy
 is unchanged. See [PORTABLE_STATE.md](../../docs/lameduke/PORTABLE_STATE.md).
+The preceding compiler has no native metadata API. Its compile-only test
+image has fail-fast bindings for those missing symbols; entering one fails
+the test. They are not linked into the production game.
 
 ## Historical v5 world I/O checks
 

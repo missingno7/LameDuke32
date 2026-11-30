@@ -7,6 +7,7 @@
 #include <string.h>
 #include "sector.h"
 #include "ld_compat.h"
+#include "ld_actor_state.h"
 
 extern void qsetmode640350(void);
 
@@ -147,7 +148,7 @@ void animatecamsprite(short snum)
     if (camsprite != -1) {
         i = camsprite;
         if (hittype[i][0] >= 11) {
-            hittype[i][0] = 0;
+            LD_ACTOR_SCALAR(hittype[i][0]) = 0;
             if (ps[snum].newowner >= 0)
                 sprite[i].owner = ps[snum].newowner;
             if (sprite[i].owner >= 0) {
@@ -158,7 +159,7 @@ void animatecamsprite(short snum)
                         sprite[camera].z, sprite[camera].ang, sprite[camera].sectnum, 1408);
             }
         } else
-            hittype[i][0]++;
+            LD_ACTOR_MODIFY(hittype[i][0])++;
     }
 }
 
@@ -261,8 +262,8 @@ void activatewarpelevators(short s, short d)
     i = headspritestat[STAT_EFFECTOR];
     while (i >= 0) {
         if (sprite[i].lotag == 17 && sprite[i].hitag == sprite[s].hitag) {
-            hittype[i][0] = d;
-            hittype[i][1] = d;
+            LD_ACTOR_SCALAR(hittype[i][0]) = d;
+            LD_ACTOR_SCALAR(hittype[i][1]) = d;
         }
         i = nextspritestat[i];
     }
@@ -449,8 +450,8 @@ elevator_up:
                     sprite[p].yvel = a;
                 else
                     sprite[p].yvel = -a;
-                hittype[p][0] = sn;
-                hittype[p][1] = 1;
+                LD_ACTOR_SCALAR(hittype[p][0]) = sn;
+                LD_ACTOR_SCALAR(hittype[p][1]) = 1;
             }
             p = nextspritestat[p];
         }
@@ -542,8 +543,8 @@ elevator_up:
             if (sprite[i].lotag == 11 && sprite[i].sectnum == sn && hittype[i][4] == 0) {
                 j = i;
                 sector[sn].lotag ^= 0x8000;
-                hittype[i][4] = 1;
-                hittype[i][3] = -hittype[i][3];
+                LD_ACTOR_SCALAR(hittype[i][4]) = 1;
+                LD_ACTOR_MODIFY(hittype[i][3]) = -hittype[i][3];
                 break;
             }
             i = nextspritestat[i];
@@ -558,8 +559,8 @@ elevator_up:
                 long *data = hittype[i];
 
                 sector[sprite[i].sectnum].lotag ^= 0x8000;
-                data[4] = 1;
-                data[3] = -data[3];
+                LD_ACTOR_SCALAR(data[4]) = 1;
+                LD_ACTOR_MODIFY(data[3]) = -data[3];
             }
             i = nextspritestat[i];
         }
@@ -578,14 +579,14 @@ elevator_up:
         while (second >= 0) {
             if (sprite[second].hitag == sprite[daz].hitag) {
                 if (sprite[second].lotag == 18)
-                    hittype[second][0] ^= 1;
+                    LD_ACTOR_MODIFY(hittype[second][0]) ^= 1;
                 if (sprite[second].lotag == 15) {
                     sector[sprite[second].sectnum].lotag ^= 0x8000;
                     sprite[second].ang += 1024;
                     if (sector[sprite[second].sectnum].lotag & 0x8000)
-                        hittype[second][4] = 1;
+                        LD_ACTOR_SCALAR(hittype[second][4]) = 1;
                     else
-                        hittype[second][4] = 2;
+                        LD_ACTOR_SCALAR(hittype[second][4]) = 2;
                 }
             }
             second = nextspritestat[second];
@@ -597,7 +598,7 @@ elevator_up:
         while (daz >= 0) {
             if ((sprite[daz].lotag & 255) == 20 && sprite[daz].sectnum == sn) {
                 sector[sprite[daz].sectnum].lotag ^= 0x8000;
-                hittype[daz][0] = (sector[sprite[daz].sectnum].lotag & 0x8000) ? 1 : 2;
+                LD_ACTOR_SCALAR(hittype[daz][0]) = (sector[sprite[daz].sectnum].lotag & 0x8000) ? 1 : 2;
                 spritesound(6, ii);
                 break;
             }
@@ -615,7 +616,7 @@ elevator_up:
         daz = headspritestat[STAT_EFFECTOR];
         while (daz >= 0) {
             if ((sprite[daz].lotag & 32767) == 21 && hittype[daz][0] == 0 && sprite[daz].hitag == j)
-                hittype[daz][0] = 1;
+                LD_ACTOR_SCALAR(hittype[daz][0]) = 1;
             daz = nextspritestat[daz];
         }
         break;
@@ -790,7 +791,7 @@ void cheatkeys(short snum)
             i = EGS(ps[snum].cursectnum, ps[snum].posx, ps[snum].posy, ps[snum].posz,
                 0, 283, -16, 48, 48, ps[snum].ang, 0, 0, -1, 10);
             ps[snum].holoduke_on = i;
-            hittype[i][0] = snum;
+            LD_ACTOR_SCALAR(hittype[i][0]) = snum;
         } else
             ps[snum].holoduke_on = 0;
     }
@@ -899,7 +900,7 @@ void checkhitswitch(long w)
         i = headspritestat[STAT_EFFECTOR];
         while (i >= 0) {
             if (sprite[i].lotag == 12 && sprite[i].hitag == wall[w].lotag)
-                hittype[i][0] = 2;
+                LD_ACTOR_SCALAR(hittype[i][0]) = 2;
             i = nextspritestat[i];
         }
         xyzsound(25, -1, wall[w].x, wall[w].y, 0);
@@ -910,7 +911,7 @@ void checkhitswitch(long w)
         i = headspritestat[STAT_EFFECTOR];
         while (i >= 0) {
             if (sprite[i].lotag == 12 && sprite[i].hitag == wall[w].lotag)
-                hittype[i][0] = 1;
+                LD_ACTOR_SCALAR(hittype[i][0]) = 1;
             i = nextspritestat[i];
         }
         xyzsound(25, -1, wall[w].x, wall[w].y, 0);
@@ -939,8 +940,8 @@ void checkhitwall(long dawallnum, long x, long y, long z, short atwith)
         updatesector(x, y, &sn);
         i = EGS(sn, x, y, z, 0, SECTOREFFECTOR, 0, 0, 0, ps[0].ang, 0, 0, ps[screenpeek].i, 3);
         sprite[i].lotag = 128;
-        hittype[i][1] = 5;
-        hittype[i][2] = dawallnum;
+        LD_ACTOR_SCALAR(hittype[i][1]) = 5;
+        LD_ACTOR_SCALAR(hittype[i][2]) = dawallnum;
         spritesound(5, i);
         return;
     case 790:
@@ -951,7 +952,7 @@ void checkhitwall(long dawallnum, long x, long y, long z, short atwith)
             updatesector(x, y, &sn);
             i = EGS(sn, x, y, z, 0, SECTOREFFECTOR, 0, 0, 0, 0, 0, 0, ps[screenpeek].i, 3);
             sprite[i].lotag = 129;
-            hittype[i][2] = dawallnum;
+            LD_ACTOR_SCALAR(hittype[i][2]) = dawallnum;
         }
         return;
     }
@@ -995,8 +996,8 @@ void checkhitwall(long dawallnum, long x, long y, long z, short atwith)
             long link_offset;
 
             if (sprite[i].hitag == wall[dawallnum].lotag && sprite[i].lotag == 3) {
-                hittype[i][3] = darkestwall;
-                hittype[i][4] = 1;
+                LD_ACTOR_SCALAR(hittype[i][3]) = darkestwall;
+                LD_ACTOR_SCALAR(hittype[i][4]) = 1;
             }
             link_offset = (long)i + i;
             i = *(short *)((char *)nextspritestat + link_offset);
@@ -1042,7 +1043,7 @@ char checkhitceiling(short sn)
         darkestceiling = sector[sn].ceilingshade;
         for (i = headspritestat[STAT_EFFECTOR]; i >= 0; i = nextspritestat[i])
             if (sprite[i].hitag == sector[sn].hitag && sprite[i].lotag == 3)
-                hittype[i][4] = 1;
+                LD_ACTOR_SCALAR(hittype[i][4]) = 1;
         /* The original assigns best only after finding a darker linked ceiling. */
         for (i = 0; i < numsectors; i++)
             if (i != sn && sector[i].hitag == sector[sn].hitag && darkestceiling < sector[i].ceilingshade) {

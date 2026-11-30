@@ -72,8 +72,8 @@ equal to a real script address remains a numeric literal.
 This is provenance, not full operand-role/type validation. A historical label
 used in a numeric opcode or flag position can still be address-dependent even
 when its origin is a simple reference. Audit those uses before changing the
-interpreter/storage semantics. Actor scratch-cell assignment identity, world
-animation references and the other rows below still need their own migration.
+interpreter/storage semantics. Actor scratch-cell storage, world animation
+references and the other rows below still need their own migration.
 The full canonical snapshot/export gate and x64 game remain incomplete.
 
 The read-only semantic observation API can already produce address-independent
@@ -93,6 +93,49 @@ Retirement gate: when CON storage migrates, replace process-address words with
 stable script references and remove the current address-consistency bridge.
 Keep the value-kind/label provenance and semantic observations. Do not retain
 address/index variants as competing runtime modes or add an automatic fallback.
+
+### Actor-cell identity: implemented boundary
+
+All five `hittype` cells now retain value provenance, including rows that are
+free or reused. Eight constructor/interpreter stores copy the actual source
+CON word's identity. Direct cell copies preserve it. Explicit scalar stores
+replace it, while compound updates and self-negation of references become
+address-expression observations instead of being guessed back into references.
+Scalar updates stay scalar. Original values and prefix/postfix results remain
+unchanged; sprite deletion itself does not clear cells or their identity.
+
+The audited production boundary covers 281 ordinary mutations, eight CON-word
+stores, two cell copies and one raw restore across `actors.c`, `game.c`,
+`gamedef.c`, `premap.c` and `sector.c`. It includes the `t`/`data` row aliases.
+The lexical write guard rejects raw mutations through these reviewed names and
+checks the known bulk-restore boundary. It is not a general C alias/taint
+analyser; new aliases, pointer escapes or operand roles still require review.
+
+`actor_state.c` owns the current historical-long binding and private identity
+table. `actor_metadata.c` supplies portable update/observation rules using the
+CON reference kinds. Neither source infers identity from address ranges or the
+current sprite picture. A scalar whose value happens to equal a script address
+remains scalar. Each raw LDV snapshot checks every declared actor reference
+against the actual value; invalid metadata fails export with a precise cell.
+Unclassified/address-expression cells are reported while raw bytes remain
+available, and their semantic observations refuse canonical interpretation.
+
+The old raw save reader has no type information. Its actual read count now
+marks every touched cell unclassified, including a partly overwritten cell.
+Failed/empty reads leave identity alone. Copies/updates of unknown data retain
+that status; an explicit known store can replace it. No pointer-range scan or
+new importer attempts to repair a legacy save. This keeps the existing x86
+path's behavior without claiming portable or DOS-save support. Remove this
+restore hook together with the raw save path at the agreed native-save gate.
+
+This remains value provenance, not a verifier for arbitrary C/CON arithmetic
+or a complete canonical snapshot. Reference use in numeric roles still needs
+the operand audit described above. The native save schema must retain cell
+identity explicitly, and content identity must precede reference reconstruction.
+Retire the long-lvalue/address binding when actor runtime storage migrates;
+keep the explicit store/copy/update semantics, without parallel runtime modes.
+Animation targets, player/music/quote references and full canonical export
+remain subsequent gates before the complete x64 game.
 
 ### Remaining state/reference work
 
