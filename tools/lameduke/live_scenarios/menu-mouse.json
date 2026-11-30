@@ -1,0 +1,124 @@
+{
+  "version": 1,
+  "description": "Open Options with the mouse, back out with Escape and use mouse selection for New Game, Episode 1 and Easy.",
+  "settings": {
+    "userdefs_patches": {
+      "5": "0000"
+    },
+    "dos_args": []
+  },
+  "duration_ms": 14100,
+  "phases": [
+    {
+      "name": "attract",
+      "dos_ms": 3000,
+      "when": {
+        "gm": 2,
+        "recstat": 2,
+        "clock": {
+          "gt": 80
+        }
+      },
+      "events": [
+        {"ms": 0, "scan": "01", "tap_ms": 80}
+      ],
+      "wait_ms": 150
+    },
+    {
+      "name": "main-options",
+      "dos_ms": 3900,
+      "when": {
+        "gm": 3,
+        "menu": 0,
+        "menu_ready": 1
+      },
+      "events": [
+        {"ms": 100, "button": 0, "tap_ms": 80}
+      ]
+    },
+    {
+      "name": "options",
+      "dos_ms": 4500,
+      "when": {
+        "gm": 3,
+        "menu": 30,
+        "menu_ready": 1
+      },
+      "events": [
+        {"ms": 150, "scan": "01", "tap_ms": 80}
+      ]
+    },
+    {
+      "name": "main",
+      "dos_ms": 5600,
+      "when": {
+        "gm": 3,
+        "menu": 0,
+        "menu_ready": 1
+      },
+      "events": [
+        {"ms": 100, "scan": "d0", "tap_ms": 80},
+        {"ms": 400, "scan": "d0", "tap_ms": 80},
+        {"ms": 700, "scan": "d0", "tap_ms": 80},
+        {"ms": 1000, "scan": "d0", "tap_ms": 80},
+        {"ms": 1300, "scan": "d0", "tap_ms": 80},
+        {"ms": 1700, "button": 0, "tap_ms": 80}
+      ]
+    },
+    {
+      "name": "episode",
+      "dos_ms": 8000,
+      "when": {
+        "gm": 3,
+        "menu": 1,
+        "menu_ready": 1
+      },
+      "events": [
+        {"ms": 200, "scan": "c8", "tap_ms": 80},
+        {"ms": 500, "scan": "c8", "tap_ms": 80},
+        {"ms": 800, "scan": "c8", "tap_ms": 80},
+        {"ms": 1200, "button": 0, "tap_ms": 80}
+      ]
+    },
+    {
+      "name": "skill",
+      "dos_ms": 10000,
+      "when": {
+        "gm": 3,
+        "menu": 2,
+        "menu_ready": 1
+      },
+      "events": [
+        {"ms": 200, "scan": "c8", "tap_ms": 80},
+        {"ms": 500, "scan": "c8", "tap_ms": 80},
+        {"ms": 800, "scan": "c8", "tap_ms": 80},
+        {"ms": 1200, "button": 0, "tap_ms": 80}
+      ]
+    },
+    {
+      "name": "new-game-map",
+      "dos_ms": 11900,
+      "when": {
+        "bonus": 1,
+        "ud.debug": 0
+      },
+      "events": [
+        {"ms": 1200, "scan": "39", "tap_ms": 80}
+      ],
+      "dos_site": "dobonus",
+      "dos_arm_ms": 11100
+    },
+    {
+      "name": "entered",
+      "dos_ms": 13600,
+      "when": {
+        "gm": 4,
+        "recstat": 0,
+        "volume": 0,
+        "level": 0,
+        "skill": 0
+      },
+      "dos_site": "getinput"
+    }
+  ]
+}

@@ -1,0 +1,181 @@
+{
+  "version": 1,
+  "description": "New Game E1L1 Easy with debug clear, then walk, turn, fire the pistol and select the club.",
+  "settings": {
+    "userdefs_patches": {
+      "5": "0000"
+    },
+    "dos_args": []
+  },
+  "duration_ms": 16450,
+  "phases": [
+    {
+      "name": "attract",
+      "dos_ms": 3000,
+      "when": {
+        "gm": 2,
+        "recstat": 2,
+        "clock": {
+          "gt": 80
+        }
+      },
+      "events": [
+        {"ms": 0, "scan": "01", "tap_ms": 80}
+      ],
+      "wait_ms": 150
+    },
+    {
+      "name": "main",
+      "dos_ms": 3900,
+      "when": {
+        "gm": 3,
+        "menu": 0,
+        "menu_ready": 1
+      },
+      "events": [
+        {"ms": 100, "scan": "d0", "tap_ms": 80},
+        {"ms": 400, "scan": "d0", "tap_ms": 80},
+        {"ms": 700, "scan": "d0", "tap_ms": 80},
+        {"ms": 1000, "scan": "d0", "tap_ms": 80},
+        {"ms": 1300, "scan": "d0", "tap_ms": 80},
+        {"ms": 1700, "scan": "1c", "tap_ms": 80}
+      ]
+    },
+    {
+      "name": "episode",
+      "dos_ms": 6300,
+      "when": {
+        "gm": 3,
+        "menu": 1,
+        "menu_ready": 1
+      },
+      "events": [
+        {"ms": 200, "scan": "c8", "tap_ms": 80},
+        {"ms": 500, "scan": "c8", "tap_ms": 80},
+        {"ms": 800, "scan": "c8", "tap_ms": 80},
+        {"ms": 1200, "scan": "1c", "tap_ms": 80}
+      ]
+    },
+    {
+      "name": "skill",
+      "dos_ms": 8300,
+      "when": {
+        "gm": 3,
+        "menu": 2,
+        "menu_ready": 1
+      },
+      "events": [
+        {"ms": 200, "scan": "c8", "tap_ms": 80},
+        {"ms": 500, "scan": "c8", "tap_ms": 80},
+        {"ms": 800, "scan": "c8", "tap_ms": 80},
+        {"ms": 1200, "scan": "1c", "tap_ms": 80}
+      ]
+    },
+    {
+      "name": "new-game-map",
+      "dos_ms": 10000,
+      "when": {
+        "bonus": 1,
+        "ud.debug": 0
+      },
+      "events": [
+        {"ms": 1200, "scan": "39", "tap_ms": 80}
+      ],
+      "dos_site": "dobonus",
+      "dos_arm_ms": 9420
+    },
+    {
+      "name": "entered",
+      "dos_ms": 11700,
+      "when": {
+        "gm": 4,
+        "recstat": 0,
+        "volume": 0,
+        "level": 0,
+        "skill": 0,
+        "ud.debug": 0,
+        "clock": {
+          "gt": 20
+        }
+      },
+      "events": [
+        {"ticks": 24, "scan": "c8", "state": "down"},
+        {"ticks": 72, "scan": "c8", "state": "up"}
+      ],
+      "dos_site": "getinput",
+      "wait_ticks": 108
+    },
+    {
+      "name": "walked",
+      "dos_ms": 12600,
+      "when": {
+        "gm": 4,
+        "recstat": 0,
+        "volume": 0,
+        "level": 0,
+        "skill": 0,
+        "x": {
+          "lt": 35396
+        }
+      },
+      "events": [
+        {"ticks": 12, "scan": "cd", "state": "down"},
+        {"ticks": 42, "scan": "cd", "state": "up"}
+      ],
+      "dos_site": "getinput",
+      "wait_ticks": 78
+    },
+    {
+      "name": "turned",
+      "dos_ms": 13250,
+      "when": {
+        "gm": 4,
+        "recstat": 0,
+        "volume": 0,
+        "level": 0,
+        "skill": 0,
+        "ang": {
+          "gt": 792
+        }
+      },
+      "events": [
+        {"ticks": 12, "scan": "1d", "state": "down"},
+        {"ticks": 240, "scan": "1d", "state": "up"}
+      ],
+      "dos_site": "getinput",
+      "wait_ticks": 264
+    },
+    {
+      "name": "fired",
+      "dos_ms": 15450,
+      "when": {
+        "gm": 4,
+        "recstat": 0,
+        "volume": 0,
+        "level": 0,
+        "skill": 0,
+        "ammo.pistol": {
+          "lt": 24
+        }
+      },
+      "events": [
+        {"ms": 100, "scan": "02", "tap_ms": 150}
+      ],
+      "dos_site": "getinput",
+      "wait_ms": 600
+    },
+    {
+      "name": "switched",
+      "dos_ms": 16050,
+      "when": {
+        "gm": 4,
+        "recstat": 0,
+        "volume": 0,
+        "level": 0,
+        "skill": 0,
+        "current_weapon": 1230
+      },
+      "dos_site": "getinput"
+    }
+  ]
+}

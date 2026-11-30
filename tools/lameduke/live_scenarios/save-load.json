@@ -1,0 +1,206 @@
+{
+  "version": 1,
+  "description": "Save to slot 1 through F2, move away from the saved pose and restore through F3. Compare restored state, not save bytes.",
+  "settings": {
+    "userdefs_patches": {
+      "5": "0000"
+    },
+    "dos_args": []
+  },
+  "duration_ms": 18600,
+  "phases": [
+    {
+      "name": "attract",
+      "dos_ms": 3000,
+      "when": {
+        "gm": 2,
+        "recstat": 2,
+        "clock": {
+          "gt": 80
+        }
+      },
+      "events": [
+        {"ms": 0, "scan": "01", "tap_ms": 80}
+      ],
+      "wait_ms": 150
+    },
+    {
+      "name": "main",
+      "dos_ms": 3900,
+      "when": {
+        "gm": 3,
+        "menu": 0,
+        "menu_ready": 1
+      },
+      "events": [
+        {"ms": 100, "scan": "d0", "tap_ms": 80},
+        {"ms": 400, "scan": "d0", "tap_ms": 80},
+        {"ms": 700, "scan": "d0", "tap_ms": 80},
+        {"ms": 1000, "scan": "d0", "tap_ms": 80},
+        {"ms": 1300, "scan": "d0", "tap_ms": 80},
+        {"ms": 1700, "scan": "1c", "tap_ms": 80}
+      ]
+    },
+    {
+      "name": "episode",
+      "dos_ms": 6300,
+      "when": {
+        "gm": 3,
+        "menu": 1,
+        "menu_ready": 1
+      },
+      "events": [
+        {"ms": 200, "scan": "c8", "tap_ms": 80},
+        {"ms": 500, "scan": "c8", "tap_ms": 80},
+        {"ms": 800, "scan": "c8", "tap_ms": 80},
+        {"ms": 1200, "scan": "1c", "tap_ms": 80}
+      ]
+    },
+    {
+      "name": "skill",
+      "dos_ms": 8300,
+      "when": {
+        "gm": 3,
+        "menu": 2,
+        "menu_ready": 1
+      },
+      "events": [
+        {"ms": 200, "scan": "c8", "tap_ms": 80},
+        {"ms": 500, "scan": "c8", "tap_ms": 80},
+        {"ms": 800, "scan": "c8", "tap_ms": 80},
+        {"ms": 1200, "scan": "1c", "tap_ms": 80}
+      ]
+    },
+    {
+      "name": "new-game-map",
+      "dos_ms": 10000,
+      "when": {
+        "bonus": 1,
+        "ud.debug": 0
+      },
+      "events": [
+        {"ms": 1200, "scan": "39", "tap_ms": 80}
+      ],
+      "dos_site": "dobonus",
+      "dos_arm_ms": 9420
+    },
+    {
+      "name": "entered",
+      "dos_ms": 11700,
+      "when": {
+        "gm": 4,
+        "recstat": 0,
+        "volume": 0,
+        "level": 0,
+        "skill": 0
+      },
+      "events": [
+        {"ticks": 24, "scan": "c8", "state": "down"},
+        {"ticks": 72, "scan": "c8", "state": "up"}
+      ],
+      "dos_site": "getinput"
+    },
+    {
+      "name": "before-save",
+      "dos_ms": 12600,
+      "when": {
+        "gm": 4,
+        "recstat": 0,
+        "volume": 0,
+        "level": 0,
+        "skill": 0
+      },
+      "events": [
+        {"ms": 150, "scan": "3c", "tap_ms": 80}
+      ],
+      "dos_site": "getinput"
+    },
+    {
+      "name": "save-menu",
+      "dos_ms": 13200,
+      "when": {
+        "gm": 5,
+        "menu": 50,
+        "menu_ready": 1
+      },
+      "events": [
+        {"ms": 100, "scan": "c8", "tap_ms": 80},
+        {"ms": 400, "scan": "c8", "tap_ms": 80},
+        {"ms": 700, "scan": "c8", "tap_ms": 80},
+        {"ms": 1080, "scan": "1c", "tap_ms": 80}
+      ]
+    },
+    {
+      "name": "saved",
+      "dos_ms": 14500,
+      "when": {
+        "gm": 5
+      },
+      "events": [
+        {"ms": 150, "scan": "01", "tap_ms": 80}
+      ],
+      "dos_site": "saveplayer",
+      "dos_arm_ms": 14270
+    },
+    {
+      "name": "move-away",
+      "dos_ms": 15200,
+      "when": {
+        "gm": 4,
+        "recstat": 0,
+        "volume": 0,
+        "level": 0,
+        "skill": 0
+      },
+      "events": [
+        {"ticks": 12, "scan": "c8", "state": "down"},
+        {"ticks": 78, "scan": "c8", "state": "up"}
+      ],
+      "dos_site": "getinput"
+    },
+    {
+      "name": "before-load",
+      "dos_ms": 16200,
+      "when": {
+        "gm": 4,
+        "recstat": 0,
+        "volume": 0,
+        "level": 0,
+        "skill": 0
+      },
+      "events": [
+        {"ms": 150, "scan": "3d", "tap_ms": 80}
+      ],
+      "dos_site": "getinput"
+    },
+    {
+      "name": "load-menu",
+      "dos_ms": 16800,
+      "when": {
+        "gm": 5,
+        "menu": 10,
+        "menu_ready": 1
+      },
+      "events": [
+        {"ms": 100, "scan": "c8", "tap_ms": 80},
+        {"ms": 400, "scan": "c8", "tap_ms": 80},
+        {"ms": 700, "scan": "c8", "tap_ms": 80},
+        {"ms": 1080, "scan": "1c", "tap_ms": 80}
+      ]
+    },
+    {
+      "name": "loaded",
+      "dos_ms": 18100,
+      "when": {
+        "gm": 4,
+        "recstat": 0,
+        "volume": 0,
+        "level": 0,
+        "skill": 0
+      },
+      "dos_site": "getinput",
+      "dos_arm_ms": 17880,
+      "restored_from": "saved"
+    }
+  ]
+}

@@ -313,6 +313,8 @@ def module_main(argv) -> int:
     parser.add_argument("--capture-root", type=Path, help="defaults to replay/ under --reference-work")
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=3, help="concurrent recordings per profile")
+    parser.add_argument("--live-diff", action="store_true",
+                        help="also compare scripted DOS, reference and symbol-bearing debug live sessions")
     args = parser.parse_args(argv)
 
     builds = {}
@@ -361,6 +363,19 @@ def module_main(argv) -> int:
         write_json(summary_path, summary)
         print(f"{profile}: {shipped}/8 shipped, {additional}/75 additional", flush=True)
     passed = all(result["passed"] for result in summary["profiles"].values())
+    if args.live_diff:
+        live_output = output / "live"
+        command = [sys.executable, "-B", str(ROOT / "tools/lameduke/live_diff.py"),
+                   "--port", builds["debug"]["path"], "--reference", builds["oracle"]["path"],
+                   "--assets", str(assets), "--output", str(live_output)]
+        record = run_logged(command, ROOT, output / "logs" / "live.log", 1800)
+        receipt = live_output / "results.json"
+        results = load_json(receipt) if receipt.is_file() else {}
+        live_passed = record["exit_code"] == 0 and results.get("status") == "equal"
+        summary["live"] = {"passed": live_passed, "exit_code": record["exit_code"],
+                           "status": results.get("status"), "counts": results.get("counts"),
+                           "receipt": str(receipt) if receipt.is_file() else None, "log": record["log"]}
+        passed &= live_passed
     summary["status"] = "complete" if passed else "failed"
     write_json(summary_path, summary)
     print(summary_path, flush=True)
