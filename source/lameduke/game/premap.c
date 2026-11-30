@@ -83,7 +83,8 @@ typedef char player_size_check[sizeof(struct player_struct) == 176 ? 1 : -1];
 extern struct player_struct ps[17];
 extern char demo_filename[], demo_missing[];
 
-extern long hittype[4096][5], msx[1024], msy[1024];
+extern int32_t hittype[4096][5];
+extern long msx[1024], msy[1024];
 long tempwallptr;                     /* PREMAP _BSS at 2:0ac60 (gamesplit/dataown evidence) */
 extern short connecthead, connectpoint2[], randomstash;
 extern short camerasprite, camsprite, gamepaused, numplayers, numsectors, numwalls;

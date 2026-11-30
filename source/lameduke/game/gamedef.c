@@ -62,7 +62,7 @@ static void con_copy(ld_con_ref word, ld_con_ref source)
  * at emission only. The compiler never uses them as write destinations. */
 static long con_reference_bits(ld_con_ref target)
 {
-    return (long)(uintptr_t)(script + emission_index(target, 0));
+    return (int32_t)ld_con_reference_bits(emission_index(target, 0));
 }
 
 static void con_store_reference(ld_con_ref word, ld_con_ref target)
@@ -95,7 +95,7 @@ int ld_con_observe_script_word(uint32_t index, ld_con_value *out)
 {
     if (index >= LD_CON_SCRIPT_WORDS) return LD_CON_OBSERVATION_INVALID;
     return ld_con_observe(con_metadata.words[index], (uint32_t)script[index],
-                          (uintptr_t)script, sizeof(*script), out);
+                          ld_con_reference_base(), sizeof(*script), out);
 }
 static void con_check_metadata(void)
 {
@@ -792,14 +792,13 @@ void move_actor(short i, short p, long x)
     /* Compiler-steered: the two byte tests and the height temporary's scope select the original stack layout. */
     unsigned short flags;
     long height;
-    long *moveptr;
+    const int32_t *moveptr;
 
     flags = sprite[i].hitag;
-    if (!hittype[i][ACTOR_MOVE_PTR] || !flags)
+    if (!flags || !(moveptr = ld_actor_script_span(i, ACTOR_MOVE_PTR, LD_ACTOR_MOVE_WORDS)))
         return;
 
     LD_ACTOR_MODIFY(hittype[i][ACTOR_MOVE_COUNT])++;
-    moveptr = (long *)hittype[i][ACTOR_MOVE_PTR];
     if (((unsigned char *)&flags)[1] & (ON_OWNER >> 8)) {
         if (sprite[i].owner >= 0 && sprite[sprite[i].owner].statnum == STAT_ACTOR) {
             sprite[i].x = sprite[sprite[i].owner].x;
@@ -950,7 +949,7 @@ case CON_ACTION:
     LD_ACTOR_SCALAR(hittype[i][ACTOR_ACTION_COUNT]) = 0;
     LD_ACTOR_SCALAR(hittype[i][ACTOR_ACTION_FRAME]) = 0;
     ld_con_instruction++;
-    LD_ACTOR_SCRIPT(hittype[i][ACTOR_ACTION_PTR], script + instruction_index(0));
+    LD_ACTOR_SCRIPT(hittype[i][ACTOR_ACTION_PTR], instruction_index(0));
     ld_con_instruction++;
     CON_NEXT();
 
@@ -1075,7 +1074,7 @@ case CON_LBRACE:
 case CON_MOVE:
     LD_ACTOR_SCALAR(hittype[i][ACTOR_MOVE_COUNT]) = 0;
     ld_con_instruction++;
-    LD_ACTOR_SCRIPT(hittype[i][ACTOR_MOVE_PTR], script + instruction_index(0));
+    LD_ACTOR_SCRIPT(hittype[i][ACTOR_MOVE_PTR], instruction_index(0));
     ld_con_instruction++;
     sprite[i].hitag = next_instruction_word();
     if (sprite[i].hitag & FACE_EXIT)
@@ -1302,7 +1301,6 @@ return 0;
 #undef PARSE_ARGS
 }
 
-#define ACTION_SCRIPT(i) ((long *)hittype[(i)][ACTOR_ACTION_PTR])
 
 /* Execute sprite i's actor script (starting after its four-word actor header) for one game tick. */
 void execute(short i, short p, long x)
@@ -1317,17 +1315,18 @@ void execute(short i, short p, long x)
     hit_sprite = -1;
     cached_cansee = -1;
     ld_con_instruction += 4;
-    if (hittype[i][ACTOR_ACTION_PTR]) {
+    const int32_t *action = ld_actor_script_span(i, ACTOR_ACTION_PTR, LD_ACTOR_ACTION_WORDS);
+    if (action) {
         sprite[i].lotag += synctics;
-        if (sprite[i].lotag > ACTION_SCRIPT(i)[4]) {
+        if (sprite[i].lotag > action[4]) {
             long step;
             LD_ACTOR_MODIFY(hittype[i][ACTOR_ACTION_COUNT])++;
             sprite[i].lotag = 0;
-            step = ACTION_SCRIPT(i)[3];
+            step = action[3];
             LD_ACTOR_MODIFY(hittype[i][ACTOR_ACTION_FRAME]) += step;
         }
         if (klabs(hittype[i][ACTOR_ACTION_FRAME]) >=
-            klabs(ACTION_SCRIPT(i)[1] * ACTION_SCRIPT(i)[3]))
+            klabs(action[1] * action[3]))
             LD_ACTOR_SCALAR(hittype[i][ACTOR_ACTION_FRAME]) = 0;
     }
 

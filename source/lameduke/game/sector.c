@@ -605,7 +605,7 @@ elevator_up:
         i = headspritestat[STAT_EFFECTOR];
         while (i >= 0) {
             if (i != j && sprite[i].lotag == 11 && sprite[i].hitag == sprite[j].hitag && hittype[i][4] == 0) {
-                long *data = hittype[i];
+                int32_t *data = hittype[i];
 
                 sector[sprite[i].sectnum].lotag ^= 0x8000;
                 LD_ACTOR_SCALAR(data[4]) = 1;

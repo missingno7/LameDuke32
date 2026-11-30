@@ -91,7 +91,8 @@ extern struct player_struct ps[17];
 char demo_filename[] = "mydemo__.dmo";
 #define demo_missing "Demo not found."
 
-extern long hittype[4096][5], msx[1024], msy[1024], tempwallptr;
+extern int32_t hittype[4096][5];
+extern long msx[1024], msy[1024], tempwallptr;
 extern short connecthead, connectpoint2[], randomstash;
 extern short camerasprite, camsprite, gamepaused, numplayers, numsectors, numwalls;
 extern unsigned char show2dsprite[512], show2dwall[1024];
@@ -907,11 +908,12 @@ short EGS(short sect, long x, long y, long z, unsigned char cstat, short picnum,
     LD_ACTOR_SCALAR(hittype[i][0]) = 0;
     sprite[i].z = z;
     sprite[i].x = x;
-    const long *actor_header = ld_con_actor_header(picnum);
+    const int32_t *actor_header = ld_con_actor_header(picnum);
     if (actor_header) {
+        uint32_t header_word = (uint32_t)(actor_header - script);
         sprite[i].extra = actor_header[0];
-        LD_ACTOR_SCRIPT(hittype[i][4], actor_header + 1);
-        LD_ACTOR_SCRIPT(hittype[i][1], actor_header + 2);
+        LD_ACTOR_SCRIPT(hittype[i][4], header_word + 1);
+        LD_ACTOR_SCRIPT(hittype[i][1], header_word + 2);
         if (picnum != 57)
             sprite[i].hitag = actor_header[3];
     } else {
@@ -1214,8 +1216,10 @@ void animatesprites(short daang)
         if (sprite[i].picnum == 389)
             spritepal[j] = 0;
 
-        if (ld_con_actor_header(sprite[i].picnum) != NULL && hittype[i][4] != 0) {
-            l = ((long *)hittype[i][4])[2];
+        const int32_t *action;
+        if (ld_con_actor_header(sprite[i].picnum) != NULL &&
+            (action = ld_actor_script_span(i, 4, LD_ACTOR_ACTION_WORDS)) != NULL) {
+            l = action[2];
             if (l < 0) {
                 sprite[i].cstat |= 16;
                 l = -l;
@@ -1260,7 +1264,7 @@ void animatesprites(short daang)
                     k = 0;
                     break;
             }
-            spritepicnum[j] += k + *(long *)hittype[i][4] + l * hittype[i][3];
+            spritepicnum[j] += k + action[0] + l * hittype[i][3];
             continue;
         }
 
@@ -2452,7 +2456,7 @@ void moveeffectors(void)
     short k;
     long *height;
     short p;
-    long *t;
+    int32_t *t;
     long x;
     long j;
     long st;
@@ -2887,12 +2891,13 @@ void moveeffectors(void)
                     LD_ACTOR_SCALAR(hittype[k][3]) = 0;
                     sprite[k].shade = -8;
                     LD_ACTOR_SCALAR(hittype[k][2]) = 0;
-                    const long *actor = ld_con_actor_header(pic);
+                    const int32_t *actor = ld_con_actor_header(pic);
                     LD_ACTOR_SCALAR(hittype[k][0]) = 0;
                     if (actor != NULL) {
+                        uint32_t header_word = (uint32_t)(actor - script);
                         sprite[k].extra = actor[0];
-                        LD_ACTOR_SCRIPT(hittype[k][4], actor + 1);
-                        LD_ACTOR_SCRIPT(hittype[k][1], actor + 2);
+                        LD_ACTOR_SCRIPT(hittype[k][4], header_word + 1);
+                        LD_ACTOR_SCRIPT(hittype[k][1], header_word + 2);
                         if (pic != 57)
                             sprite[k].hitag = actor[3];
                     } else {

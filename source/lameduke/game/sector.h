@@ -27,7 +27,7 @@ extern spritetype sprite[MAXSPRITES];
 extern sectortype sector[MAXSECTORS];
 extern walltype wall[MAXWALLS];
 extern playertype ps[17];
-extern long hittype[MAXSPRITES][5];
+extern int32_t hittype[MAXSPRITES][5];
 extern short connecthead, connectpoint2[];
 extern short headspritestat[], nextspritestat[];
 extern short headspritesect[], nextspritesect[];

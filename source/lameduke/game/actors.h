@@ -26,7 +26,8 @@ extern short randomstash, disable_armor;
 extern unsigned long syncbits[];
 extern unsigned char synctics, parallaxtype;
 
-extern long hittype[MAXSPRITES][5], msy[1024], msx[1024];
+extern int32_t hittype[MAXSPRITES][5];
+extern long msy[1024], msx[1024];
 
 /* The can passes a full tile slot. EGS uses its low 16 bits. */
 extern short EGS(short sect, long x, long y, long z, unsigned char cstat,

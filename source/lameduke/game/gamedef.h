@@ -33,7 +33,7 @@ enum actor_cell {
 
 extern struct spritetype sprite[MAXSPRITES];
 extern struct sectortype sector[1024];
-extern long hittype[MAXSPRITES][5];
+extern int32_t hittype[MAXSPRITES][5];
 extern struct player_struct ps[17];
 extern short sintable[2048];
 extern char tempbuf[];

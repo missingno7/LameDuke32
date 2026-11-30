@@ -326,7 +326,7 @@ void moveactors(void)
     long l;
     short i;
     short nexti;
-    long *t;
+    int32_t *t;
     long zoffset;
     short zstep;
     short sect;
@@ -1146,7 +1146,7 @@ void moveexplosions(void)
     short angle;
 
     for (i = headspritestat[STAT_MISC]; i >= 0; i = nexti) {
-        long *t;
+        int32_t *t;
         short sect;
 
         nexti = nextspritestat[i];
@@ -1522,7 +1522,7 @@ void movestandables(void)
     long d;
 
     for (i = headspritestat[STAT_STANDABLE]; i >= 0; i = nexti) {
-        long *t;
+        int32_t *t;
 
         nexti = nextspritestat[i];
         sect = sprite[i].sectnum;

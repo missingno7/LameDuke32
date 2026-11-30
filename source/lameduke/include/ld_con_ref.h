@@ -14,11 +14,20 @@ static inline int ld_con_ref_fits(ld_con_ref ref, uint32_t words)
            words <= LD_CON_SCRIPT_WORDS - (ref - 1);
 }
 
-extern long script[LD_CON_SCRIPT_WORDS];
+/* Fixed-width bytecode words. Scalars hold their exact 32 bits. A reference
+ * word holds ld_con_reference_bits(index); its identity is the compiler tag,
+ * never the number. */
+extern int32_t script[LD_CON_SCRIPT_WORDS];
 extern ld_con_ref ld_con_actor_roots[LD_CON_ACTOR_TILES];
 extern ld_con_ref ld_con_compiling_actor, ld_con_instruction, ld_con_emission;
 
 /* A transient view for historical consumers of the four-word actor header. */
-const long *ld_con_actor_header(unsigned tile);
+const int32_t *ld_con_actor_header(unsigned tile);
+
+/* Numeric projection of a script reference. Every consumer that needs the
+ * historical 32-bit value of a reference (compiler emission, raw observers,
+ * consistency checks) uses this pair; nothing else derives it. */
+uint32_t ld_con_reference_base(void);
+uint32_t ld_con_reference_bits(uint32_t index);
 
 #endif

@@ -109,7 +109,7 @@ static int refresh_animation_view(void)
  * extents independent of the individual source declarations. */
 #define LDV_EXTERN(name) extern uint8_t name[]
 LDV_EXTERN(sprite); LDV_EXTERN(sector); LDV_EXTERN(wall);
-LDV_EXTERN(hittype); LDV_EXTERN(killit_flag); LDV_EXTERN(animwall);
+LDV_EXTERN(killit_flag); LDV_EXTERN(animwall);
 LDV_EXTERN(numanimwalls);
 LDV_EXTERN(msx); LDV_EXTERN(msy);
 LDV_EXTERN(tempwallptr); LDV_EXTERN(level_tick_state); LDV_EXTERN(randomseed); LDV_EXTERN(randomstash);

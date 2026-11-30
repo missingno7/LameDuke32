@@ -70,7 +70,6 @@ void write_userdefs(void);
 /* symbol page 3 */
 char bootleg_cache[300000];
 struct player_struct ps[17];
-long hittype[4096][5];
 unsigned char typemessage[80];
 char unref_9d430[16384];
 short numanimwalls;
@@ -167,7 +166,7 @@ extern void update_ripple_tile(long tile_address);
 signed char recsyncsvel[16384];
 signed char recsyncangvel[16384];
 int32_t animatevel[LD_ANIMATION_CAPACITY];
-long script[LD_CON_SCRIPT_WORDS];
+int32_t script[LD_CON_SCRIPT_WORDS];
 char playerreadyflag[16];
 ld_quote_source user_quote_source;
 short menu_mouse;

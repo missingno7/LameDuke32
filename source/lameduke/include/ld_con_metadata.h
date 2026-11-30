@@ -4,6 +4,10 @@
 
 enum { LD_CON_SCRIPT_WORDS = 6144, LD_CON_LABELS = 512,
        LD_CON_SEMANTIC_VERSION = 1 };
+/* Linear address of script[] in the original D3D.EXE under its calibrated
+ * DOS/4GW layout (object 2 base 0x254000). Deterministic numeric projection
+ * for reference words; never used to classify an integer as a reference. */
+#define LD_CON_HISTORICAL_SCRIPT_BASE UINT32_C(0x0026B6C8)
 enum ld_con_kind {
     LD_CON_SCALAR = 0,
     LD_CON_SCRIPT_REFERENCE = 1,
