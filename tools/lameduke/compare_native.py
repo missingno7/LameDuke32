@@ -9,6 +9,12 @@ import sys
 
 
 def native_steps(path: Path, demo: Path):
+    return trace_steps(path, demo, b"LDV0001\0")
+
+
+def trace_steps(path: Path, demo: Path, magic: bytes, expected_extents=None):
+    """Decode the common sparse format, including address-free extent tables."""
+    raw = magic == b"LDV0001\0"
     raw_demo = demo.read_bytes()
     if len(raw_demo) < 7:
         raise ValueError("DMO is shorter than its header")
@@ -16,23 +22,32 @@ def native_steps(path: Path, demo: Path):
     if not count or len(raw_demo) != 7 + 8 * count:
         raise ValueError("invalid DMO extent")
     with path.open("rb") as f:
-        if f.read(8) != b"LDV0001\0":
-            raise ValueError("unsupported native trace format")
+        if f.read(8) != magic:
+            label = magic[:-1].decode("ascii")
+            raise ValueError(f"expected {label} format")
         state_size, extent_count, declared_count = struct.unpack("<III", f.read(12))
         if declared_count != count or not extent_count or not state_size:
             raise ValueError("trace header does not match the DMO")
+        if expected_extents is not None and (extent_count != len(expected_extents)
+                                             or state_size != sum(expected_extents.values())):
+            raise ValueError(f"{path}: unexpected extent table size")
         extents, offsets = {}, {}
         cursor = 0
         for _ in range(extent_count):
-            name_len, size, address = struct.unpack("<HII", f.read(10))
-            name = f.read(name_len).decode("ascii")
-            if not name or name in extents or cursor + size > state_size:
+            name_len, size = struct.unpack("<HI", f.read(6))
+            address = struct.unpack("<I", f.read(4))[0] if raw else None
+            name_bytes = f.read(name_len)
+            name = name_bytes.decode("ascii")
+            if (not 0 < name_len < 64 or len(name_bytes) != name_len or name in extents
+                    or not size or cursor + size > state_size):
                 raise ValueError("invalid native extent table")
             extents[name] = size
             offsets[name] = (cursor, address)
             cursor += size
         if cursor != state_size:
             raise ValueError("native extent sizes do not equal state size")
+        if expected_extents is not None and list(extents.items()) != list(expected_extents.items()):
+            raise ValueError(f"{path}: unexpected extent names, sizes, or order")
         state = bytearray(state_size)
         index = 0
         while True:
@@ -61,12 +76,15 @@ def native_steps(path: Path, demo: Path):
                 if len(length_raw) != 2:
                     raise ValueError("truncated native page length")
                 length, = struct.unpack("<H", length_raw)
-                if page <= last_page or page % 256 or not length or page + length > state_size:
+                if (page <= last_page or page % 256 or not length or page + length > state_size
+                        or (not raw and length != min(256, state_size - page))):
                     raise ValueError("invalid native state page")
                 last_page = page
                 payload = f.read(length)
                 if len(payload) != length:
                     raise ValueError("truncated native state page")
+                if not raw and payload == state[page:page + length]:
+                    raise ValueError("unchanged page in address-free trace")
                 state[page:page + length] = payload
             yield ordinal, input8, bytes(state), extents, offsets
             index += 1
