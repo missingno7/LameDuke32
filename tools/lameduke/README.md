@@ -47,6 +47,58 @@ recording selection it runs the eight shipped demos. For a reference
 relocation check, pass the rebuilt `lameduke32-reference.exe` as `--port`
 and the archived reference as `--oracle`.
 
+### Classic framebuffers
+
+With NumPy and Pillow installed, add `--framebuffer-check` to the module
+checkpoint to compare all 83 release recordings and the eight shipped
+debug demos. Rebuild the reference for `--framebuffer-out`. If canonical
+validation uses an archived reference, supply the rebuilt executable with
+`--framebuffer-oracle`.
+
+```powershell
+python -B tools\lameduke\compare_framebuffers.py --all `
+  --port ./lameduke32.exe --oracle ./lameduke32-reference.exe `
+  --assets D:/Prog/lameduke_recon/assets `
+  --capture-root D:/Prog/lameduke_recon/build/workers/exeval/f2/replay `
+  --output obj/lameduke/framebuffer-release
+```
+
+Omit `--all` for the eight shipped demos or use `--demo N` to select one.
+The comparator aligns frames by input cursor and both game clocks, checks
+the entire schedule, then compares displayed RGB using each build's active
+palette. It reports per-frame pixel counts and screen bounds in
+`<recording>/frames.json`. `results.json` contains the first difference and
+summary for each recording. `--diff-pngs N` retains the first N differing
+frames per recording as reference, module and diff panels. Blue marks a
+color change at the same palette index and white marks a changed index
+with different RGB. The raw captures and replay overlays are temporary.
+
+The module accepts `--headless --demo FILE --classic --framebuffer-out FILE
+--schedule-out FILE`. It presents through the shared classic renderer to SDL's
+dummy driver. The reference uses the same framebuffer and palette as its
+PPM screenshot path. Legacy planar automap frames are nearest-neighbor
+sampled to 320×200 and identified in the receipt. Each capture starts with
+`LDFB0002`. Each frame stores a one-byte planar flag, 768 RGB palette bytes
+and 64,000 row-major indices. The reference appends an 8,000-byte mask of
+pixels changed during the HUD and overlay draws, least significant bit first.
+
+The comparator identifies palette-only pixels by matching palette indices,
+and identifies overlays from the reference mask and planar mode. Use
+`--regions FILE` to attribute observed world regions to `sprites`,
+`walls-floors` or `sky`, or to mark additional `hud-overlay` regions.
+Unattributed pixels are reported as `unclassified`. Each entry is an object
+with `recording`, `class`, `frames` (an inclusive pair of reference frame
+numbers), and `rect` (a half-open `[x1,y1,x2,y2]` rectangle).
+
+`docs/lameduke/FB_ALLOWLIST.json` starts empty. A reviewed rule uses those
+same four fields plus a written `reason` and a per-frame `max_pixels`.
+Rules apply only to differing pixels in the recorded class, rectangle
+and frame range. Pass another file with `--allowlist`. The checkpoint
+equivalents are `--framebuffer-allowlist` and `--framebuffer-regions`.
+Exit status 0 requires aligned schedules and an explanation for every
+visible difference. Unexplained changes, schedule skew or capture failures
+return 1.
+
 ## Music and chat reference checks
 
 ```powershell

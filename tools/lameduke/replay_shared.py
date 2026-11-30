@@ -14,13 +14,7 @@ from compare_canonical import compare, load_fields
 SHIPPED_DEMOS = tuple(f"MYDEMO_{number}" for number in range(8))
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=Path, default=Path("lameduke32.exe"))
-    parser.add_argument("--oracle", type=Path, required=True)
-    parser.add_argument("--assets", type=Path, required=True)
-    parser.add_argument("--reference-work", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+def add_recording_options(parser):
     parser.add_argument("--all", action="store_true",
                         help="replay all eight shipped demos and 75 unique additional recordings")
     parser.add_argument("--demo", action="append", type=int, choices=range(8))
@@ -28,27 +22,15 @@ def main():
                         help="text file listing the additional recording IDs, one per line")
     parser.add_argument("--capture-root", type=Path, help="root of the original capture replay tree")
     parser.add_argument("--capture", action="append", help="select IDs from the additional receipt")
-    parser.add_argument("--jobs", type=int, default=3)
-    parser.add_argument("--discard-traces", action="store_true")
-    parser.add_argument("--reuse-oracle", action="store_true",
-                        help="reuse successful oracle output from an earlier run with identical inputs")
-    args = parser.parse_args()
-    assets = args.assets.resolve()
-    reference_work = args.reference_work.resolve()
-    out = args.output.resolve()
-    if args.jobs < 1:
-        parser.error("--jobs must be positive")
+
+
+def recording_cases(parser, args, assets, capture_root):
     if args.all and (args.demo or args.capture or args.capture_list):
         parser.error("--all cannot be combined with demo or capture selection")
     if args.capture and not args.capture_list:
         parser.error("--capture requires --capture-list")
     if args.capture_list and (not args.capture_root or args.demo):
         parser.error("--capture-list requires --capture-root and selects only additional recordings")
-    capture_root = (args.capture_root or reference_work / "replay").resolve()
-    if any(out.is_relative_to(path) or path.is_relative_to(out)
-           for path in (assets, reference_work, capture_root)):
-        parser.error("--output must be separate from assets and reference work")
-    fields = load_fields(reference_work)
     cases = []
     if args.all or not args.capture_list:
         for number in args.demo or range(len(SHIPPED_DEMOS)):
@@ -90,6 +72,33 @@ def main():
             cases.append((name, overlay / alias, staged, "/d" in switches))
     if not cases:
         parser.error("no recordings selected")
+    return cases
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=Path, default=Path("lameduke32.exe"))
+    parser.add_argument("--oracle", type=Path, required=True)
+    parser.add_argument("--assets", type=Path, required=True)
+    parser.add_argument("--reference-work", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    add_recording_options(parser)
+    parser.add_argument("--jobs", type=int, default=3)
+    parser.add_argument("--discard-traces", action="store_true")
+    parser.add_argument("--reuse-oracle", action="store_true",
+                        help="reuse successful oracle output from an earlier run with identical inputs")
+    args = parser.parse_args()
+    assets = args.assets.resolve()
+    reference_work = args.reference_work.resolve()
+    out = args.output.resolve()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    capture_root = (args.capture_root or reference_work / "replay").resolve()
+    if any(out.is_relative_to(path) or path.is_relative_to(out)
+           for path in (assets, reference_work, capture_root)):
+        parser.error("--output must be separate from assets and reference work")
+    fields = load_fields(reference_work)
+    cases = recording_cases(parser, args, assets, capture_root)
 
     def run(case):
         name, demo, aliases, debug = case

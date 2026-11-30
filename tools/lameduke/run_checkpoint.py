@@ -313,6 +313,12 @@ def module_main(argv) -> int:
     parser.add_argument("--capture-root", type=Path, help="defaults to replay/ under --reference-work")
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=3, help="concurrent recordings per profile")
+    parser.add_argument("--framebuffer-check", action="store_true",
+                        help="also gate classic presentation on eight debug and 83 release recordings")
+    parser.add_argument("--framebuffer-oracle", type=Path,
+                        help="reference rebuilt with --framebuffer-out, if different from --oracle")
+    parser.add_argument("--framebuffer-allowlist", type=Path)
+    parser.add_argument("--framebuffer-regions", type=Path)
     args = parser.parse_args(argv)
 
     builds = {}
@@ -323,6 +329,12 @@ def module_main(argv) -> int:
         builds[name] = {"path": str(path), "sha256": sha256(path)}
     if len({build["sha256"] for build in builds.values()}) != len(builds):
         parser.error("debug, release, and reference must be distinct executables")
+    framebuffer_oracle = builds["oracle"]
+    if args.framebuffer_oracle:
+        path = args.framebuffer_oracle.resolve()
+        if not path.is_file():
+            parser.error(f"framebuffer reference executable does not exist: {path}")
+        framebuffer_oracle = {"path": str(path), "sha256": sha256(path)}
     output = args.output_root.resolve()
     if output.exists() and (not output.is_dir() or any(output.iterdir())):
         parser.error(f"--output-root must be fresh or empty: {output}")
@@ -361,6 +373,36 @@ def module_main(argv) -> int:
         write_json(summary_path, summary)
         print(f"{profile}: {shipped}/8 shipped, {additional}/75 additional", flush=True)
     passed = all(result["passed"] for result in summary["profiles"].values())
+    if args.framebuffer_check:
+        summary["framebuffers"] = {"oracle": framebuffer_oracle, "profiles": {}}
+        for profile in ("debug", "release"):
+            target = output / "framebuffers" / profile
+            command = [sys.executable, "-B", str(ROOT / "tools/lameduke/compare_framebuffers.py"),
+                       "--port", builds[profile]["path"], "--oracle", framebuffer_oracle["path"],
+                       "--assets", str(assets), "--capture-root", str(capture_root),
+                       "--output", str(target), "--jobs", str(args.jobs)]
+            expected = 8
+            if profile == "release":
+                command.append("--all")
+                expected = 83
+            for flag, path in (("--allowlist", args.framebuffer_allowlist),
+                               ("--regions", args.framebuffer_regions)):
+                if path:
+                    command.extend((flag, str(path.resolve())))
+            record = run_logged(command, ROOT, output / "logs" / f"framebuffer-{profile}.log",
+                                expected * 2 * 180 + 60)
+            receipt = target / "results.json"
+            outcomes = load_json(receipt) if receipt.is_file() else {}
+            failures = sorted(name for name, result in outcomes.items() if result["status"] != "pass")
+            stage_passed = record["exit_code"] == 0 and len(outcomes) == expected and not failures
+            summary["framebuffers"]["profiles"][profile] = {
+                "passed": stage_passed, "cases": len(outcomes), "failures": failures,
+                "exit_code": record["exit_code"], "receipt": str(receipt) if receipt.is_file() else None,
+                "log": record["log"],
+            }
+            passed &= stage_passed
+            write_json(summary_path, summary)
+            print(f"{profile} framebuffers: {len(outcomes) - len(failures)}/{expected} passed", flush=True)
     summary["status"] = "complete" if passed else "failed"
     write_json(summary_path, summary)
     print(summary_path, flush=True)
