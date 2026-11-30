@@ -242,7 +242,7 @@ static void CONFIG_SetDefaults()
     gSetup.ydim = 720;
     gSetup.bpp = 8;
     gSetup.fullscreen = 0;
-    gSetup.forcesetup = 0;
+    gSetup.forcesetup = 1;
     gSetup.usejoystick = 1;
     gSetup.usemouse = 1;
     Bstrcpy(gSetup.content, ".");
