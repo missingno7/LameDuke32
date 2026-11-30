@@ -3243,7 +3243,7 @@ static inline void hitscan_addclipsect(int const sectnum, int16_t* tempshortnum)
 //
 // hitscan
 //
-static int32_t hitscan_19941230(vec3_t from, int16_t sectnum, vec3_t dir, hitdata_t *hit)
+static int32_t hitscan_19941230(vec3_t from, int16_t sectnum, vec3_t dir, hitdata_t *hit, bool aliased)
 {
     hit->sect = hit->wall = hit->sprite = -1;
     hit->xyz = from;
@@ -3252,7 +3252,10 @@ static int32_t hitscan_19941230(vec3_t from, int16_t sectnum, vec3_t dir, hitdat
 
     auto const closer = [&](vec2_t point)
     {
-        return hit->sect == -1 || manhattan_19941230(from.xy, point) < manhattan_19941230(from.xy, hit->xy);
+        // A wall or plane writes -1 through the aliased sprite output. The
+        // next candidate then sees an empty hit even when coordinates exist.
+        int const previous = aliased ? hit->sprite : hit->sect;
+        return previous == -1 || manhattan_19941230(from.xy, point) < manhattan_19941230(from.xy, hit->xy);
     };
 
     vec3_t const to = { from.x + dir.x, from.y + dir.y, from.z + dir.z };
@@ -3318,11 +3321,19 @@ static int32_t hitscan_19941230(vec3_t from, int16_t sectnum, vec3_t dir, hitdat
     return 0;
 }
 
+int32_t hitscanAliased19941230(vec3_t const *pos, int16_t sectnum, int32_t vx, int32_t vy, int32_t vz,
+                              hitdata_t *hit)
+{
+    if (enginecompatibilitymode == ENGINE_19941230)
+        return hitscan_19941230(*pos, sectnum, { vx, vy, vz }, hit, true);
+    return hitscan(pos, sectnum, vx, vy, vz, hit, CLIPMASK1);
+}
+
 int32_t hitscan(const vec3_t *sv, int16_t sectnum, int32_t vx, int32_t vy, int32_t vz,
                 hitdata_t *hit, uint32_t cliptype)
 {
     if (enginecompatibilitymode == ENGINE_19941230)
-        return hitscan_19941230(*sv, sectnum, { vx, vy, vz }, hit);
+        return hitscan_19941230(*sv, sectnum, { vx, vy, vz }, hit, false);
 
     int32_t x1, y1=0, z1=0, x2, y2, intx, inty, intz;
     int32_t i, daz;

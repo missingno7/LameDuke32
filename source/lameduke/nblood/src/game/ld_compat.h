@@ -4,7 +4,7 @@
 /* Call-site helpers for confirmed original compiler/layout behavior. */
 int32_t ld_legacy_sprite_angle(short index);
 int32_t ld_legacy_checkhitceiling(short sect);
-walltype *ld_legacy_wall(short index);
+uwallptr_t ld_legacy_wall(short index);
 sectortype *ld_legacy_sector(short index);
 
 #endif

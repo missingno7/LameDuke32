@@ -245,9 +245,9 @@ bool loadLookups()
     return valid;
 }
 
-bool initializeContent(const char *assets)
+bool initializeContent(const char *assets, const char *userdir = nullptr)
 {
-    if (addsearchpath(assets) != 0 || enginePreInit() != 0)
+    if (addsearchpath(assets) != 0 || (userdir && addsearchpath(userdir) != 0) || enginePreInit() != 0)
         return false;
 
     enginecompatibilitymode = ENGINE_19941230;
@@ -408,10 +408,10 @@ bool captureMap(const char *name, const Camera &camera)
 #ifdef LAMEDUKE_REPLAY
 namespace lameduke
 {
-bool initializeHeadlessFrontend(const char *assets)
+bool initializeHeadlessFrontend(const char *assets, const char *userdir)
 {
     SDL_SetHintWithPriority(SDL_HINT_VIDEODRIVER, "dummy", SDL_HINT_OVERRIDE);
-    if (!initializeContent(assets))
+    if (!initializeContent(assets, userdir))
         return false;
     if (videoSetGameMode(0, 640, 480, 8, 1) == 0)
         return true;

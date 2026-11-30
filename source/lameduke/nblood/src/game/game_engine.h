@@ -47,7 +47,6 @@ using ::nextspritesect;
 using ::nextspritestat;
 using ::prevspritesect;
 using ::prevspritestat;
-using ::sintable;
 using ::tilesiz;
 using ::waloff;
 using ::show2dwall;
@@ -92,7 +91,7 @@ inline int32_t minitext(int32_t x, int32_t y, const char *text, unsigned char sh
 extern volatile unsigned char keystatus[256];
 extern unsigned char keys[17], option[6], visibility;
 extern char spritepal[LD_MAXSPRITES], gotpic[LD_VIEW_TILE_BYTES];
-extern int32_t totalclock, totalclocklock, randomseed;
+extern int32_t totalclock, totalclocklock;
 extern short pskyoff[256], pskybits, moustat, numextras;
 extern extratype extra[MAXEXTRAS];
 extern int32_t qsetmode;
@@ -102,26 +101,15 @@ void (*_dos_getvect(unsigned vector))(void);
 unsigned outp(unsigned port, unsigned value);
 void ld_timer_set_bios_chain(int enabled);
 void ld_audio_init(int enabled);
-int prepareHeadlessReplayAssets();
+bool readReplaySetup();
 int runHeadlessReplay(int argc, const char *const *argv);
 void encodeWorld(uint8_t *sprites, uint8_t *sectors, uint8_t *walls, int16_t *sectorHeads,
                  int16_t *statusHeads, int16_t *sectorPrev, int16_t *sectorNext);
 int32_t legacyWallTailRead(uint32_t field);
 void legacyWallTailWrite(uint32_t field, int32_t value);
 
-int32_t krand();
-int32_t ld_ksqrt(int32_t value);
-int32_t ld_getangle(int32_t x, int32_t y);
 int32_t setsprite(int16_t i, int32_t x, int32_t y, int32_t z);
-int32_t ld_insertsprite(int16_t sect, int16_t stat);
-int32_t ld_deletesprite(int16_t i);
-int32_t ld_changespritestat(int16_t i, int16_t stat);
-int32_t ld_changespritesect(int16_t i, int16_t sect);
-void ld_updatesector(int32_t x, int32_t y, int16_t *sect);
-int32_t ld_nextsectorneighborz(int16_t sect, int32_t z, int16_t plane, int16_t direction);
 void ld_rotatepoint(int32_t pivotx, int32_t pivoty, int32_t x, int32_t y, int16_t angle, int32_t *outx, int32_t *outy);
-int32_t clipinsidebox(int32_t x, int32_t y, int16_t wallnum, int32_t distance);
-int32_t ld_cansee(int32_t x1, int32_t y1, int32_t z1, int16_t sect1, int32_t x2, int32_t y2, int32_t z2, int16_t sect2);
 int32_t clipmove(int32_t *x, int32_t *y, int32_t *z, int16_t *sectnum, int32_t xv, int32_t yv,
                  int32_t radius, int32_t ceilingclearance, int32_t floorclearance, int32_t cliptype);
 int32_t movesprite(int16_t i, int32_t dx, int32_t dy, int32_t dz, int32_t radius,
@@ -132,9 +120,6 @@ void getzrange(int32_t x, int32_t y, int32_t z, int16_t sectnum, int32_t *cz, in
                int32_t *fz, int32_t *fh, int32_t distance, int32_t cliptype);
 void neartag(int32_t x, int32_t y, int32_t z, int16_t sectnum, int16_t ang,
              int16_t *tagsector, int16_t *tagwall, int16_t *tagsprite, int32_t *distance, int32_t range);
-void ld_dragpoint(int16_t wallnum, int32_t x, int32_t y);
-int32_t klabs(int32_t value);
-int32_t ksgn(int32_t value);
 void fill_dwords(void *dest, uint32_t value, uint32_t count);
 void getmousevalues(int16_t *x, int16_t *y, int16_t *buttons);
 int loadboard(const char *name, int32_t *x, int32_t *y, int32_t *z, int16_t *ang, int16_t *sect);

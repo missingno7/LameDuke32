@@ -319,17 +319,17 @@ void operatesectors(short sn, short ii)
             }
 
         for (daz = 0; daz < 2; daz++) {
-            walltype *door_wall = ld_legacy_wall((short)door[daz]);
+            uwallptr_t door_wall = ld_legacy_wall((short)door[daz]);
             if (door_wall->x == cx && door_wall->y == cy) {
                 prev = door[daz] - 1;
                 if (prev < first)
                     prev = last;
-                walltype *previous_wall = ld_legacy_wall(prev);
-                walltype *point2_wall = ld_legacy_wall(door_wall->point2);
+                uwallptr_t previous_wall = ld_legacy_wall(prev);
+                uwallptr_t point2_wall = ld_legacy_wall(door_wall->point2);
                 dx = ((previous_wall->x + point2_wall->x) >> 1) - door_wall->x;
                 dy = ((previous_wall->y + point2_wall->y) >> 1) - door_wall->y;
                 if (dx != 0) {
-                    walltype *point2point2_wall = ld_legacy_wall(point2_wall->point2);
+                    uwallptr_t point2point2_wall = ld_legacy_wall(point2_wall->point2);
                     displacement = point2point2_wall->x;
                     displacement -= point2_wall->x;
                     setanimation(sn, ld_wall_ref((short)door[daz], LD_WORLD_X), door_wall->x + displacement, sp);
@@ -337,7 +337,7 @@ void operatesectors(short sn, short ii)
                     setanimation(sn, ld_wall_ref(door_wall->point2, LD_WORLD_X), point2_wall->x + displacement, sp);
                     spritesound(6, ii);
                 } else if (dy != 0) {
-                    walltype *point2point2_wall = ld_legacy_wall(point2_wall->point2);
+                    uwallptr_t point2point2_wall = ld_legacy_wall(point2_wall->point2);
                     displacement = point2point2_wall->y;
                     displacement -= point2_wall->y;
                     setanimation(sn, ld_wall_ref((short)door[daz], LD_WORLD_Y), door_wall->y + displacement, sp);
@@ -349,8 +349,8 @@ void operatesectors(short sn, short ii)
                 prev = door[daz] - 1;
                 if (prev < first)
                     prev = last;
-                walltype *previous_wall = ld_legacy_wall(prev);
-                walltype *point2_wall = ld_legacy_wall(door_wall->point2);
+                uwallptr_t previous_wall = ld_legacy_wall(prev);
+                uwallptr_t point2_wall = ld_legacy_wall(door_wall->point2);
                 dx = ((previous_wall->x + point2_wall->x) >> 1) - door_wall->x;
                 dy = ((previous_wall->y + point2_wall->y) >> 1) - door_wall->y;
                 if (dx != 0) {
@@ -391,7 +391,7 @@ void operatesectors(short sn, short ii)
     case 16:
 
 lift_down:
-        a = ld_nextsectorneighborz(sn, sector[sn].floorz, 1, 1);
+        a = nextsectorneighborz(sn, sector[sn].floorz, 1, 1);
         if (a == -1) {
             sector[sn].lotag ^= 1;
             goto lift_up;
@@ -402,7 +402,7 @@ lift_down:
         return;
     case 17:
 lift_up:
-        a = ld_nextsectorneighborz(sn, sector[sn].floorz, 1, -1);
+        a = nextsectorneighborz(sn, sector[sn].floorz, 1, -1);
         if (a == -1) {
             sector[sn].lotag ^= 1;
             goto lift_down;
@@ -413,7 +413,7 @@ lift_up:
         return;
     case 18:
 elevator_down:
-        a = ld_nextsectorneighborz(sn, sector[sn].floorz, 1, 1);
+        a = nextsectorneighborz(sn, sector[sn].floorz, 1, 1);
         if (a == -1) {
             sector[sn].lotag ^= 1;
             goto elevator_up;
@@ -427,7 +427,7 @@ elevator_down:
         break;
     case 19:
 elevator_up:
-        a = ld_nextsectorneighborz(sn, sector[sn].floorz, 1, -1);
+        a = nextsectorneighborz(sn, sector[sn].floorz, 1, -1);
         if (a == -1) {
             sector[sn].lotag ^= 1;
             goto elevator_down;
@@ -440,9 +440,9 @@ elevator_up:
         break;
     case 29:
         if (sector[sn].lotag & 0x8000)
-            daz = sector[ld_nextsectorneighborz(sn, sector[sn].ceilingz, 1, 1)].floorz;
+            daz = sector[nextsectorneighborz(sn, sector[sn].ceilingz, 1, 1)].floorz;
         else
-            daz = sector[ld_nextsectorneighborz(sn, sector[sn].ceilingz, -1, -1)].ceilingz;
+            daz = sector[nextsectorneighborz(sn, sector[sn].ceilingz, -1, -1)].ceilingz;
         a = sector[sn].extra;
         p = headspritestat[STAT_EFFECTOR];
         while (p >= 0) {
@@ -473,7 +473,7 @@ elevator_up:
             if (i == -1)
                 daz = sector[sn].floorz;
         } else
-            daz = sector[ld_nextsectorneighborz(sn, sector[sn].ceilingz, -1, -1)].ceilingz;
+            daz = sector[nextsectorneighborz(sn, sector[sn].ceilingz, -1, -1)].ceilingz;
         sector[sn].lotag ^= 0x8000;
         setanimation(sn, ld_sector_ref(sn, LD_WORLD_CEILING_Z), daz, sector[sn].extra);
         spritesound(6, ii);
@@ -483,13 +483,13 @@ elevator_up:
         a = getanimationgoal(ld_sector_ref(sn, LD_WORLD_FLOOR_Z));
         if (a >= 0) {
             if (animategoal[sn] == sector[sn].ceilingz)
-                animategoal[a] = sector[ld_nextsectorneighborz(sn, sector[sn].ceilingz, 1, 1)].floorz;
+                animategoal[a] = sector[nextsectorneighborz(sn, sector[sn].ceilingz, 1, 1)].floorz;
             else
                 animategoal[a] = sector[sn].ceilingz;
             daz = animategoal[a];
         } else {
             if (sector[sn].ceilingz == sector[sn].floorz)
-                daz = sector[ld_nextsectorneighborz(sn, sector[sn].ceilingz, 1, 1)].floorz;
+                daz = sector[nextsectorneighborz(sn, sector[sn].ceilingz, 1, 1)].floorz;
             else
                 daz = sector[sn].ceilingz;
             sector[sn].lotag ^= 0x8000;
@@ -504,12 +504,12 @@ elevator_up:
         a = getanimationgoal(ld_sector_ref(sn, LD_WORLD_CEILING_Z));
         if (a >= 0) {
             if (middle == animategoal[sn])
-                animategoal[a] = sector[ld_nextsectorneighborz(sn, sector[sn].floorz, -1, -1)].ceilingz;
+                animategoal[a] = sector[nextsectorneighborz(sn, sector[sn].floorz, -1, -1)].ceilingz;
             else
                 animategoal[a] = middle;
         } else {
             if (middle == sector[sn].ceilingz)
-                daz = sector[ld_nextsectorneighborz(sn, sector[sn].floorz, -1, -1)].ceilingz;
+                daz = sector[nextsectorneighborz(sn, sector[sn].floorz, -1, -1)].ceilingz;
             else
                 daz = middle;
             {
@@ -524,13 +524,13 @@ elevator_up:
         a = getanimationgoal(ld_sector_ref(sn, LD_WORLD_FLOOR_Z));
         if (a >= 0) {
             if (middle == animategoal[sn])
-                animategoal[a] = sector[ld_nextsectorneighborz(sn, sector[sn].ceilingz, 1, 1)].floorz;
+                animategoal[a] = sector[nextsectorneighborz(sn, sector[sn].ceilingz, 1, 1)].floorz;
             else
                 animategoal[a] = middle;
             daz = animategoal[a];
         } else {
             if (middle == sector[sn].floorz)
-                daz = sector[ld_nextsectorneighborz(sn, sector[sn].ceilingz, 1, 1)].floorz;
+                daz = sector[nextsectorneighborz(sn, sector[sn].ceilingz, 1, 1)].floorz;
             else
                 daz = middle;
             if (setanimation(sn, ld_sector_ref(sn, LD_WORLD_FLOOR_Z), daz, sector[sn].extra) >= 0)
@@ -853,9 +853,8 @@ void cheatkeys(short snum)
 /* Use or shoot wall switch w: flip all switches on its channel and fire the channel. */
 void checkhitswitch(int32_t w)
 {
-{
-    /* COMPILER_STEERED: keep the wall displacement live across the toggle switch. */
-    short i, lotag;
+    if ((unsigned)w >= (unsigned)numwalls)
+        return;
 
     switch (wall[w].picnum) {
     case 395: case 396: case 405: case 406:
@@ -863,28 +862,22 @@ void checkhitswitch(int32_t w)
     default:
         return;
     }
-    lotag = wall[w].lotag;
-    for (i = 0; i < numanimwalls; i++) {
-        short j;
-        int32_t displacement;
-        j = animwall[i].wallnum;
-        /* Build v5 stores each wall in 35 bytes. */
-        displacement = (int32_t)j * 8;
-        displacement += j;
-        displacement *= 4;
-        displacement -= j;
-        if (lotag == ((walltype *)((char *)&wall + displacement))->lotag) {
-            switch (((walltype *)((char *)&wall + displacement))->picnum) {
-            case 395: case 405:
-                ((walltype *)((char *)&wall + displacement))->picnum++;
-                break;
-            case 396: case 406:
-                ((walltype *)((char *)&wall + displacement))->picnum--;
-                break;
-            }
+    short const lotag = wall[w].lotag;
+    for (int i = 0; i < numanimwalls; i++) {
+        auto &linked = wall[animwall[i].wallnum];
+        if (lotag != linked.lotag)
+            continue;
+        switch (linked.picnum) {
+        case 395: case 405:
+            linked.picnum++;
+            break;
+        case 396: case 406:
+            linked.picnum--;
+            break;
         }
     }
 
+    short i;
     switch (wall[w].picnum) {
     case 395:
         FTA(4);
@@ -922,7 +915,6 @@ void checkhitswitch(int32_t w)
         break;
     }
 }
-}
 
 /* Effects of a shot on wall dawallnum: glass, tech walls and breakable lights. */
 void checkhitwall(int32_t dawallnum, int32_t x, int32_t y, int32_t z, short atwith)
@@ -939,7 +931,7 @@ void checkhitwall(int32_t dawallnum, int32_t x, int32_t y, int32_t z, short atwi
     case 331:
     case 573:
         wall[dawallnum].overpicnum = 573;
-        ld_updatesector(x, y, &sn);
+        updatesector(x, y, &sn);
         i = EGS(sn, x, y, z, 0, SECTOREFFECTOR, 0, 0, 0, ps[0].ang, 0, 0, ps[screenpeek].i, 3);
         sprite[i].lotag = 128;
         LD_ACTOR_SCALAR(hittype[i][1]) = 5;
@@ -951,7 +943,7 @@ void checkhitwall(int32_t dawallnum, int32_t x, int32_t y, int32_t z, short atwi
             wall[dawallnum].overpicnum = 573;
             wall[wall[dawallnum].nextwall].overpicnum = 573;
         } else {
-            ld_updatesector(x, y, &sn);
+            updatesector(x, y, &sn);
             i = EGS(sn, x, y, z, 0, SECTOREFFECTOR, 0, 0, 0, 0, 0, 0, ps[screenpeek].i, 3);
             sprite[i].lotag = 129;
             LD_ACTOR_SCALAR(hittype[i][2]) = dawallnum;
@@ -1011,7 +1003,7 @@ void checkhitwall(int32_t dawallnum, int32_t x, int32_t y, int32_t z, short atwi
                 for (j = headspritesect[i]; j >= 0; j = nextj) {
                     nextj = nextspritesect[j];
                     if (sprite[j].picnum == SECTOREFFECTOR && (sprite[j].lotag == 8 || sprite[j].lotag == 9))
-                        ld_deletesprite(j);
+                        deletesprite(j);
                 }
                 sector[i].floorshade = floor_shade;
                 sector[i].ceilingshade = ceiling_shade;
@@ -1144,7 +1136,7 @@ void checksectors(short snum)
         }
     }
 
-    w = sector[neartagsector].lotag & 32767;
+    w = ld_legacy_sector(neartagsector)->lotag & 32767;
     switch (w) {
     case 9:
     case 15: case 16: case 17: case 18: case 19: case 20: case 21: case 22: case 23:

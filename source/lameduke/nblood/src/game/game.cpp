@@ -82,7 +82,7 @@ extern short camerasprite, camsprite, gamepaused, numplayers;
 
 extern unsigned char  visibility, option[];
 
-extern int32_t totalclock, lockclock, randomseed;
+extern int32_t totalclock, lockclock;
 extern short numanimwalls;
 
 /* GAME passes the full getangle result as the target. */
@@ -574,7 +574,7 @@ int32_t next_text_shade(void)
     short phase;
 
     phase = ld_render_effect_hud_pulse();
-    return (sintable[phase & 2047] >> 10) + 16;
+    return (engineGetSineTable()[phase & 2047] >> 10) + 16;
 }
 
 /* Draw the chat message and the active help quote, decrementing their timers. Later Duke: operatefta(). */
@@ -795,7 +795,7 @@ short EGS(short sect, int32_t x, int32_t y, int32_t z, unsigned char cstat, shor
 {
     short i;
 
-    i = ld_insertsprite(sect, stat);
+    i = insertsprite(sect, stat);
     if (i < 0)
         ld_fatal("No free LameDuke sprite slot");
     sprite[i].y = y;
@@ -2551,14 +2551,14 @@ void moveeffectors(void)
                 sprite[i].xvel++;
                 for (p = connecthead; p >= 0; p = connectpoint2[p])
                     if (ps[p].cursectnum == sect && ps[p].on_ground) {
-                        ps[p].posx += (sintable[(sprite[i].ang + 512) & 2047] * sprite[i].xvel) >> 14;
-                        ps[p].posy += (sintable[sprite[i].ang & 2047] * sprite[i].xvel) >> 14;
+                        ps[p].posx += (engineGetSineTable()[(sprite[i].ang + 512) & 2047] * sprite[i].xvel) >> 14;
+                        ps[p].posy += (engineGetSineTable()[sprite[i].ang & 2047] * sprite[i].xvel) >> 14;
                     }
                 for (j = headspritesect[sect]; j >= 0; j = nextspritesect[j])
                     if (sprite[j].picnum != 175) {
                         /* COMPILER_STEERED: both products read the speed first. */
-                        sprite[j].x += (sprite[i].xvel * sintable[(sprite[i].ang + 512) & 2047]) >> 14;
-                        sprite[j].y += (sprite[i].xvel * sintable[sprite[i].ang & 2047]) >> 14;
+                        sprite[j].x += (sprite[i].xvel * engineGetSineTable()[(sprite[i].ang + 512) & 2047]) >> 14;
+                        sprite[j].y += (sprite[i].xvel * engineGetSineTable()[sprite[i].ang & 2047]) >> 14;
                         setsprite(j, sprite[j].x, sprite[j].y, sprite[j].z);
                     }
                 ms(i);
@@ -2632,20 +2632,20 @@ void moveeffectors(void)
                 short ta;
 
                 ta = sprite[i].ang;
-                sprite[i].ang = ld_getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y);
+                sprite[i].ang = getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y);
                 sprite[i].ang = ta;
                 sprite[i].owner = -1;
                 break;
             }
             sprite[i].xvel = 256;
-            x = ld_getangle(sprite[sprite[i].owner].x - sprite[i].x, sprite[sprite[i].owner].y - sprite[i].y);
+            x = getangle(sprite[sprite[i].owner].x - sprite[i].x, sprite[sprite[i].owner].y - sprite[i].y);
             q = getincangle(sprite[i].ang, x, 3);
             sprite[i].ang += q;
             if ((krand() >> 8) >= 223) {
                 LD_ACTOR_MODIFY(t[2]) += (int32_t)q;
                 sector[sect].ceilingshade = 127;
             } else {
-                LD_ACTOR_MODIFY(t[2]) += (int32_t)getincangle(t[2] + 512, ld_getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y), 2);
+                LD_ACTOR_MODIFY(t[2]) += (int32_t)getincangle(t[2] + 512, getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y), 2);
                 sector[sect].ceilingshade = 0;
             }
             if (ifhitbyweapon(i) >= 0) {
@@ -2701,7 +2701,7 @@ void moveeffectors(void)
                 }
             }
             if (sprite[i].xvel) {
-                x = ld_getangle(sprite[sprite[i].owner].x - sprite[i].x, sprite[sprite[i].owner].y - sprite[i].y);
+                x = getangle(sprite[sprite[i].owner].x - sprite[i].x, sprite[sprite[i].owner].y - sprite[i].y);
                 q = getincangle(sprite[i].ang, x, 3);
                 LD_ACTOR_MODIFY(t[2]) += (int32_t)q;
                 sprite[i].ang += q;
@@ -2717,8 +2717,8 @@ void moveeffectors(void)
                         ld_rotatepoint(sprite[i].x, sprite[i].y, ps[p].posx, ps[p].posy, q, &ps[p].posx, &ps[p].posy);
                         if (d)
                             ps[p].posz -= 1024;
-                        ps[p].posx += (sintable[(sprite[i].ang + 512) & 2047] * sprite[i].xvel) >> 14;
-                        ps[p].posy += (sintable[sprite[i].ang & 2047] * sprite[i].xvel) >> 14;
+                        ps[p].posx += (engineGetSineTable()[(sprite[i].ang + 512) & 2047] * sprite[i].xvel) >> 14;
+                        ps[p].posy += (engineGetSineTable()[sprite[i].ang & 2047] * sprite[i].xvel) >> 14;
                         ps[p].ang += q;
                         setsprite(ps[p].i, ps[p].posx, ps[p].posy, ps[p].posz + 9216);
                     }
@@ -2726,8 +2726,8 @@ void moveeffectors(void)
                     if (sprite[j].picnum != 175 && sprite[j].picnum != 34 && sprite[j].picnum != 283
                         && sector[sect].hitag != 65535) {
                         ld_rotatepoint(sprite[i].x, sprite[i].y, sprite[j].x, sprite[j].y, q, &sprite[j].x, &sprite[j].y);
-                        sprite[j].x += (sintable[(sprite[i].ang + 512) & 2047] * sprite[i].xvel) >> 14;
-                        sprite[j].y += (sintable[sprite[i].ang & 2047] * sprite[i].xvel) >> 14;
+                        sprite[j].x += (engineGetSineTable()[(sprite[i].ang + 512) & 2047] * sprite[i].xvel) >> 14;
+                        sprite[j].y += (engineGetSineTable()[sprite[i].ang & 2047] * sprite[i].xvel) >> 14;
                         sprite[j].ang += q;
                         setsprite(j, sprite[j].x, sprite[j].y, sprite[j].z);
                     }
@@ -2809,7 +2809,7 @@ void moveeffectors(void)
                 last = (short)(j + sector[sect].wallnum);
                 for (; j < last; j++)
                     for (p = connecthead; p >= 0; p = connectpoint2[p])
-                        if (clipinsidebox(ps[p].posx, ps[p].posy, j, 128) == 1) {
+                        if (clipinsidebox({ps[p].posx, ps[p].posy}, j, 128) == 1) {
                             LD_ACTOR_MODIFY(t[4]) -= step;
                             LD_ACTOR_MODIFY(t[2]) -= step;
                             ms(i);
@@ -2889,7 +2889,7 @@ void moveeffectors(void)
                         sector[sect].ceilingshade = 127;
                     if (sprite[i].ang != 512)
                         sector[sect].floorshade = 127;
-                    ld_deletesprite(i);
+                    deletesprite(i);
                     goto BOLT;
                 }
             }
@@ -2915,7 +2915,7 @@ void moveeffectors(void)
                     xv = (krand() & 0x80) + 64;
                     zv = -(krand() & 511) - 512;
                     pic += 235;
-                    k = ld_insertsprite(sect, 5);
+                    k = insertsprite(sect, 5);
                     sprite[k].x = sx;
                     sprite[k].y = sy;
                     sprite[k].z = sz;
@@ -2972,7 +2972,7 @@ void moveeffectors(void)
                 sprite[i].shade = 0;
             else if (sector[sect].ceilingz < t[3]) {
                 if (nextspritesect[headspritesect[sect]] == -1) {
-                    ld_deletesprite(i);
+                    deletesprite(i);
                     goto BOLT;
                 }
                 sprite[i].shade = 1;
@@ -3034,7 +3034,7 @@ void moveeffectors(void)
                             sprite[j].y += ksgn(sprite[i].y - sprite[j].y) << 7;
                             sprite[j].z += ksgn(sprite[i].z - sprite[j].z) << 12;
                             sprite[j].xvel = 0;
-                            sprite[j].ang = ld_getangle(sprite[i].x - sprite[j].x, sprite[i].y - sprite[j].y);
+                            sprite[j].ang = getangle(sprite[i].x - sprite[j].x, sprite[i].y - sprite[j].y);
                         }
                     }
                 /* The original skips the body of the connection walk and uses
@@ -3052,7 +3052,7 @@ void moveeffectors(void)
             if (t[0]) {
                 if (sector[sect].ceilingz >= sector[sect].floorz) {
                     sector[sect].ceilingz = sector[sect].floorz;
-                    ld_deletesprite(i);
+                    deletesprite(i);
                     goto BOLT;
                 }
                 sector[sect].ceilingz += sprite[i].yvel;
@@ -3076,8 +3076,8 @@ void moveeffectors(void)
                 int32_t dy;
                 int32_t dx;
 
-                dx = (sintable[(sprite[i].ang + 512) & 2047] * sprite[i].xvel) >> 14;
-                dy = (sintable[sprite[i].ang & 2047] * sprite[i].xvel) >> 14;
+                dx = (engineGetSineTable()[(sprite[i].ang + 512) & 2047] * sprite[i].xvel) >> 14;
+                dy = (engineGetSineTable()[sprite[i].ang & 2047] * sprite[i].xvel) >> 14;
                 LD_ACTOR_MODIFY(t[3]) += sprite[i].xvel;
                 sprite[i].x += dx;
                 sprite[i].y += dy;
@@ -3093,8 +3093,8 @@ void moveeffectors(void)
                         sprite[j].x += dx;
                         sprite[j].y += dy;
                     }
-                ld_dragpoint(t[1], wall[t[1]].x + dx, wall[t[1]].y + dy);
-                ld_dragpoint(t[2], wall[t[2]].x + dx, wall[t[2]].y + dy);
+                dragpoint(t[1], wall[t[1]].x + dx, wall[t[1]].y + dy, 0);
+                dragpoint(t[2], wall[t[2]].x + dx, wall[t[2]].y + dy, 0);
                 for (p = connecthead; p >= 0; p = connectpoint2[p])
                     if (ps[p].cursectnum == sect && ps[p].on_ground) {
                         ps[p].posx += dx;
@@ -3122,7 +3122,7 @@ void moveeffectors(void)
                 *height += sprite[i].xvel;
                 if (klabs(*height - sprite[i].z) < 1024) {
                     *height = sprite[i].z;
-                    ld_deletesprite(i);
+                    deletesprite(i);
                     goto BOLT;
                 }
             } else
@@ -3172,14 +3172,14 @@ void moveeffectors(void)
                     }
                 }
                 if (sector[sect].floorz < sprite[i].z) {
-                    ld_deletesprite(i);
+                    deletesprite(i);
                     goto BOLT;
                 }
             }
             break;
         case 24:
-            x = (sintable[(sprite[i].ang + 512) & 2047] * sprite[i].yvel) >> 18;
-            l = (sintable[sprite[i].ang & 2047] * sprite[i].yvel) >> 18;
+            x = (engineGetSineTable()[(sprite[i].ang + 512) & 2047] * sprite[i].yvel) >> 18;
+            l = (engineGetSineTable()[sprite[i].ang & 2047] * sprite[i].yvel) >> 18;
             for (j = headspritesect[sect]; j >= 0; j = nextspritesect[j])
                 if (sprite[j].statnum != STAT_TRANSPORT && sprite[j].statnum != STAT_DEFAULT && sprite[j].statnum != STAT_EFFECTOR && sprite[j].statnum != STAT_PLAYER)
                     if (sprite[j].picnum < 1175 || sprite[j].picnum > 1178) {
@@ -3207,7 +3207,7 @@ void moveeffectors(void)
             if (ifhitsectors(i) >= 0) {
                 LD_ACTOR_MODIFY(t[3])++;
                 if (t[3] == 4) {
-                    ld_deletesprite(i);
+                    deletesprite(i);
                     goto BOLT;
                 }
             }
@@ -3228,8 +3228,8 @@ void moveeffectors(void)
             break;
         case 26:
             sprite[i].xvel = 32;
-            l = (sintable[(sprite[i].ang + 512) & 2047] * sprite[i].xvel) >> 14;
-            x = (sprite[i].xvel * sintable[sprite[i].ang & 2047]) >> 14;
+            l = (engineGetSineTable()[(sprite[i].ang + 512) & 2047] * sprite[i].xvel) >> 14;
+            x = (sprite[i].xvel * engineGetSineTable()[sprite[i].ang & 2047]) >> 14;
             sprite[i].shade++;
             if (sprite[i].shade > 7) {
                 sprite[i].x = t[3];
@@ -3274,11 +3274,11 @@ void moveeffectors(void)
                     LD_ACTOR_MODIFY(t[0])++;
                     ud.camerasprite = i;
                 } else if (recstat == 2 && ps[p].newowner == -1) {
-                    if (ld_cansee(sprite[i].x, sprite[i].y, sprite[i].z, sprite[i].sectnum, ps[p].posx, ps[p].posy, ps[p].posz, ps[p].cursectnum)) {
+                    if (cansee(sprite[i].x, sprite[i].y, sprite[i].z, sprite[i].sectnum, ps[p].posx, ps[p].posy, ps[p].posz, ps[p].cursectnum)) {
                         if (x < (unsigned)sprite[i].hitag) {
                             LD_ACTOR_SCALAR(t[0]) = 999;
                             ud.camerasprite = i;
-                            sprite[i].ang = ld_getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y);
+                            sprite[i].ang = getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y);
                             sprite[i].yvel = 100 + ((sprite[i].z - ps[p].posz) / 257);
                         } else if (t[0] == 999) {
                             if (ud.camerasprite == i)
@@ -3318,7 +3318,7 @@ void moveeffectors(void)
                 wall[t[2]].cstat = cstat & (128 + 32 + 8 + 4 + 2);
                 cstat = wall[wall[t[2]].nextwall].cstat;
                 wall[wall[t[2]].nextwall].cstat = cstat & (128 + 32 + 8 + 4 + 2);
-                ld_deletesprite(i);
+                deletesprite(i);
                 goto BOLT;
             }
             break;
@@ -3333,7 +3333,7 @@ void moveeffectors(void)
             wall[wall[t[2]].nextwall].overpicnum = 790 + frames[t[0] + 2];
             LD_ACTOR_MODIFY(t[0])++;
             if (t[0] > 9) {
-                ld_deletesprite(i);
+                deletesprite(i);
                 goto BOLT;
             }
             break;

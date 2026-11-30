@@ -635,8 +635,8 @@ static void advance_wall(short p)
         case FORCEFIELD: case FORCEFIELD + 1: case FORCEFIELD + 2:
             t = (short)animwall[p].tag;
             if (wall[i].cstat & 254) {
-                wall[i].xpanning += sintable[(t + 512) & 2047] >> 12;
-                wall[i].ypanning += sintable[t & 2047] >> 12;
+                wall[i].xpanning += engineGetSineTable()[(t + 512) & 2047] >> 12;
+                wall[i].ypanning += engineGetSineTable()[t & 2047] >> 12;
                 animwall[p].tag += 128;
                 if (++wall[i].overpicnum > FORCEFIELD + 2)
                     wall[i].overpicnum = FORCEFIELD;
