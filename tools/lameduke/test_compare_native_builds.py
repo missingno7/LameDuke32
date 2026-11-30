@@ -26,11 +26,12 @@ def extent_table(data: bytearray):
     state_offset = 0
     for _ in range(extent_count):
         entry_start = position
-        name_length, size, _address = struct.unpack_from("<HII", data, position)
+        name_length, size, address = struct.unpack_from("<HII", data, position)
         name_start = position + 10
         name = bytes(data[name_start:name_start + name_length]).decode("ascii")
         extents[name] = {"entry_start": entry_start, "name_start": name_start,
-                         "size": size, "state_offset": state_offset}
+                         "size": size, "address": address,
+                         "state_offset": state_offset}
         position = name_start + name_length
         state_offset += size
     if state_offset != state_size:
@@ -100,6 +101,74 @@ def mutate_sprite_x(source: Path, destination: Path):
     destination.write_bytes(data)
     return {"file_offset": mutation, "state_extent": "sprite",
             "field_byte": (mutation,)}
+
+
+def first_step_state(data: bytearray, steps_start: int, state_size: int):
+    state = bytearray(state_size)
+    for page, length, payload in first_step_pages(data, steps_start):
+        state[page:page + length] = data[payload:payload + length]
+    return state
+
+
+def mutate_first_step_word(source: Path, destination: Path, extent_name: str,
+                           byte_offset: int, replacement: int):
+    data = bytearray(source.read_bytes())
+    _state_size, _count, extents, steps_start = extent_table(data)
+    extent = extents.get(extent_name)
+    if extent is None or byte_offset < 0 or byte_offset + 4 > extent["size"]:
+        raise ValueError(f"invalid word target {extent_name}[{byte_offset}]")
+    state_offset = extent["state_offset"] + byte_offset
+    target_payload = None
+    for page, length, payload in first_step_pages(data, steps_start):
+        if page <= state_offset and state_offset + 4 <= page + length:
+            target_payload = payload + state_offset - page
+            break
+    if target_payload is None:
+        raise ValueError(f"first step does not store {extent_name} byte {byte_offset}")
+    original, = struct.unpack_from("<I", data, target_payload)
+    if original == replacement:
+        raise ValueError(f"mutation leaves {extent_name} word unchanged")
+    struct.pack_into("<I", data, target_payload, replacement)
+    destination.write_bytes(data)
+    return {"extent": extent_name, "byte_offset": byte_offset,
+            "original": original, "replacement": replacement}
+
+
+def find_reference_words(trace: Path):
+    data = bytearray(trace.read_bytes())
+    state_size, _count, extents, steps_start = extent_table(data)
+    state = first_step_state(data, steps_start, state_size)
+    script = extents.get("script")
+    hittype = extents.get("hittype")
+    if script is None or hittype is None:
+        raise ValueError("input trace lacks script or hittype extent")
+    base, end = script["address"], script["address"] + script["size"]
+    if base > 0xFFFFFFFF or end > 0x100000000:
+        raise ValueError("script observation extent is not representable")
+
+    action_target = None
+    actor_offset = hittype["state_offset"]
+    for row in range(4096):
+        cell_offset = row * 20 + 4 * 4  # ACTOR_ACTION_PTR == hittype[row][4]
+        value, = struct.unpack_from("<I", state, actor_offset + cell_offset)
+        if base <= value < end and (value - base) % 4 == 0 and value + 4 < end:
+            action_target = {"byte_offset": cell_offset, "value": value,
+                             "row": row, "cell": 4}
+            break
+    if action_target is None:
+        raise ValueError("first frame contains no valid action-cell script reference")
+
+    script_target = None
+    script_offset = script["state_offset"]
+    for word in range(script["size"] // 4):
+        offset = word * 4
+        value, = struct.unpack_from("<I", state, script_offset + offset)
+        if base <= value < end and (value - base) % 4 == 0 and value + 4 < end:
+            script_target = {"byte_offset": offset, "value": value, "word": word}
+            break
+    if script_target is None:
+        raise ValueError("first frame contains no valid script reference word")
+    return action_target, script_target
 
 
 def prepare_prefix(source: Path, destination: Path, step_count: int):
@@ -189,11 +258,25 @@ def main():
     bad_schedule = controls / "changed-schedule.tsv"
     mutate_schedule(args.schedule, bad_schedule)
 
+    action_target, script_target = find_reference_words(same)
+    changed_action = controls / "changed-action-cell.ldv"
+    action_mutation = mutate_first_step_word(
+        same, changed_action, "hittype", action_target["byte_offset"],
+        action_target["value"] + 4)
+    changed_script_reference = controls / "changed-script-reference-word.ldv"
+    script_mutation = mutate_first_step_word(
+        same, changed_script_reference, "script", script_target["byte_offset"],
+        script_target["value"] + 4)
+
     definitions = [
         ("positive_same_trace", same, same, args.schedule, args.schedule,
          "equal", 0),
         ("numeric_state_byte", numeric, same, args.schedule, args.schedule,
          "divergent", 1),
+        ("changed_action_cell", changed_action, same, args.schedule, args.schedule,
+         "divergent", 1),
+        ("changed_script_reference_word", changed_script_reference, same,
+         args.schedule, args.schedule, "divergent", 1),
         ("same_truncated_prefix", prefix_left, prefix_right, None, None,
          "incomplete", 2),
         ("missing_extent_name", missing, same, None, None,
@@ -212,6 +295,12 @@ def main():
         if name == "numeric_state_byte":
             diff = actual["report"].get("first_difference") or {}
             passed = passed and diff.get("extent") == "sprite" and diff.get("field", "").endswith(".x")
+        if name == "changed_action_cell":
+            diff = actual["report"].get("first_difference") or {}
+            passed = passed and diff.get("extent") == "hittype"
+        if name == "changed_script_reference_word":
+            diff = actual["report"].get("first_difference") or {}
+            passed = passed and diff.get("extent") == "script"
         if name == "mismatched_schedule":
             passed = passed and actual["report"].get("first_schedule_difference") is not None
         cases.append({"name": name, "expected_status": expected_status,
@@ -228,6 +317,9 @@ def main():
               "demo": {"path": str(args.demo.resolve()), "sha256": sha256(args.demo.resolve())},
               "schedule": {"path": str(args.schedule.resolve()), "sha256": sha256(args.schedule.resolve())},
               "numeric_mutation": mutate_info,
+              "action_cell_target": action_target, "action_cell_mutation": action_mutation,
+              "script_reference_target": script_target,
+              "script_reference_mutation": script_mutation,
               "cases": cases,
               "passed": all(case["passed"] for case in cases)}
     receipt = output / "controls.json"

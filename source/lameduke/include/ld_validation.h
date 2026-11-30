@@ -7,6 +7,10 @@
 /* Sparse, lossless simulation snapshots. Register every state extent after game
  * initialization and before ldv_open. An extent's address must stay stable. */
 int ldv_register_extent(const char *name, const void *address, uint32_t size);
+/* Register bytes at their actual process address but write the declared
+ * 32-bit observation address into LDV0001. */
+int ldv_register_extent_at(const char *name, const void *address, uint32_t size,
+                           uintptr_t observation_address);
 int ldv_register_game_state(void);
 int ldv_open(const char *output_path, const char *demo_path);
 /* cursor is the zero-based input ordinal. input8 is syncvel, syncsvel,
