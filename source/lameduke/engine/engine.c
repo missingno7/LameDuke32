@@ -14,6 +14,7 @@
 #include "build.h"
 #include "pragmas.h"
 #include "ld_compat.h"
+#include "ld_render_effects.h"
 
 /* The historical renderer keeps its 320x200 indexed path and VGA planar
    drawing routines. Presentation converts the legacy planar pages only at
@@ -24,7 +25,6 @@ extern void ld_video_present_size(const unsigned char *pixels, unsigned width, u
 extern void ld_video_set_size(unsigned width, unsigned height);
 extern void ld_video_palette16(const unsigned char *dac16);
 extern void ld_video_palette(const unsigned char *rgb6);
-extern void ld_pump_events(void);
 extern unsigned char *ld_framebuffer(void);
 
 #define MAXCLIPNUM 512
@@ -154,6 +154,127 @@ static long localtilestart[MAXTILEFILES], localtileend[MAXTILEFILES];
 static long numtilefiles, artfil, artfilnum;
 
 long totalclocklock;
+static long draw_clock;
+static char draw_visibility;
+static ld_render_visibility view_seen;
+static unsigned char draw_tile_use[LD_VIEW_TILE_BYTES];
+static int collecting_visibility;
+static struct walltype draw_wall[MAXWALLS];
+static unsigned char spritecstat[MAXSPRITES];
+static char sprite_draw_pal[MAXSPRITES];
+
+ld_render_sprites ld_render_current_sprites(void)
+{
+    return (ld_render_sprites){
+        thesprite, spritesortcnt, spritepicnum, sprite_draw_pal, spritecstat
+    };
+}
+
+void ld_render_reset_tile_use(void)
+{
+    memset(draw_tile_use, 0, sizeof(draw_tile_use));
+}
+
+int ld_render_tile_used(short tile)
+{
+    return (draw_tile_use[tile >> 3] & (1u << (tile & 7))) != 0;
+}
+
+/* Additional proof passes share resident read-only ART and use private
+ * buffers for newly loaded and camera tiles. They cannot evict live ART. */
+static int probe_active;
+static intptr_t probe_original_tiles[MAXTILES];
+static short probe_owned_tiles[MAXTILES];
+static unsigned probe_tile_count;
+static unsigned char probe_frame[XDIM * YDIM];
+static unsigned char probe_lava[128 * 128];
+static long probe_window[4], probe_frames;
+
+static char *probe_allocate_tile(short tile)
+{
+    char *pixels = malloc(walsiz[tile]);
+    if (!pixels)
+        ld_fatal("cannot allocate proof ART tile");
+    probe_owned_tiles[probe_tile_count++] = tile;
+    waloff[tile] = FP_OFF(pixels);
+    return pixels;
+}
+
+void ld_render_probe_camera_tile(short tile)
+{
+    if (probe_active && waloff[tile] == probe_original_tiles[tile]) {
+        const char *original = (const char *)waloff[tile];
+        char *pixels = probe_allocate_tile(tile);
+        memcpy(pixels, original, walsiz[tile]);
+    }
+}
+
+void ld_render_probe_begin(void)
+{
+    probe_active = 1;
+    memcpy(probe_original_tiles, waloff, sizeof(waloff));
+    memcpy(probe_frame, screen, sizeof(probe_frame));
+    if (probe_original_tiles[49] != -1)
+        memcpy(probe_lava, (const void *)probe_original_tiles[49], sizeof(probe_lava));
+    probe_window[0] = windowx1;
+    probe_window[1] = windowy1;
+    probe_window[2] = windowx2;
+    probe_window[3] = windowy2;
+    probe_frames = numframes;
+}
+
+int ld_render_probe_lava_unchanged(void)
+{
+    return probe_original_tiles[49] == -1 ||
+           !memcmp(probe_lava, (const void *)probe_original_tiles[49], sizeof(probe_lava));
+}
+
+void ld_render_probe_reset(void)
+{
+    while (probe_tile_count) {
+        short tile = probe_owned_tiles[--probe_tile_count];
+        free((void *)waloff[tile]);
+        waloff[tile] = probe_original_tiles[tile];
+    }
+    memcpy(screen, probe_frame, sizeof(probe_frame));
+    if (windowx1 != probe_window[0] || windowy1 != probe_window[1] ||
+        windowx2 != probe_window[2] || windowy2 != probe_window[3])
+        setview(probe_window[0], probe_window[1], probe_window[2], probe_window[3]);
+    numframes = probe_frames;
+}
+
+void ld_render_probe_end(void)
+{
+    ld_render_probe_reset();
+    probe_active = 0;
+}
+
+static void begin_visibility(void)
+{
+    memset(&view_seen, 0, sizeof(view_seen));
+    collecting_visibility = 1;
+}
+
+static void publish_visibility(void)
+{
+    collecting_visibility = 0;
+    for (unsigned i = 0; i < sizeof(draw_tile_use); ++i)
+        draw_tile_use[i] |= view_seen.tiles[i];
+    ld_render_effect_visibility(&view_seen);
+}
+
+static void note_tile_use(long tile)
+{
+    unsigned long byte = (unsigned long)tile >> 3;
+    unsigned int bit = 1u << (tile & 7);
+
+    if (collecting_visibility) {
+        view_seen.tiles[byte] |= bit;
+    } else {
+        draw_tile_use[byte] |= bit;
+        ld_render_effect_tile_used(tile);
+    }
+}
 
 /* Preserve Ken's table-driven approximation: replacing this with host sqrt
    changes plane and collision geometry at observable boundaries. */
@@ -226,7 +347,13 @@ drawrooms(long daposx, long daposy, long daposz,
 	globalposx = daposx; globalposy = daposy; globalposz = daposz;
 	globalhoriz = dahoriz; globalang = (daang&2047);
 	globalcursectnum = dacursectnum;
-	totalclocklock = totalclock;
+	draw_clock = ld_render_effect_clock();
+	begin_visibility();
+
+	/* A mirror can run between wall effects. Snapshot the draw values
+	 * at this view's entry, before any later walls advance. */
+	memcpy(draw_wall, wall, sizeof(draw_wall));
+	draw_visibility = visibility;
 
 	cosglobalang = sintable[(globalang+512)&2047];
 	singlobalang = sintable[globalang&2047];
@@ -306,7 +433,7 @@ drawrooms(long daposx, long daposy, long daposz,
 			do
 			{
 				i = thewall[z];
-				show2dwall[i>>3] |= (1<<(i&7));
+				view_seen.walls[i>>3] |= (1<<(i&7));
 
 				z = p2[z];
 			}
@@ -317,6 +444,8 @@ drawrooms(long daposx, long daposy, long daposz,
 		bunchfirst[closest] = bunchfirst[numbunches];
 		bunchlast[closest] = bunchlast[numbunches];
 	}
+	publish_visibility();
+	ld_render_effect_sprite_palettes(sprite_draw_pal, spritesortcnt);
 }
 
 void scansector (short sectnum)
@@ -346,11 +475,12 @@ void scansector (short sectnum)
 				if (yp > (4<<8))
 					spritex[spritesortcnt] = (xdimen<<7)+scale(xp,xdimen<<7,yp);
 				spritepicnum[spritesortcnt] = sprite[z].picnum;
+				spritecstat[spritesortcnt] = sprite[z].cstat;
 				spritey[spritesortcnt] = yp;
 				if ((sector[sectnum].ceilingstat&1) > 0)
-					spritepal[spritesortcnt] = sector[sectnum].ceilingpal;
+					sprite_draw_pal[spritesortcnt] = sector[sectnum].ceilingpal;
 				else
-					spritepal[spritesortcnt] = sector[sectnum].floorpal;
+					sprite_draw_pal[spritesortcnt] = sector[sectnum].floorpal;
 				thesprite[spritesortcnt] = z;
 				spritesortcnt++;
 			}
@@ -547,7 +677,7 @@ void calcwalls(short bunch)
 			}
 		}
 
-		if ((nextsectnum == -1) || (sector[nextsectnum].ceilingz > z1) || (sector[nextsectnum].floorz < z2) || ((wall[wallnum].cstat&32) > 0))
+		if ((nextsectnum == -1) || (sector[nextsectnum].ceilingz > z1) || (sector[nextsectnum].floorz < z2) || ((draw_wall[wallnum].cstat&32) > 0))
 		{
 			xrepeat = wall[wallnum].xrepeat;
 			topinc = -ry1[z]*xrepeat;
@@ -570,7 +700,7 @@ void calcwalls(short bunch)
 					lwall[xb2[z]] = ((long)wall[wallnum].xrepeat<<9)-1;
 			}
 
-			if ((wall[wallnum].cstat&8) > 0)
+			if ((draw_wall[wallnum].cstat&8) > 0)
 			{
 				j = ((long)wall[wallnum].xrepeat<<9)-1;
 				for(x=xb1[z];x<=xb2[z];x++) lwall[x] = j-lwall[x];
@@ -625,13 +755,13 @@ void calcwalls(short bunch)
 				{
 					searchsector = sectnum;
 					searchwall = wallnum;
-					if ((wall[wallnum].cstat&2) > 0) searchwall = wall[wallnum].nextwall1;
+					if ((draw_wall[wallnum].cstat&2) > 0) searchwall = wall[wallnum].nextwall1;
 					searchstat = 0;  //wall
 					searchit = 1;
 					continue;
 				}
 			}
-			if ((searchit == 2) && ((wall[wallnum].cstat&32) > 0))
+			if ((searchit == 2) && ((draw_wall[wallnum].cstat&32) > 0))
 			{
 				searchsector = sectnum;
 				searchstat = 4;  //1-way wall
@@ -674,7 +804,7 @@ void calcwalls(short bunch)
 			{
 				wallnum = thewall[z]; nextsectnum = wall[wallnum].nextsector1;
 
-				if ((nextsectnum == -1) || ((sector[nextsectnum].ceilingstat&1) == 0) || ((wall[wallnum].cstat&32) > 0))
+				if ((nextsectnum == -1) || ((sector[nextsectnum].ceilingstat&1) == 0) || ((draw_wall[wallnum].cstat&32) > 0))
 				{
 					if (x == -1) x = xb1[z];
 
@@ -809,7 +939,7 @@ void calcwalls(short bunch)
 			{
 				wallnum = thewall[z]; nextsectnum = wall[wallnum].nextsector1;
 
-				if ((nextsectnum == -1) || ((sector[nextsectnum].floorstat&1) == 0) || ((wall[wallnum].cstat&32) > 0))
+				if ((nextsectnum == -1) || ((sector[nextsectnum].floorstat&1) == 0) || ((draw_wall[wallnum].cstat&32) > 0))
 				{
 					if (x == -1) x = xb1[z];
 
@@ -934,11 +1064,11 @@ void drawalls(short bunch)
 
 		if (nextsectnum == -1)
 		{
-			globalorientation = (long)wall[wallnum].cstat;
-			globalpicnum = wall[wallnum].picnum;
+			globalorientation = (long)draw_wall[wallnum].cstat;
+			globalpicnum = draw_wall[wallnum].picnum;
 			if ((globalpicnum & ~(MAXTILES-1)) != 0) globalpicnum = 0;
-			globalxpanning = (long)wall[wallnum].xpanning;
-			globalypanning = (long)wall[wallnum].ypanning;
+			globalxpanning = (long)draw_wall[wallnum].xpanning;
+			globalypanning = (long)draw_wall[wallnum].ypanning;
 			if ((picanm[globalpicnum]&192) != 0)
 				globalpicnum += animateoffs(globalpicnum);
 			globalshade = (long)wall[wallnum].shade;
@@ -965,7 +1095,7 @@ void drawalls(short bunch)
 		}
 		else
 		{
-			if ((wall[wallnum].cstat&16) > 0) maskwall[maskwallcnt++] = z;
+			if ((draw_wall[wallnum].cstat&16) > 0) maskwall[maskwallcnt++] = z;
 
 			if (((cstat1&1) == 0) || ((sector[nextsectnum].ceilingstat&1) == 0))
 			{
@@ -1002,11 +1132,11 @@ void drawalls(short bunch)
 
 					wallmost(dwall,(long)z,templong);
 
-					globalorientation = (long)wall[wallnum].cstat;
-					globalpicnum = wall[wallnum].picnum;
+					globalorientation = (long)draw_wall[wallnum].cstat;
+					globalpicnum = draw_wall[wallnum].picnum;
 					if ((globalpicnum & ~(MAXTILES-1)) != 0) globalpicnum = 0;
-					globalxpanning = (long)wall[wallnum].xpanning;
-					globalypanning = (long)wall[wallnum].ypanning;
+					globalxpanning = (long)draw_wall[wallnum].xpanning;
+					globalypanning = (long)draw_wall[wallnum].ypanning;
 					globalshiftval = (picsiz[globalpicnum]>>4);
 					if ((1<<globalshiftval) != tilesizy[globalpicnum]) globalshiftval++;
 					globalshiftval = 32-globalshiftval;
@@ -1072,14 +1202,14 @@ void drawalls(short bunch)
 
 					wallmost(uwall,(long)z,templong);
 
-					if ((wall[wallnum].cstat&2) > 0)
+					if ((draw_wall[wallnum].cstat&2) > 0)
 					{
 						wallnum = wall[wallnum].nextwall1;
-						globalorientation = (long)wall[wallnum].cstat;
-						globalpicnum = wall[wallnum].picnum;
+						globalorientation = (long)draw_wall[wallnum].cstat;
+						globalpicnum = draw_wall[wallnum].picnum;
 						if ((globalpicnum & ~(MAXTILES-1)) != 0) globalpicnum = 0;
-						globalxpanning = (long)wall[wallnum].xpanning;
-						globalypanning = (long)wall[wallnum].ypanning;
+						globalxpanning = (long)draw_wall[wallnum].xpanning;
+						globalypanning = (long)draw_wall[wallnum].ypanning;
 						if ((picanm[globalpicnum]&192) != 0)
 							globalpicnum += animateoffs(globalpicnum);
 						globalshade = (long)wall[wallnum].shade;
@@ -1087,11 +1217,11 @@ void drawalls(short bunch)
 					}
 					else
 					{
-						globalorientation = (long)wall[wallnum].cstat;
-						globalpicnum = wall[wallnum].picnum;
+						globalorientation = (long)draw_wall[wallnum].cstat;
+						globalpicnum = draw_wall[wallnum].picnum;
 						if ((globalpicnum & ~(MAXTILES-1)) != 0) globalpicnum = 0;
-						globalxpanning = (long)wall[wallnum].xpanning;
-						globalypanning = (long)wall[wallnum].ypanning;
+						globalxpanning = (long)draw_wall[wallnum].xpanning;
+						globalypanning = (long)draw_wall[wallnum].ypanning;
 						if ((picanm[globalpicnum]&192) != 0)
 							globalpicnum += animateoffs(globalpicnum);
 						globalshade = (long)wall[wallnum].shade;
@@ -1128,13 +1258,13 @@ void drawalls(short bunch)
 				}
 			}
 
-			if ((wall[wallnum].cstat&32) > 0)   //1-way wall
+			if ((draw_wall[wallnum].cstat&32) > 0)   //1-way wall
 			{
-				globalorientation = (long)wall[wallnum].cstat;
-				globalpicnum = wall[wallnum].overpicnum;
+				globalorientation = (long)draw_wall[wallnum].cstat;
+				globalpicnum = draw_wall[wallnum].overpicnum;
 				if ((globalpicnum & ~(MAXTILES-1)) != 0) globalpicnum = 0;
-				globalxpanning = (long)wall[wallnum].xpanning;
-				globalypanning = (long)wall[wallnum].ypanning;
+				globalxpanning = (long)draw_wall[wallnum].xpanning;
+				globalypanning = (long)draw_wall[wallnum].ypanning;
 				if ((picanm[globalpicnum]&192) != 0)
 					globalpicnum += animateoffs(globalpicnum);
 				globalshade = (long)wall[wallnum].shade;
@@ -1163,7 +1293,7 @@ void drawalls(short bunch)
 		if (numhits < 0) return;
 
 		if ((gotsector[nextsectnum>>3]&(1<<(nextsectnum&7))) == 0)
-			if ((nextsectnum != -1) && ((wall[wallnum].cstat&32) == 0))
+			if ((nextsectnum != -1) && ((draw_wall[wallnum].cstat&32) == 0))
 			{
 				for(x=xb1[z];x<=xb2[z];x++)
 					if (umost[x] < dmost[x])
@@ -1185,7 +1315,7 @@ addboxlinum(short sectore, short walle)
 	x2 = wall[wall[walle].point2].x-globalposx; y2 = wall[wall[walle].point2].y-globalposy;
 
 	nextsectnum = wall[walle].nextsector1;
-	if ((nextsectnum >= 0) && ((wall[walle].cstat&32) == 0))
+	if ((nextsectnum >= 0) && ((draw_wall[walle].cstat&32) == 0))
 		if ((gotsector[nextsectnum>>3]&(1<<(nextsectnum&7))) == 0)
 		{
 			templong = x1*y2-x2*y1;
@@ -1270,7 +1400,7 @@ void ceilscan (long x1, long x2, short sectnum)
 	if ((tilesizx[globalpicnum] <= 0) || (tilesizy[globalpicnum] <= 0))
 		return;
 	if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
-	setgotpic(globalpicnum);
+	note_tile_use(globalpicnum);
 	globalbufplc = waloff[globalpicnum];
 	globalshade = (long)sector[sectnum].ceilingshade;
 	globalorientation = (long)sector[sectnum].ceilingstat;
@@ -1404,7 +1534,7 @@ void florscan (long x1, long x2, short sectnum)
 	if ((picanm[globalpicnum]&192) != 0)
 		globalpicnum += animateoffs((short)globalpicnum);
 	if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
-	setgotpic(globalpicnum);
+	note_tile_use(globalpicnum);
 	globalbufplc = waloff[globalpicnum];
 	globalshade = (long)sector[sectnum].floorshade;
 	globalorientation = (long)sector[sectnum].floorstat;
@@ -1539,7 +1669,7 @@ void wallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lwal)
 	if ((dwal[x1] < ytop) && (dwal[x2] < ytop)) return;
 
 	if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
-	setgotpic(globalpicnum);
+	note_tile_use(globalpicnum);
 
 	if ((globalorientation&256) > 0)
 		globalyscale = -globalyscale, globalzd = -globalzd;
@@ -1589,7 +1719,7 @@ void wallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lwal)
 
 				vince[z] = divscale(65536L,swal[dax],16);
 
-				shade = (vince[z]>>(visibility+2))+globalshade;
+				shade = (vince[z]>>(draw_visibility+2))+globalshade;
 				if (shade < 0) shade = 0;
 				if (shade >= numpalookups) shade = numpalookups-1;
 				palookupoffse[z] = FP_OFF(palookup[globalpal])+(shade<<8);
@@ -1677,7 +1807,7 @@ void wallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lwal)
 				{
 					vinc = divscale(65536L,swal[x],16);
 
-					shade = (vinc>>(visibility+2))+globalshade;
+					shade = (vinc>>(draw_visibility+2))+globalshade;
 					if (shade < 0) shade = 0;
 					if (shade >= numpalookups) shade = numpalookups-1;
 					vinc *= globalyscale;
@@ -1735,7 +1865,7 @@ void maskwallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lw
 	if ((dwal[x1] < ytop) && (dwal[x2] < ytop)) return;
 
 	if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
-	setgotpic(globalpicnum);
+	note_tile_use(globalpicnum);
 
 	if ((globalorientation&256) > 0)
 		globalyscale = -globalyscale, globalzd = -globalzd;
@@ -1787,7 +1917,7 @@ void maskwallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lw
 
 				vince[z] = divscale(65536L,swal[dax],16);
 
-				shade = (vince[z]>>(visibility+2))+globalshade;
+				shade = (vince[z]>>(draw_visibility+2))+globalshade;
 				if (shade < 0) shade = 0;
 				if (shade >= numpalookups) shade = numpalookups-1;
 				palookupoffse[z] = FP_OFF(palookup[globalpal]) + (shade<<8);
@@ -1883,7 +2013,7 @@ void maskwallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lw
 				{
 					vinc = divscale(65536L,swal[x],16);
 
-					shade = (vinc>>(visibility+2))+globalshade;
+					shade = (vinc>>(draw_visibility+2))+globalshade;
 					if (shade < 0) shade = 0;
 					if (shade >= numpalookups) shade = numpalookups-1;
 					palookupoffs = FP_OFF(palookup[globalpal]) + (shade<<8);
@@ -2133,7 +2263,7 @@ void hline (long xl, long xr, long yp, short sectnum)
 	x += globalxpanning;
 	y += globalypanning;
 
-	shade = (klabs(r)>>visibility)+globalshade;
+	shade = (klabs(r)>>draw_visibility)+globalshade;
 	if (shade < 0) shade = 0;
 	if (shade >= numpalookups) shade = numpalookups-1;
 	asm1 = xinc;
@@ -2171,7 +2301,7 @@ void transmaskvline (long x)
 
 	vinc = divscale(65536L,swall[x],16);
 
-	shade = (vinc>>(visibility+2))+globalshade;
+	shade = (vinc>>(draw_visibility+2))+globalshade;
 	if (shade < 0) shade = 0;
 	if (shade >= numpalookups) shade = numpalookups-1;
 	palookupoffs = FP_OFF(palookup[globalpal]) + (shade<<8);
@@ -2182,7 +2312,7 @@ void transmaskvline (long x)
 	linum = (lwall[x]>>6) + globalxpanning;
 	linum = (linum%tilesizx[globalpicnum])*tilesizy[globalpicnum];
 	if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
-	setgotpic(globalpicnum);
+	note_tile_use(globalpicnum);
 	bufplc = waloff[globalpicnum]+linum;
 
 	if (option[0] == 0)
@@ -2269,7 +2399,7 @@ void nextpage()
 {
     if (qsetmode == 200)
     {
-        ld_pump_events();
+        ld_render_effect_present_events();
         ld_video_present((const unsigned char *)screen);
     }
     else if (qsetmode == 350 || qsetmode == 480)
@@ -2396,7 +2526,10 @@ void loadtile(short tilenume)
 		artfilename[5] = ((i/100)%10)+48;
 		artfil = open(artfilename,O_BINARY|O_RDONLY,S_IREAD);
 	}
-	allocache(tilenume);
+	if (probe_active)
+		probe_allocate_tile(tilenume);
+	else
+		allocache(tilenume);
 	lseek(artfil,tilefileoffs[tilenume],SEEK_SET);
 	ptr = (char *)waloff[tilenume];
 	read(artfil,ptr,walsiz[tilenume]);
@@ -2894,7 +3027,7 @@ printext(long x, long y, char buffer[42], short tilenum, char invisiblecol)
 	long dapage, danumpages;
 
 	if (waloff[tilenum] == -1) loadtile(tilenum);
-	setgotpic(tilenum);
+	note_tile_use(tilenum);
 	bufplc = waloff[tilenum];
 
 	danumpages = 4;
@@ -2976,14 +3109,17 @@ printext(long x, long y, char buffer[42], short tilenum, char invisiblecol)
 	if (option[0] == 4) koutp(0x3d4,0x35), koutp(0x3d5,page);
 }
 
-void drawsprite(long, long, short, short, char);
+static void drawsprite(long, long, short, short, char, unsigned char);
 
 drawmasks()
 {
 	char tempchar;
 	short tempshort;
 	long i, j, k, gap, temp, templong;
+	long draw_count = spritesortcnt;
+	unsigned char tempflags;
 
+	begin_visibility();
 	gap = (spritesortcnt>>1);  //Sort sprite list
 	do
 	{
@@ -2995,7 +3131,8 @@ drawmasks()
 				templong = spritex[temp]; spritex[temp] = spritex[temp+gap]; spritex[temp+gap] = templong;
 				templong = spritey[temp]; spritey[temp] = spritey[temp+gap]; spritey[temp+gap] = templong;
 				tempshort = spritepicnum[temp]; spritepicnum[temp] = spritepicnum[temp+gap]; spritepicnum[temp+gap] = tempshort;
-				tempchar = spritepal[temp]; spritepal[temp] = spritepal[temp+gap]; spritepal[temp+gap] = tempchar;
+				tempchar = sprite_draw_pal[temp]; sprite_draw_pal[temp] = sprite_draw_pal[temp+gap]; sprite_draw_pal[temp+gap] = tempchar;
+				tempflags = spritecstat[temp]; spritecstat[temp] = spritecstat[temp+gap]; spritecstat[temp+gap] = tempflags;
 				tempshort = thesprite[temp]; thesprite[temp] = thesprite[temp+gap]; thesprite[temp+gap] = tempshort;
 				temp -= gap;
 			}
@@ -3010,7 +3147,7 @@ drawmasks()
 		if (spritewallfront(thesprite[spritesortcnt-1],thewall[j]) == 0)
 		{
 			spritesortcnt--;
-			drawsprite(spritex[spritesortcnt],spritey[spritesortcnt],spritepicnum[spritesortcnt],thesprite[spritesortcnt],spritepal[spritesortcnt]);
+			drawsprite(spritex[spritesortcnt],spritey[spritesortcnt],spritepicnum[spritesortcnt],thesprite[spritesortcnt],sprite_draw_pal[spritesortcnt],spritecstat[spritesortcnt]);
 		}
 		else
 		{
@@ -3021,7 +3158,7 @@ drawmasks()
 				if (((spritex[i]>>8) >= xb1[j]) && ((spritex[i]>>8) <= xb2[j]))
 					if (spritewallfront(thesprite[i],thewall[j]) == 0)
 					{
-						drawsprite(spritex[i],spritey[i],spritepicnum[i],thesprite[i],spritepal[i]);
+						drawsprite(spritex[i],spritey[i],spritepicnum[i],thesprite[i],sprite_draw_pal[i],spritecstat[i]);
 						thesprite[i] = -1;
 						k = i;
 						gap++;
@@ -3036,7 +3173,8 @@ drawmasks()
 							spritex[k] = spritex[i];
 							spritey[k] = spritey[i];
 							spritepicnum[k] = spritepicnum[i];
-							spritepal[k] = spritepal[i];
+							sprite_draw_pal[k] = sprite_draw_pal[i];
+							spritecstat[k] = spritecstat[i];
 							thesprite[k] = thesprite[i];
 						}
 						k++;
@@ -3052,13 +3190,15 @@ drawmasks()
 	while (spritesortcnt > 0)                //Finish them off
 	{
 		spritesortcnt--;
-		drawsprite(spritex[spritesortcnt],spritey[spritesortcnt],spritepicnum[spritesortcnt],thesprite[spritesortcnt],spritepal[spritesortcnt]);
+		drawsprite(spritex[spritesortcnt],spritey[spritesortcnt],spritepicnum[spritesortcnt],thesprite[spritesortcnt],sprite_draw_pal[spritesortcnt],spritecstat[spritesortcnt]);
 	}
 	while (maskwallcnt > 0)                  //Finish them off
 	{
 		maskwallcnt--;
 		drawmaskwall(maskwallcnt);
 	}
+	publish_visibility();
+	ld_render_effect_sprite_palettes(sprite_draw_pal, draw_count);
 }
 
 void drawmaskwall(short damaskwallcnt)
@@ -3098,7 +3238,7 @@ void drawmaskwall(short damaskwallcnt)
 			lwall[xb2[z]] = ((long)wall[wallnum].xrepeat<<9)-1;
 	}
 
-	if ((wall[wallnum].cstat&8) > 0)
+	if ((draw_wall[wallnum].cstat&8) > 0)
 	{
 		j = ((long)wall[wallnum].xrepeat<<9)-1;
 		for(x=xb1[z];x<=xb2[z];x++)
@@ -3119,11 +3259,11 @@ void drawmaskwall(short damaskwallcnt)
 	wallmost(dwall,z,z2-globalposz);
 	qinterpolate(FP_OFF(&swall[xb1[z]]),xb2[z]-xb1[z],hplc,hinc);
 
-	globalorientation = (long)wall[wallnum].cstat;
-	globalpicnum = wall[wallnum].overpicnum;
+	globalorientation = (long)draw_wall[wallnum].cstat;
+	globalpicnum = draw_wall[wallnum].overpicnum;
 	if ((globalpicnum & ~(MAXTILES-1)) != 0) globalpicnum = 0;
-	globalxpanning = (long)wall[wallnum].xpanning;
-	globalypanning = (long)wall[wallnum].ypanning;
+	globalxpanning = (long)draw_wall[wallnum].xpanning;
+	globalypanning = (long)draw_wall[wallnum].ypanning;
 	if ((picanm[globalpicnum]&192) != 0)
 		globalpicnum += animateoffs(globalpicnum);
 	globalshade = (long)wall[wallnum].shade;
@@ -3194,7 +3334,8 @@ void drawmaskwall(short damaskwallcnt)
 		transmaskwallscan(xb1[z],xb2[z]);
 }
 
-void drawsprite (long xb, long yp, short tilenum, short spritenum, char dapalnum)
+static void drawsprite (long xb, long yp, short tilenum, short spritenum,
+                        char dapalnum, unsigned char draw_flags)
 {
 	char cstat, seesprite, swapped;
 	signed short shade;
@@ -3217,7 +3358,7 @@ void drawsprite (long xb, long yp, short tilenum, short spritenum, char dapalnum
 		return;
 
 	sectnum = sprite[spritenum].sectnum;
-	cstat = sprite[spritenum].cstat;
+	cstat = draw_flags;
 	if (((cstat&2) > 0) && (translucloaded == 0)) cstat &= ~2;
 
 	xoff = (long)((signed char)((picanm[tilenum]>>8)&255));
@@ -3258,7 +3399,7 @@ void drawsprite (long xb, long yp, short tilenum, short spritenum, char dapalnum
 		lx = (x1>>8)+1; if (lx < 0) lx = 0;
 		rx = (x2>>8); if (rx >= xdimen) rx = xdimen-1;
 
-		shade = (yp>>(visibility+4))+sprite[spritenum].shade+6;
+		shade = (yp>>(draw_visibility+4))+sprite[spritenum].shade+6;
 		if ((sector[sectnum].ceilingstat&1) > 0)
 			shade += ((signed short)sector[sectnum].ceilingshade);
 		else
@@ -3268,7 +3409,7 @@ void drawsprite (long xb, long yp, short tilenum, short spritenum, char dapalnum
 		palookupoffs = FP_OFF(palookup[dapalnum]) + (((long)shade)<<8);
 
 		if (waloff[tilenum] == -1) loadtile(tilenum);
-		setgotpic(tilenum);
+		note_tile_use(tilenum);
 		tileoffs = waloff[tilenum];
 
 		yinc = divscale(yspan<<16,ysiz,16);
@@ -3385,7 +3526,7 @@ void drawsprite (long xb, long yp, short tilenum, short spritenum, char dapalnum
 
 		if (automapping == 1)
 			if (seesprite == 1)
-				show2dsprite[spritenum>>3] |= (1<<(spritenum&7));
+				view_seen.sprites[spritenum>>3] |= (1<<(spritenum&7));
 
 	}
 	else if ((cstat&48) == 16)
@@ -3873,11 +4014,11 @@ void drawsprite (long xb, long yp, short tilenum, short spritenum, char dapalnum
 		//   globalpicnum += animateoffs((short)globalpicnum);
 
 		if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
-		setgotpic(globalpicnum);
+		note_tile_use(globalpicnum);
 		globalbufplc = waloff[globalpicnum];
 
 		globalpal = dapalnum;
-		globalshade = (yp>>(visibility+4))+sprite[spritenum].shade+6;
+		globalshade = (yp>>(draw_visibility+4))+sprite[spritenum].shade+6;
 		if ((sector[sectnum].ceilingstat&1) > 0)
 			globalshade += ((long)sector[sectnum].ceilingshade);
 		else
@@ -4074,7 +4215,7 @@ void overwritesprite (long thex, long they, short tilenum, signed char shade, ch
 	palookupoffs = FP_OFF(palookup[dapalnum]) + (((long)shade)<<8);
 
 	if (waloff[tilenum] == -1) loadtile(tilenum);
-	setgotpic(tilenum);
+	note_tile_use(tilenum);
 	tileoffs = waloff[tilenum];
 	xsiz = tilesizx[tilenum];
 	ysiz = tilesizy[tilenum];
@@ -4198,7 +4339,7 @@ void permanentwritesprite (long thex, long they, short tilenum, signed char shad
 	palookupoffs = FP_OFF(palookup[globalpal]) + (((long)shade)<<8);
 
 	if (waloff[tilenum] == -1) loadtile(tilenum);
-	setgotpic(tilenum);
+	note_tile_use(tilenum);
 	tileoffs = waloff[tilenum];
 	xsiz = tilesizx[tilenum];
 	ysiz = tilesizy[tilenum];
@@ -4398,7 +4539,7 @@ void grouvline (long xscr, long d1, long d2, short sectnum)
 	if (dist[0] < 8) dist[0] = 8;
 	if (dist[1] < 8) dist[1] = 8;
 
-	shade = (d1>>(visibility+2))+sector[sectnum].floorshade;
+	shade = (d1>>(draw_visibility+2))+sector[sectnum].floorshade;
 	if (shade < 0) shade = 0;
 	if (shade >= numpalookups) shade = numpalookups-1;
 
@@ -4412,8 +4553,8 @@ void grouvline (long xscr, long d1, long d2, short sectnum)
 
 	if (waloff[sector[sectnum].floorpicnum] == -1) loadtile(sector[sectnum].floorpicnum);
 	if (waloff[sector[sectnum].floorheinum] == -1) loadtile(sector[sectnum].floorheinum);
-	setgotpic(sector[sectnum].floorpicnum);
-	setgotpic(sector[sectnum].floorheinum);
+	note_tile_use(sector[sectnum].floorpicnum);
+	note_tile_use(sector[sectnum].floorheinum);
 
 	tilebufoffs = waloff[sector[sectnum].floorpicnum];
 	heibufoffs = waloff[sector[sectnum].floorheinum];
@@ -4528,7 +4669,7 @@ animateoffs(short tilenum)
 	long i, k, offs;
 
 	offs = 0;
-	i = (totalclocklock>>((picanm[tilenum]>>24)&15));
+	i = ((collecting_visibility ? draw_clock : totalclocklock)>>((picanm[tilenum]>>24)&15));
 	if ((picanm[tilenum]&63) > 0)
 	{
 		switch(picanm[tilenum]&192)
@@ -6793,7 +6934,7 @@ rotatesprite(long sx, long sy, long z, short a, short picnum)
 	if (i > lastx) return(0);
 
 	if (waloff[picnum] == -1) loadtile(picnum);
-	setgotpic(picnum);
+	note_tile_use(picnum);
 	bufplc = waloff[picnum];
 	if (option[0] == 0) koutp(0x3c4,2);
 

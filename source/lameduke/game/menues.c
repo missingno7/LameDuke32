@@ -4,6 +4,7 @@
 
 #include <stdlib.h>
 #include "menues.h"
+#include "ld_render_effects.h"
 #include "ld_savegame.h"
 
 extern long minitext(long x, long y, unsigned char *text, unsigned char shade);
@@ -479,13 +480,10 @@ init_cursor:
 /* Draw the spinning PAUSE sign (tile 1139) while the game is paused. */
 void draw_pause_sign(void)
 {
-    if (ud.gamepaused < 8192 - 348)
-        ud.gamepaused += 348;
-    else
-        ud.gamepaused = 8192;
+    short phase = ld_render_effect_pause_sign();
 
     rotatesprite(160L << 16, (100L - tilesizy[1139] / 2L - 8) << 16,
-        ((long)ud.gamepaused << 3) - 4096, ud.gamepaused, 1139);
+        ((long)phase << 3) - 4096, phase, 1139);
 }
 
 /* Apply player snum's screen size to the view window (setview with a screen_size margin). */
@@ -501,8 +499,6 @@ void vscrn(short snum)
 /* Ken Silverman's lava/water effect (Ken-Build GAME.C initlava/movelava; BUILD.TXT 9/29/94). LameDuke uses
    at most 16 drops and the palette base 64 where Ken's June-1995 GAME.C has 32 drops and 192. */
 #define LAVASIZ 128
-#define LAVALOGSIZ 7
-#define LAVAMAXDROPS 16
 
 /* Ken's lava/slime effect: precompute drop rings and the per-row wave ramp (K95 GAME.C initlava). */
 void initlava(void)
@@ -526,108 +522,6 @@ void initlava(void)
 
     lavanumdrops = 0;
     lavanumframes = 0;
-}
-
-/* Ken's lava/slime effect: one animation step of the 128x128 tile dapic (K95 GAME.C movelava). */
-void movelava(unsigned char *dapic)
-{
-    unsigned char dat, *ptr;
-    long x, y, z, zx, dalavadropsiz, dadropsizlookup, offs, offs2;
-    long dalavax, dalavay;
-
-    z = 3;
-    if (lavanumdrops + z >= LAVAMAXDROPS)
-        z = LAVAMAXDROPS - lavanumdrops - 1;
-    while (z >= 0)
-    {
-        lavadropx[lavanumdrops] = (rand() & (LAVASIZ - 1));
-        lavadropy[lavanumdrops] = (rand() & (LAVASIZ - 1));
-        lavadropsiz[lavanumdrops] = 1;
-        lavanumdrops++;
-        z--;
-    }
-
-    z = lavanumdrops - 1;
-    while (z >= 0)
-    {
-        dadropsizlookup = lavadropsizlookup[lavadropsiz[z]] * (((z & 1) << 1) - 1);
-        dalavadropsiz = lavadropsiz[z];
-        dalavax = lavadropx[z]; dalavay = lavadropy[z];
-        for (zx = lavaradcnt[lavadropsiz[z]] - 1; zx >= 0; zx--)
-        {
-            offs = (((lavaradx[dalavadropsiz][zx] + dalavax) & (LAVASIZ - 1)) << LAVALOGSIZ);
-            offs += ((lavarady[dalavadropsiz][zx] + dalavay) & (LAVASIZ - 1));
-            dapic[offs] += dadropsizlookup;
-            if (dapic[offs] < 64) dapic[offs] = 64;
-        }
-
-        lavadropsiz[z]++;
-        if (lavadropsiz[z] > 10)
-        {
-            lavanumdrops--;
-            lavadropx[z] = lavadropx[lavanumdrops];
-            lavadropy[z] = lavadropy[lavanumdrops];
-            lavadropsiz[z] = lavadropsiz[lavanumdrops];
-        }
-        z--;
-    }
-
-        /* Back up dapic with 1 pixel extra on each boundary
-           (to prevent anding for wrap-around) */
-    const unsigned char *source = dapic;
-    unsigned char *dest = lavabakpic + LAVASIZ + 3;
-    for (x = 0; x < LAVASIZ; x++)
-    {
-        copybuf((intptr_t)source, (intptr_t)dest, LAVASIZ >> 2);
-        source += LAVASIZ;
-        dest += LAVASIZ + 2;
-    }
-    for (y = 0; y < LAVASIZ; y++)
-    {
-        lavabakpic[y + 1] = dapic[y + ((LAVASIZ - 1) << LAVALOGSIZ)];
-        lavabakpic[y + 1 + (LAVASIZ + 1) * (LAVASIZ + 2)] = dapic[y];
-    }
-    for (x = 0; x < LAVASIZ; x++)
-    {
-        lavabakpic[(x + 1) * (LAVASIZ + 2)] = dapic[(x << LAVALOGSIZ) + (LAVASIZ - 1)];
-        lavabakpic[(x + 1) * (LAVASIZ + 2) + (LAVASIZ + 1)] = dapic[x << LAVALOGSIZ];
-    }
-    lavabakpic[0] = dapic[LAVASIZ * LAVASIZ - 1];
-    lavabakpic[LAVASIZ + 1] = dapic[LAVASIZ * (LAVASIZ - 1)];
-    lavabakpic[(LAVASIZ + 2) * (LAVASIZ + 1)] = dapic[LAVASIZ - 1];
-    lavabakpic[(LAVASIZ + 2) * (LAVASIZ + 2) - 1] = dapic[0];
-
-    for (z = (LAVASIZ + 2) * (LAVASIZ + 2) - 4; z >= 0; z -= 4)
-    {
-        lavabakpic[z + 0] &= 31;
-        lavabakpic[z + 1] &= 31;
-        lavabakpic[z + 2] &= 31;
-        lavabakpic[z + 3] &= 31;
-    }
-
-    for (x = LAVASIZ - 1; x >= 0; x--)
-    {
-        offs = (x + 1) * (LAVASIZ + 2) + 1;
-        ptr = dapic + (x << LAVALOGSIZ);
-
-        zx = ((x + lavanumframes) & (LAVASIZ - 1));
-
-        offs2 = LAVASIZ - 1;
-        for (y = offs; y < offs + LAVASIZ; y++)
-        {
-            dat = lavainc[(offs2--) & zx];
-            dat += lavabakpic[y - (LAVASIZ + 2) - 1];
-            dat += lavabakpic[y - (LAVASIZ + 2)];
-            dat += lavabakpic[y - (LAVASIZ + 2) + 1];
-            dat += lavabakpic[y - 1];
-            dat += lavabakpic[y + 1];
-            dat += lavabakpic[y + (LAVASIZ + 2)];
-            dat += lavabakpic[y + (LAVASIZ + 2) - 1];
-            *ptr++ = (dat >> 3) + 64;
-        }
-    }
-
-    lavanumframes++;
 }
 
 /* Reset the parallaxing sky (pskyoff[0]=0, pskybits=3). */

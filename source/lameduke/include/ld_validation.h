@@ -15,4 +15,9 @@ int ldv_open(const char *raw_path, const char *canonical_path, const char *prove
 int ldv_step(uint32_t cursor, const uint8_t input8[8]);
 int ldv_close(void);
 
+enum { LDV_RENDER_REPLAY = 1, LDV_RENDER_PURITY = 2 };
+int ldv_render_proof_open(unsigned modes);
+int ldv_render_proof_frame(void (*render)(void), uint32_t cursor);
+void ldv_render_proof_close(void);
+
 #endif

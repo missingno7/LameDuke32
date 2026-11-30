@@ -7,6 +7,7 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include "sounds.h"
+#include "ld_render_effects.h"
 
 /* Explicit trailing NULs preserve the original literal alignment. */
 char *sound_names[NUM_SOUNDS] = {
@@ -212,18 +213,8 @@ void xyzsound(short num, short i, long x, long y, long z)
     voice = FX_PlayVOC3D(sound_file_table[num].ptr, 0, sndang >> 4,
                          sndist >> 6, priority, num);
 #endif
-    if (voice > 0) {
-        /* The prototype also stores Z in the Y field. */
-        sound_voices[num].y = y;
-        sound_voices[num].y = z;
-        sound_voices[num].x = x;
-        if (i == -1)
-            sound_voices[num].i = ps[0].i;
-        else
-            sound_voices[num].i = i;
-        sound_voices[num].voice = voice;
-        sound_voices[num].num++;
-    }
+    if (voice > 0)
+        ld_render_effect_sound_started(num, i, voice, x, y, z);
 }
 
 /* Play sound num at sprite i (inline copy of xyzsound). */
@@ -273,6 +264,5 @@ void pan3dsound(void)
 /* FX callback: a voice of sound num finished. */
 void TestCallBack(long num)
 {
-    if (sound_voices[num].num > 0)
-        sound_voices[num].num--;
+    ld_render_effect_sound_finished(num);
 }

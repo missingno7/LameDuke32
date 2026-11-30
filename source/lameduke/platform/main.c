@@ -69,6 +69,8 @@ static void usage(void)
          "  --canonical-out FILE   Export address-free state at each demo simulation return\n"
          "  --provenance-out FILE  Export CON and actor tags alongside --state-out\n"
          "  --schedule-out FILE    Export controlled frame/clock cadence\n"
+         "  --verify-render-replay Replay each headless demo frame's effects without drawing\n"
+         "  --verify-render-purity Check two effect-suppressed draws per headless demo frame\n"
          "  --userdir DIR          Writable settings/save overlay (default obj/lameduke/user)\n"
          "  --validate-map         Load/render the selected map, then exit\n"
          "  --steps N              Limit demo steps or live frames for a smoke test\n"
@@ -87,6 +89,7 @@ int main(int argc, char **argv)
     const char *state_path = NULL, *map = NULL, *screenshot = NULL, *schedule_path = NULL;
     const char *canonical_path = NULL, *provenance_path = NULL;
     int headless = 0, validate_map = 0, debug = 0, trace = 0, result = 0;
+    unsigned render_proofs = 0;
     uint32_t limit = UINT32_MAX, cursor = 0, frames = 0, ticks = 0;
     unsigned char *demo = NULL; uint32_t count = 0;
     uint8_t map_episode = 0, map_level = 0;
@@ -102,6 +105,8 @@ int main(int argc, char **argv)
         if (!strcmp(arg, "--sound")) { ld_sound_enabled = 1; continue; }
         if (!strcmp(arg, "--debug")) { debug = 1; continue; }
         if (!strcmp(arg, "--trace")) { trace = 1; continue; }
+        if (!strcmp(arg, "--verify-render-replay")) { render_proofs |= LDV_RENDER_REPLAY; continue; }
+        if (!strcmp(arg, "--verify-render-purity")) { render_proofs |= LDV_RENDER_PURITY; continue; }
         if (i+1 >= argc) { fprintf(stderr, "Missing value for %s\n", arg); return 2; }
         if (!strcmp(arg, "--data")) data = argv[++i];
         else if (!strcmp(arg, "--userdir")) userdir = argv[++i];
@@ -123,6 +128,10 @@ int main(int argc, char **argv)
         (validate_map && !map)) {
         fprintf(stderr, "Use state outputs with --demo, --provenance-out with --state-out, "
                         "and --validate-map with --load-map.\n"); return 2;
+    }
+    if (render_proofs && (!demo_path || !headless || ld_sound_enabled)) {
+        fprintf(stderr, "Render proofs require --headless --demo with native audio disabled.\n");
+        return 2;
     }
     ld_runtime_init();
     if (atexit(shutdown_application)) {
@@ -179,6 +188,8 @@ int main(int argc, char **argv)
         printf("Loaded: %d sectors, %d walls, %d extras\n", numsectors, numwalls, numextras);
     if (export_state && !ldv_open(state_path, canonical_path, provenance_path, demo_path))
         ld_fatal("cannot open state output");
+    if (render_proofs && !ldv_render_proof_open(render_proofs))
+        ld_fatal("cannot initialize render proofs");
     if (schedule_path) {
         schedule = fopen(schedule_path, "wb");
         if (!schedule) ld_fatal("cannot open schedule output");
@@ -212,7 +223,13 @@ int main(int argc, char **argv)
             if (cursor >= limit) break;
             if (totalclock <= lockclock) {
                 if (trace) fprintf(stderr, "render %u clock %ld/%ld\n", cursor, totalclock, lockclock);
-                ld_game_render_frame(); ++frames;
+                if (render_proofs) {
+                    if (!ldv_render_proof_frame(ld_game_render_frame, cursor))
+                        ld_fatal("render effects proof failed");
+                } else {
+                    ld_game_render_frame();
+                }
+                ++frames;
                 if (trace) fprintf(stderr, "rendered %u\n", cursor);
                 if (schedule) fprintf(schedule, "%u\t%u\t%ld\t%ld\t%u\t%u\n", frames, cursor, totalclock, lockclock, ticks, ticks);
                 do {
@@ -249,6 +266,7 @@ int main(int argc, char **argv)
                (double)(live_end-live_origin)/live_frequency);
     }
     if (export_state && !ldv_close()) result = 3;
+    if (render_proofs) ldv_render_proof_close();
     if (schedule && fclose(schedule)) result = 3;
     if (screenshot && ld_save_screenshot(screenshot)) { fprintf(stderr, "Cannot write screenshot\n"); result = 3; }
     if (!demo && !validate_map) write_userdefs();

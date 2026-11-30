@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "sector.h"
+#include "ld_render_effects.h"
 #include "ld_compat.h"
 
 extern void qsetmode640350(void);
@@ -195,95 +196,38 @@ void animatecamsprite(short snum)
 
     if (camsprite != -1) {
         i = camsprite;
-        if (hittype[i][0] >= 11) {
-            LD_ACTOR_SCALAR(hittype[i][0]) = 0;
-            if (ps[snum].newowner >= 0)
-                sprite[i].owner = ps[snum].newowner;
-            if (sprite[i].owner >= 0) {
-                camera = sprite[i].owner;
-                if (klabs(sprite[ps[snum].i].x - sprite[i].x) +
-                    klabs(sprite[ps[snum].i].y - sprite[i].y) < 2048)
-                    render_camera_tile(sprite[camera].x, sprite[camera].y,
-                        sprite[camera].z, sprite[camera].ang, sprite[camera].sectnum, 1408);
-            }
-        } else
-            LD_ACTOR_MODIFY(hittype[i][0])++;
+        camera = ld_render_effect_camera_screen(i, snum);
+        if (camera >= 0 &&
+            klabs(sprite[ps[snum].i].x - sprite[i].x) +
+            klabs(sprite[ps[snum].i].y - sprite[i].y) < 2048)
+            render_camera_tile(sprite[camera].x, sprite[camera].y,
+                sprite[camera].z, sprite[camera].ang, sprite[camera].sectnum, 1408);
     }
 }
 
 /* Animate the walls collected by prelevel and the gotpic-driven lava and mirror tiles. */
 void animatewalls(void)
 {
-    short p, i, t, mirror;
+    short p, i, mirror;
 
     mirror = 0;
     if ((gotpic[570 >> 3] & 4) > 0)
         mirror = 1;
     if ((gotpic[49 >> 3] & 2) > 0 && waloff[49] != -1)
-        movelava((unsigned char *)waloff[49]);
+        ld_render_effect_lava((unsigned char *)waloff[49]);
 
     for (p = 0; p < numanimwalls; p++) {
         i = animwall[p].wallnum;
-        switch (wall[i].picnum) {
-        case 819: case 820: case 821: case 822:
-            if (wall[i].picnum == 822)
-                wall[i].picnum = 819;
-            else
-                wall[i].picnum++;
-            break;
-        case 823: case 824: case 825: case 826:
-            if (wall[i].picnum == 826)
-                wall[i].picnum = 823;
-            else
-                wall[i].picnum++;
-            break;
-        case 860: case 861: case 862: case 863:
-            if (wall[i].picnum == 859)
-                wall[i].picnum = 860;
-            else
-                wall[i].picnum++;
-            break;
-        case 864: case 865: case 866: case 867:
-            if (wall[i].picnum == 867)
-                wall[i].picnum = 864;
-            else
-                wall[i].picnum++;
-            break;
-        case 570:
+        if (wall[i].picnum == 570) {
             if (mirror) {
                 render_mirror(i);
                 mirror = 0;
             }
-            break;
-        case 764: case 765: case 766: case 767:
-            if ((rand() & 255) < 16) {
-                animwall[p].tag = wall[i].picnum;
-                wall[i].picnum = 761;
-            }
-            break;
-        case 761: case 762: case 763:
-            wall[i].picnum = (short)animwall[p].tag;
-            break;
-        default:
-            switch (wall[i].overpicnum) {
-            case FORCEFIELD: case FORCEFIELD + 1: case FORCEFIELD + 2:
-                t = (short)animwall[p].tag;
-                if (wall[i].cstat & 254) {
-                    wall[i].xpanning += sintable[(t + 512) & 2047] >> 12;
-                    wall[i].ypanning += sintable[t & 2047] >> 12;
-                    animwall[p].tag += 128;
-                    if (++wall[i].overpicnum > FORCEFIELD + 2)
-                        wall[i].overpicnum = FORCEFIELD;
-                    if (rand() & 4)
-                        wall[i].cstat ^= 128;
-                }
-                break;
-            }
-            break;
+        } else {
+            ld_render_effect_wall(p);
         }
     }
-    gotpic[49 >> 3] &= ~2;
-    gotpic[570 >> 3] &= 0xeb;
+    ld_render_effect_clear_tile_feed();
 }
 
 /* Set every warp elevator (SE 17) of s's group moving in direction d, or stop them. */
