@@ -11,6 +11,13 @@
 #include <string>
 #include <vector>
 
+#ifdef LAMEDUKE_REPLAY
+namespace lameduke
+{
+int runHeadlessReplay(int argc, const char *const *argv);
+}
+#endif
+
 const char *AppProperName = "LameDuke";
 const char *AppTechnicalName = "lameduke-spike";
 
@@ -34,6 +41,8 @@ bool startwin_isopen(void) { return false; }
 
 void app_crashhandler(void) {}
 void faketimerhandler(void) {}
+const char *G_DefaultDefFile(void) { return "lameduke.def"; }
+extern "C" void M32RunScript(const char *) {}
 #ifdef POLYMER
 void G_Polymer_UnInit(void) {}
 #endif
@@ -230,6 +239,34 @@ bool loadLookups()
     return valid;
 }
 
+bool initializeContent(const char *assets)
+{
+    if (addsearchpath(assets) != 0 || enginePreInit() != 0)
+        return false;
+
+    enginecompatibilitymode = ENGINE_19941230;
+    if (!loadArt() || engineInit() != 0 || enginePostInit() != 0)
+    {
+        LOG_F(ERROR, "Could not initialize Build content: %s", engineerrstr);
+        engineUnInit();
+        return false;
+    }
+    if (!loadTables() || !loadLookups())
+    {
+        LOG_F(ERROR, "Missing or invalid TABLES.DAT or LOOKUP.DAT.");
+        engineUnInit();
+        return false;
+    }
+    palettePostLoadLookups();
+
+    auto *sky = tileSetupSky(0);
+    sky->lognumtiles = 3;
+    sky->horizfrac = 65536;
+    parallaxtype = 0;
+    return true;
+
+}
+
 bool loadMap(const char *name, Camera &camera)
 {
     int const removed = engineLoadBoardV5V6(name, 0, &camera.position, &camera.angle, &camera.sector);
@@ -361,6 +398,22 @@ bool captureMap(const char *name, const Camera &camera)
 }
 }  // namespace
 
+#ifdef LAMEDUKE_REPLAY
+namespace lameduke
+{
+bool initializeHeadlessFrontend(const char *assets)
+{
+    SDL_SetHintWithPriority(SDL_HINT_VIDEODRIVER, "dummy", SDL_HINT_OVERRIDE);
+    if (!initializeContent(assets))
+        return false;
+    if (videoSetGameMode(0, 640, 480, 8, 1) == 0)
+        return true;
+    engineUnInit();
+    return false;
+}
+} // namespace lameduke
+#endif
+
 int osdcmd_restartvid(osdcmdptr_t)
 {
     if (in3dmode())
@@ -374,6 +427,12 @@ int osdcmd_restartvid(osdcmdptr_t)
 int app_main(int argc, char const *const *argv)
 {
     const char *assets = ".";
+#ifdef LAMEDUKE_REPLAY
+    for (int i = 1; i < argc; ++i)
+        if (!strcmp(argv[i], "--headless"))
+            return lameduke::runHeadlessReplay(argc, argv);
+#endif
+
     const char *captureDir = nullptr;
     int depth = 0;
     bool startFullscreen = false;
@@ -397,6 +456,10 @@ int app_main(int argc, char const *const *argv)
         {
             LOG_F(INFO, "%s [--assets directory] [--classic|--polymost] [--fullscreen] "
                         "[--capture directory] MAP [MAP ...]", AppTechnicalName);
+#ifdef LAMEDUKE_REPLAY
+            LOG_F(INFO, "%s --headless --demo FILE [--data directory] "
+                        "[--canonical-out FILE] [--schedule-out FILE]", AppTechnicalName);
+#endif
             return arg == "--help" ? 0 : 1;
         }
     }
@@ -410,28 +473,8 @@ int app_main(int argc, char const *const *argv)
 
     OSD_SetLogFile("lameduke-spike.log");
     wm_setapptitle(AppProperName);
-    if (addsearchpath(assets) != 0 || enginePreInit() != 0)
+    if (!initializeContent(assets))
         return 1;
-
-    enginecompatibilitymode = ENGINE_19941230;
-    if (!loadArt() || engineInit() != 0 || enginePostInit() != 0)
-    {
-        LOG_F(ERROR, "Could not initialize Build content: %s", engineerrstr);
-        engineUnInit();
-        return 1;
-    }
-    if (!loadTables() || !loadLookups())
-    {
-        LOG_F(ERROR, "Missing or invalid TABLES.DAT or LOOKUP.DAT.");
-        engineUnInit();
-        return 1;
-    }
-    palettePostLoadLookups();
-
-    auto *sky = tileSetupSky(0);
-    sky->lognumtiles = 3;
-    sky->horizfrac = 65536;
-    parallaxtype = 0;
 
     registerConsole();
     timerInit(kTimerRate);

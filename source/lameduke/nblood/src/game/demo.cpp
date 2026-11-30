@@ -1,0 +1,138 @@
+#include "game_engine.h"
+
+#include <vector>
+
+namespace lameduke
+{
+extern int32_t lockclock;
+bool initializeHeadlessFrontend(const char *assets);
+bool canonicalOpen(const char *path, uint32_t count);
+bool canonicalStep(uint32_t cursor, const uint8_t input[8]);
+bool canonicalClose();
+
+int runHeadlessReplay(int argc, const char *const *argv)
+{
+    const char *assets = ".", *userdir = "obj/lameduke/gameport-user";
+    const char *demoPath = nullptr, *canonical = nullptr, *schedulePath = nullptr;
+    uint32_t limit = UINT32_MAX;
+    for (int i = 1; i < argc; ++i)
+    {
+        auto const *arg = argv[i];
+        if (!strcmp(arg, "--headless"))
+            continue;
+        if (i + 1 == argc)
+        {
+            fprintf(stderr, "Missing value for %s\n", arg);
+            return 2;
+        }
+        auto const *value = argv[++i];
+        if (!strcmp(arg, "--assets") || !strcmp(arg, "--data"))
+            assets = value;
+        else if (!strcmp(arg, "--userdir"))
+            userdir = value;
+        else if (!strcmp(arg, "--demo"))
+            demoPath = value;
+        else if (!strcmp(arg, "--canonical-out"))
+            canonical = value;
+        else if (!strcmp(arg, "--schedule-out"))
+            schedulePath = value;
+        else if (!strcmp(arg, "--steps"))
+        {
+            char *end;
+            errno = 0;
+            auto const steps = strtoull(value, &end, 10);
+            if (*end || !steps || steps > UINT32_MAX || errno == ERANGE)
+                return 2;
+            limit = uint32_t(steps);
+        }
+        else
+        {
+            fprintf(stderr, "Unknown headless option %s\n", arg);
+            return 2;
+        }
+    }
+    if (!demoPath)
+    {
+        fprintf(stderr, "Use --headless --demo FILE [--assets DIR] [--userdir DIR] "
+                        "[--canonical-out FILE] [--schedule-out FILE] [--steps COUNT]\n");
+        return 2;
+    }
+
+    auto *demo = fopen(demoPath, "rb");
+    if (!demo)
+        ld_fatal("Cannot open demo");
+    uint8_t header[7];
+    if (fread(header, 1, sizeof header, demo) != sizeof header)
+        ld_fatal("Invalid demo header");
+    auto const count = uint32_t(ld_v5_read_i32(header + 3));
+    if (count < 2 || count > 16384 || header[0] > 3 || header[1] > 9)
+        ld_fatal("Invalid demo level or input count");
+    std::vector<uint8_t> inputLanes(8*count);
+    if (fread(inputLanes.data(), 1, inputLanes.size(), demo) != inputLanes.size() ||
+        fgetc(demo) != EOF || ferror(demo) || fclose(demo))
+        ld_fatal("Invalid demo input extent");
+
+    if (ld_platform_init(assets, userdir, 1) || !prepareHeadlessReplayAssets())
+        ld_fatal("Cannot initialize replay assets");
+    if (!initializeHeadlessFrontend(assets))
+        ld_fatal("Cannot initialize headless Build frontend");
+    if (ld_game_init())
+        ld_fatal("Cannot initialize LameDuke");
+    ld_sound_set_reference_silent();
+    ld_game_start_demo(header[0], header[1], header[2], count);
+
+    FILE *schedule = nullptr;
+    if (schedulePath)
+    {
+        schedule = fopen(schedulePath, "wb");
+        if (!schedule)
+            ld_fatal("Cannot open schedule output");
+        fputs("frame\tcursor\ttotalclock\tlockclock\tirq_requests\tirq_entries\n", schedule);
+    }
+    if (canonical && !canonicalOpen(canonical, count))
+        ld_fatal("Cannot open canonical output");
+
+    uint32_t cursor = 0, frames = 0, ticks = 0;
+    while (cursor < count-1 && cursor < limit)
+    {
+        ld_game_demo_iteration();
+        while (totalclock > lockclock && cursor < limit)
+        {
+            if (cursor >= count)
+                ld_fatal("Demo drain exceeded stored inputs");
+            uint8_t input[8];
+            for (unsigned lane = 0; lane < 4; ++lane)
+                input[lane] = inputLanes[lane*count + cursor];
+            auto const bits = uint32_t(ld_v5_read_i32(inputLanes.data() + 4*count + 4*cursor)) & ~0x180000u;
+            for (unsigned byte = 0; byte < 4; ++byte)
+                input[4+byte] = uint8_t(bits >> (8*byte));
+            ld_game_simulate_step(input);
+            if (canonical && !canonicalStep(cursor, input))
+                ld_fatal("Cannot write canonical state");
+            ++cursor;
+        }
+        if (cursor >= limit)
+            break;
+        if (totalclock <= lockclock)
+        {
+            ld_game_render_frame();
+            ++frames;
+            if (schedule && fprintf(schedule, "%u\t%u\t%d\t%d\t%u\t%u\n", frames, cursor,
+                                    totalclock, lockclock, ticks, ticks) < 0)
+                ld_fatal("Cannot write schedule row");
+            do
+            {
+                ld_timer_tick();
+                ++ticks;
+            } while (totalclock <= lockclock);
+        }
+    }
+    printf("Playback: %u simulation steps (outer limit %u), %u frames, clock %d/%d\n",
+           cursor, count-1, frames, totalclock, lockclock);
+    bool ok = canonicalClose();
+    if (schedule && fclose(schedule))
+        ok = false;
+    engineUnInit();
+    return ok ? 0 : 3;
+}
+} // namespace lameduke
