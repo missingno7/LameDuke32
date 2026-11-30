@@ -12256,7 +12256,20 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
             goto error;
     }
     else if (pos != len)
-        LOG_F(WARNING, "Ignoring %d bytes of unknown data appended to map file. Saving changes to this file will result in loss of this data.", len - pos);
+    {
+        // Version 5 boards end with an extras block (int16 count, 10-byte records), which
+        // the game reads itself; only data beyond it is unknown.
+        int unknown = len - pos;
+        int16_t numv5extras;
+        if (mapversion == 5 && unknown >= 2 && !kread_and_test(fil, &numv5extras, 2))
+        {
+            numv5extras = B_LITTLE16(numv5extras);
+            if (numv5extras >= 0)
+                unknown -= 2 + numv5extras * 10;
+        }
+        if (unknown > 0)
+            LOG_F(WARNING, "Ignoring %d bytes of unknown data appended to map file. Saving changes to this file will result in loss of this data.", unknown);
+    }
 
     kclose(fil);
     // Done reading file.
