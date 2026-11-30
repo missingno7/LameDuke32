@@ -4,7 +4,7 @@
 
 # LameDuke uses the same component rules with a separate historical world and
 # object profile. Do not mix incompatible platform profiles in one invocation.
-lameduke_goals := lameduke32 lameduke32.exe lameduke-objects lameduke-audio lameduke-counter lameduke-host lameduke-video cleanlameduke
+lameduke_goals := lameduke lameduke32 lameduke32.exe lameduke-objects lameduke-audio lameduke-counter lameduke-host lameduke-video cleanlameduke
 ifneq (,$(filter $(lameduke_goals),$(MAKECMDGOALS)))
 ifneq (,$(filter-out $(lameduke_goals),$(MAKECMDGOALS)))
 $(error Build historical and modern targets in separate make invocations)
@@ -1237,6 +1237,23 @@ ifeq ($(PLATFORM),DARWIN)
 endif
 
 
+#### LameDuke shared-engine spike
+
+ldspike_root := $(source)/lameduke/nblood
+ldspike_src := $(ldspike_root)/src
+ldspike_rsrc := $(ldspike_root)/rsrc
+ldspike_obj := $(obj)/ldspike
+
+ldspike_game := lameduke-spike
+ldspike_game_proper := LameDuke
+ldspike_game_deps := mact
+ldspike_game_objs := spike.cpp
+ldspike_game_nobundle := 1
+ifeq ($(PLATFORM),WINDOWS)
+    ldspike_game_rsrc_objs := gameres.rc
+endif
+
+
 #### Witchaven
 
 witchaven := witchaven
@@ -1336,6 +1353,7 @@ games := \
     rr \
     sw \
     exhumed \
+    ldspike \
     witchaven \
 	tekwar \
 
@@ -1442,9 +1460,11 @@ ifneq ($$(STRIP),)
 	$$(STRIP) $$@ $$($1_$2_stripflags)
 endif
 ifeq ($$(PLATFORM),DARWIN)
+ifneq ($$($1_$2_nobundle),1)
 	cp -RPf "platform/Apple/bundles/$$($1_$2_proper).app" "./"
 	$(call MKDIR,"$$($1_$2_proper).app/Contents/MacOS")
 	cp -f "$$($1_$2)$$(EXESUFFIX)" "$$($1_$2_proper).app/Contents/MacOS/"
+endif
 endif
 	$$(call RMDIR,"$$(obj)/$$($1_$2)_dump")
 	$$($1_$2_postlink)
@@ -1557,6 +1577,10 @@ $(foreach i,$(components),$(eval $(call OBJECTRULES,$i)))
 
 ### Other special cases
 
+ifeq ($(PLATFORM),WINDOWS)
+$(ldspike_obj)/gameres.$o: $(ldspike_rsrc)/manifest.game.xml
+endif
+
 # Comment out the following rule to debug a-c.o
 $(engine_obj)/a-c.$o: $(engine_src)/a-c.cpp | $(engine_obj)
 	$(COMPILE_STATUS)
@@ -1588,7 +1612,7 @@ cleantools:
 	-$(call RM,$(addsuffix $(EXESUFFIX),$($(subst clean,,$@)_targets)))
 	-$(call RMDIR,$($(subst clean,,$@)_obj))
 
-clean: cleanduke3d cleansw cleanblood cleanrr cleanexhumed cleanwitchaven cleantekwar cleantools
+clean: cleanduke3d cleansw cleanblood cleanrr cleanexhumed cleanldspike cleanwitchaven cleantekwar cleantools
 	-$(call RMDIR,$(obj))
 	-$(call RM,$(ebacktrace_dll))
 	-$(call RM,$(voidwrap_lib))

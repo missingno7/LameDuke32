@@ -1092,6 +1092,7 @@ static FORCE_INLINE int32_t videoGetRenderMode(void)
 extern int32_t bloodhack;
 enum
 {
+    ENGINE_19941230 = 19941230,  // LameDuke
     ENGINE_19950829 = 19950829,  // Powerslave/Exhumed
     ENGINE_19960925 = 19960925,  // Blood v1.21
     ENGINE_19961112 = 19961112,  // Duke 3D v1.5, Redneck Rampage
@@ -1103,6 +1104,11 @@ extern int32_t enginecompatibilitymode;
 #else
 static CONSTEXPR int32_t const enginecompatibilitymode = ENGINE_EDUKE32;
 #endif
+
+static FORCE_INLINE bool engineUsesEarlyCompatibility()
+{
+    return enginecompatibilitymode == ENGINE_19941230 || enginecompatibilitymode == ENGINE_19950829;
+}
 
 EXTERN int32_t crctab16[256];
 

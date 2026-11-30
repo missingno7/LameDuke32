@@ -778,7 +778,7 @@ static FORCE_INLINE void clipmove_tweak_pos(const vec3_t *pos, int32_t gx, int32
 {
     int32_t daz;
 
-    if (enginecompatibilitymode == ENGINE_19950829 ||
+    if (engineUsesEarlyCompatibility() ||
         rintersect(pos->x, pos->y, 0, gx, gy, 0, x1, y1, x2, y2, daxptr, dayptr, &daz) == -1)
     {
         *daxptr = pos->x;
@@ -859,6 +859,7 @@ static int cliptestsector(int const dasect, int const nextsect, int32_t const fl
                 posz <= dacz2+(ceildist-1) &&
                 dacz2 > dacz+CLIPCURBHEIGHT));  // ceilings check the same conditions ^^^^^
     }
+    case ENGINE_19941230:
     case ENGINE_19950829:
     {
         int32_t daz = getflorzofslope_19950829(dasect, pos.x, pos.y);
@@ -1126,7 +1127,7 @@ void clipmove_compat(vec3_t* const pos, int16_t*sectnum)
     {
         if (inside(pos->x, pos->y, j) == 1)
         {
-            if (enginecompatibilitymode != ENGINE_19950829 && (sector[j].ceilingstat&2))
+            if (!engineUsesEarlyCompatibility() && (sector[j].ceilingstat&2))
                 tempint2 = getceilzofslope(j, pos->x, pos->y) - pos->z;
             else
                 tempint2 = sector[j].ceilingz - pos->z;
@@ -1140,7 +1141,7 @@ void clipmove_compat(vec3_t* const pos, int16_t*sectnum)
             }
             else
             {
-                if (enginecompatibilitymode != ENGINE_19950829 && (sector[j].floorstat&2))
+                if (!engineUsesEarlyCompatibility() && (sector[j].floorstat&2))
                     tempint2 = pos->z - getflorzofslope(j, pos->x, pos->y);
                 else
                     tempint2 = pos->z - sector[j].floorz;
@@ -1766,14 +1767,14 @@ int32_t clipmove(vec3_t * const pos, int16_t * const sectnum, int32_t xvect, int
                 // I don't know if this one actually overflows or not, but I highly doubt it hurts to check
                 int32_t const templl2
                 = (int32_t)clamp(compat_maybe_truncate_to_int32((int64_t)(goal.x - vec.x) * clipr.x + (int64_t)(goal.y - vec.y) * clipr.y), INT32_MIN, INT32_MAX);
-                int32_t const i = (enginecompatibilitymode == ENGINE_19950829 || (klabs(templl2)>>11) < templl) ?
+                int32_t const i = (engineUsesEarlyCompatibility() || (klabs(templl2)>>11) < templl) ?
                     divscale64(templl2, templl, 20) : 0;
 
                 goal = { mulscale20(clipr.x, i)+vec.x, mulscale20(clipr.y, i)+vec.y };
             }
 
             int32_t tempint;
-            if (enginecompatibilitymode == ENGINE_19950829)
+            if (engineUsesEarlyCompatibility())
                 tempint = clipr.x*(move.x>>6)+clipr.y*(move.y>>6);
             else
                 tempint = dmulscale6(clipr.x, move.x, clipr.y, move.y);
@@ -1783,7 +1784,7 @@ int32_t clipmove(vec3_t * const pos, int16_t * const sectnum, int32_t xvect, int
                 j = hitwalls[i];
 
                 int32_t tempint2;
-                if (enginecompatibilitymode == ENGINE_19950829)
+                if (engineUsesEarlyCompatibility())
                     tempint2 = (clipit[j].x2-clipit[j].x1)*(move.x>>6)+(clipit[j].y2-clipit[j].y1)*(move.y>>6);
                 else
                     tempint2 = dmulscale6(clipit[j].x2-clipit[j].x1, move.x, clipit[j].y2-clipit[j].y1, move.y);
@@ -1916,7 +1917,7 @@ int pushmove(vec3_t *const vect, int16_t *const sectnum,
                         int32_t daz2;
                         vec2_t closest;
 
-                        if (enginecompatibilitymode == ENGINE_19950829)
+                        if (engineUsesEarlyCompatibility())
                             closest = vect->xy;
                         else
                         {
@@ -2023,7 +2024,7 @@ void getzrange(const vec3_t *pos, int16_t sectnum,
     vec2_t closest = pos->xy;
     if (enginecompatibilitymode == ENGINE_EDUKE32)
         getsectordist(closest, sectnum, &closest);
-    if (enginecompatibilitymode == ENGINE_19950829)
+    if (engineUsesEarlyCompatibility())
     {
         *ceilz = getceilzofslope_19950829(sectnum,closest.x,closest.y);
         *florz = getflorzofslope_19950829(sectnum,closest.x,closest.y);
@@ -2186,7 +2187,7 @@ restart_grand:
                 closest = pos->xy;
                 if (enginecompatibilitymode == ENGINE_EDUKE32)
                     getsectordist(closest, k, &closest);
-                if (enginecompatibilitymode == ENGINE_19950829)
+                if (engineUsesEarlyCompatibility())
                 {
                     daz  = getceilzofslope_19950829(k, closest.x,closest.y);
                     daz2 = getflorzofslope_19950829(k, closest.x,closest.y);
@@ -2917,7 +2918,7 @@ int32_t hitscan(const vec3_t *sv, int16_t sectnum, int32_t vx, int32_t vy, int32
 #ifdef YAX_ENABLE
         bool hit_tror_transition = false;
 #endif
-        if (enginecompatibilitymode != ENGINE_19950829)
+        if (!engineUsesEarlyCompatibility())
         {
             int32_t trysector_result = 0;
             trysector_result |= hitscan_trysector(sv, sec, hit, vx,vy,vz, sec->ceilingstat, sec->ceilingheinum, sec->ceilingz, -i, tmpptr);
@@ -2949,7 +2950,7 @@ int32_t hitscan(const vec3_t *sv, int16_t sectnum, int32_t vx, int32_t vy, int32
                 < compat_maybe_truncate_to_int32((coord_t)(x2-sv->x)*(y1-sv->y))) continue;
             if (rintersect(sv->x,sv->y,sv->z, vx,vy,vz, x1,y1, x2,y2, &intx,&inty,&intz) == -1) continue;
 
-            if (enginecompatibilitymode == ENGINE_19950829)
+            if (engineUsesEarlyCompatibility())
             {
                 if (vz != 0)
                     if ((intz <= sec->ceilingz) || (intz >= sec->floorz))
@@ -2975,7 +2976,7 @@ int32_t hitscan(const vec3_t *sv, int16_t sectnum, int32_t vx, int32_t vy, int32
             {
                 if (!curspr)
                 {
-                    if (enginecompatibilitymode == ENGINE_19950829)
+                    if (engineUsesEarlyCompatibility())
                     {
                         if ((nextsector < 0) || (wal->cstat&dawalclipmask))
                         {
