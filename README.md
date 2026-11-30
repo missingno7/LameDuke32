@@ -1,7 +1,10 @@
 # LameDuke32
 
 A native source port of the December 30, 1994 Duke Nukem 3D prototype, built in
-the NBlood/EDuke32 tree. It keeps LameDuke's historical version-5 engine, CON,
+the NBlood/EDuke32 tree. LameDuke is being integrated as a regular NBlood game
+module on the shared engine (`ENGINE_19941230`). The shared-engine module
+already matches the reference implementation on all 83 recordings; see the
+[migration plan](docs/lameduke/MODERNIZATION_ROADMAP.md). It keeps LameDuke's historical version-5 engine, CON,
 gameplay and software renderer, and loads the original assets directly.
 
 It builds and runs as Windows x64 and x86; both produce identical canonical

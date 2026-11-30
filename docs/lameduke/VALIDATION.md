@@ -3,6 +3,43 @@
 This is a measured checkpoint for the historical game/renderer baseline.
 Shared NBlood/Rednukem service integration is progressing incrementally.
 
+## Shared-engine integration spike
+
+LameDuke runs as an NBlood game module on the shared Build engine and
+frontend (`ldspike`, `source/lameduke/nblood`):
+
+* the historical CON, actors, player, sectors and game loop, compiled as
+  C++;
+* `ENGINE_19941230` in the shared engine, following the PowerSlave
+  `ENGINE_19950829` pattern;
+* maps loaded through `engineLoadBoardV5V6`, with a small v5 sidecar.
+
+The 1994 mode reproduces the standalone engine exactly on 22,272
+differential queries across the 29 maps: `inside`, `updatesector`,
+`clipmove`, `getzrange`, `hitscan`, `cansee`, `neartag`, sprite lists,
+`clipinsidebox`, `krand`, `ksqrt` and the original sine/radar-angle
+tables. The 1995 and EDuke32 modes reproduce their archived results bit
+for bit, and exhumed, rr, duke3d and blood still link.
+
+A mode-gated logical scan and mask feed in the shared classic traversal
+reproduces the 1994 sprite candidate, tile-use and palette order.
+
+| Gate | Result |
+|---|---|
+| Shipped demos, canonical LDC0001 traces and schedules vs the standalone oracle | 8/8 exact |
+| Additional recordings, canonical traces and schedules vs the oracle | 75/75 exact, including the 5 documented UB cases |
+| All 29 maps render in the shared classic renderer and Polymost | yes |
+
+The DOS classifications carry over transitively, because the oracle
+itself is verified against DOS: shipped 1/7 and additional 52/18/5. The
+detached sprite-list head is the one representation difference, and the
+canonical projection maps it back explicitly.
+
+Receipts are in `obj/spike-verify/`. Lane notes are in
+`obj/lameduke/lane-notes/spike/` (`spike-bringup.md`, `spike-diff.md`,
+`compat1994.md`, `gameport.md`, `converge.md`). Reproduce with
+`tools/lameduke/replay_shared.py`.
+
 ## Projection refactor and intended water reflection
 
 The software projection follows EDuke32's two-parameter model,

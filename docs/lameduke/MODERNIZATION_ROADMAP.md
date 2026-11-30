@@ -386,6 +386,53 @@ and aspect math, HUD anchoring, softsurface/glsurface presentation,
 Polymost's GL/texture/palette services) through narrow adapters over the v5
 world. Do not create parallel renderer, platform or world systems.
 
+## Shared-engine migration (approved 2026-11-30)
+
+LameDuke becomes a regular NBlood game module, like Blood, Redneck Rampage
+and PowerSlave. It runs on the shared engine with `ENGINE_19941230` and on
+the shared frontend. The spike proved the approach: the module matches the
+standalone oracle exactly on all 83 recordings (see
+[VALIDATION.md](VALIDATION.md)).
+
+The standalone reconstructed engine, renderer and platform layer become a
+validation oracle and leave the production executable. Accuracy follows
+the existing ports:
+
+* gameplay, mechanics, CON, level semantics and demo determinism are
+  preserved exactly;
+* the visual identity and the distinctive effects are preserved;
+* pixel-exact rendering is not required.
+
+Migration checkpoints, each gated on 83/83 canonical equality with the
+oracle:
+
+1. **Promote the module.** Make it the `lameduke` game target, laid out
+   like the other games. Remove the standalone production path, and keep
+   the oracle build only for validation.
+2. **Interactive game on the shared frontend:**
+   * the game loop and MACT input (bindings, mouse, controllers);
+   * OSD/CVARs and cfg, startwin and the launcher;
+   * AudioLib device playback;
+   * saves following NBlood conventions;
+   * LameDuke's original menus, drawn by game code.
+3. **Presentation hooks** in the shared classic renderer and Polymost,
+   mode-gated:
+   * the tile-572 water reflection, as intended (R13);
+   * the dynamic tile-49 lava upload;
+   * tile-570/1408 camera targets;
+   * heightmaps and the 1994 parallax types;
+   * per-view sprite appearance.
+
+   Then interpolation and independent FPS through the shared
+   infrastructure (milestone 6).
+4. **Retire the standalone tree** once the module reaches parity.
+5. **Later:** DEF and texture replacement, then Mapster32 v5 support.
+
+The earlier milestone plan for the standalone engine (5c follow-ups,
+POLYMOST_PLAN's adapter seam) is superseded where it assumed a separate
+engine. Polymost comes from the shared renderer directly, with the
+LameDuke effect hooks above.
+
 ## Engineering philosophy (2026-11-30)
 
 LameDuke is developed as a fourth officially supported game in NBlood,
