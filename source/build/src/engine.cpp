@@ -4780,12 +4780,13 @@ static void classicDrawHeightmap_19941230(int bunch, int sectnum)
     if (!texture || !heights)
         return;
 
-    auto const *palette = palookup[sec.floorpal] ? palookup[sec.floorpal] : palookup[0];
+    auto const *palette = palookup[globalpal] ? palookup[globalpal] : palookup[0];
     double const vertical = 8.0 * xdimenscale / viewingrange;
     double const horizontal = double(viewingrange) / (65536.0 * halfxdimen);
     double const cosine = cosglobalang / 16384.0, sine = singlobalang / 16384.0;
     double const eyeX = globalposx, eyeY = globalposy;
     double const base = double(sec.floorz) - globalposz;
+    bool const historical = classicProjection_19941230();
 
     for (int scan = bunchfirst[bunch]; scan >= 0; scan = bunchp2[scan])
     {
@@ -4802,13 +4803,14 @@ static void classicDrawHeightmap_19941230(int bunch, int sectnum)
             if (top >= bottom)
                 continue;
 
-            double const lateral = (x + .5 - halfxdimen) * horizontal;
+            double const lateral = (x + (historical ? 0. : .5) - halfxdimen) * horizontal;
             double const rayX = cosine - sine * lateral, rayY = sine + cosine * lateral;
             double const denominator = rayX * edgeY - rayY * edgeX;
             if (denominator == 0)
                 continue;
             double const exit = edgeCross / denominator;
-            double entry = 1.0;
+            double entry = historical ? 5. / 64. : 1.;
+            int entryWall = -1;
             if (exit <= entry)
                 continue;
 
@@ -4827,21 +4829,50 @@ static void classicDrawHeightmap_19941230(int bunch, int sectnum)
                 double const along = (px * rayY - py * rayX) / cross;
                 double const depth = (px * dy - py * dx) / cross;
                 if (along >= 0 && along < 1 && depth > entry && depth < exit - .001)
+                {
                     entry = depth;
+                    entryWall = w;
+                }
+            }
+
+            double sampleDepth = entry + .0001;
+            if (historical && entryWall >= 0)
+            {
+                // Grouvline seeds its first texel from the preceding wall's
+                // interpolated reciprocal depth. At a portal on a cell edge
+                // this can select the cell just before the geometric entry.
+                auto const &p = wall[entryWall];
+                auto const &q = wall[p.point2];
+                int x1, y1, x2, y2;
+                if (get_screen_coords(get_rel_coords(q.x - globalposx, q.y - globalposy),
+                                      get_rel_coords(p.x - globalposx, p.y - globalposy), &x1, &y1, &x2, &y2)
+                    && y1 > 0 && y2 > 0 && x >= x1 && x <= x2)
+                {
+                    constexpr int reciprocalScale = 1 << 27;
+                    int const start = reciprocalScale / (y1 >> 8);
+                    int const advance = (reciprocalScale / (y2 >> 8) - start) / (x2 - x1 + 1);
+                    int const reciprocal = (start + (x - x1) * advance) >> 6;
+                    if (reciprocal > 0)
+                    {
+                        double const seed = (reciprocalScale / reciprocal + 1) / 64.;
+                        if (fabs(seed - entry) < 16.)
+                            sampleDepth = seed;
+                    }
+                }
             }
 
             double const advanceX = rayX ? 16.0 / fabs(rayX) : HUGE_VAL;
             double const advanceY = rayY ? 16.0 / fabs(rayY) : HUGE_VAL;
             int const stepX = rayX < 0 ? -1 : 1, stepY = rayY < 0 ? -1 : 1;
-            int cellX = int(floor((eyeX + rayX * (entry + .0001)) / 16.0));
-            int cellY = int(floor((eyeY + rayY * (entry + .0001)) / 16.0));
+            int cellX = int(floor((eyeX + rayX * sampleDepth) / 16.0));
+            int cellY = int(floor((eyeY + rayY * sampleDepth) / 16.0));
             double nextX = rayX ? ((cellX + (stepX > 0)) * 16.0 - eyeX) / rayX : HUGE_VAL;
             double nextY = rayY ? ((cellY + (stepY > 0)) * 16.0 - eyeY) / rayY : HUGE_VAL;
 
             int const shade = getpalookup(int(entry * globalvisibility / 65536.0), sec.floorshade);
             while (entry < exit && top < bottom)
             {
-                double const end = min(exit, min(nextX, nextY));
+                double const end = max(entry, min(exit, min(nextX, nextY)));
                 unsigned const offset = ((cellX & 63) << 6) | (cellY & 63);
                 double const z = base - (heights[offset] << 8);
                 int const edgeY = int(clamp(globalhoriz + z * vertical / (z < 0 ? entry : max(entry, end)),
@@ -4878,11 +4909,7 @@ static void classicDrawBunches(int32_t bunch)
         andwstat2 &= wallmost(dplc,z,sectnum,(uint8_t)1);
     }
 
-    bool const heightmap = enginecompatibilitymode == ENGINE_19941230 && sectorheightmaptile[sectnum] >= 0
-        && (unsigned)sec->floorpicnum < MAXTILES && tilesiz[sec->floorpicnum].x > 0
-        && tilesiz[sec->floorpicnum].y > 0 && tilesiz[sec->floorpicnum].x * tilesiz[sec->floorpicnum].y >= 4096
-        && (unsigned)sectorheightmaptile[sectnum] < MAXTILES
-        && tilesiz[sectorheightmaptile[sectnum]].x == 64 && tilesiz[sectorheightmaptile[sectnum]].y == 64;
+    bool const heightmap = validHeightmapTiles_19941230(sectnum);
 
     if (heightmap && halfxdimen > 0)
         classicDrawHeightmap_19941230(bunch, sectnum);
@@ -4983,6 +5010,10 @@ static void classicDrawBunches(int32_t bunch)
         }
     }
 
+
+    // V5 grouvline inherits the palette left by the preceding bunch's walls.
+    if (enginecompatibilitymode == ENGINE_19941230)
+        globalpal = sec->floorpal;
 
     //DRAW WALLS SECTION!
     for (z=bunchfirst[bunch]; z>=0; z=bunchp2[z])
@@ -12049,17 +12080,19 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
                 v5sect.extra         = B_LITTLE16(v5sect.extra);
 
                 convertv5sectv6(&v5sect, &v6sect);
-                convertv6sectv7(&v6sect, &sector[i]);
                 if (v5board)
                 {
                     uint8_t const ceilingHeight = v5sect.ceilingstat & 2;
                     uint8_t const floorHeight = v5sect.floorstat & 2;
                     v5board->sectors[i] = {v5sect.ceilingheinum, v5sect.floorheinum, ceilingHeight, floorHeight,
                                            int16_t(v5sect.wallptr), int16_t(v5sect.wallnum)};
-                    sector[i].ceilingstat = uint8_t(v5sect.ceilingstat) & ~2u;
-                    sector[i].floorstat = uint8_t(v5sect.floorstat) & ~2u;
-                    sector[i].ceilingheinum = sector[i].floorheinum = 0;
+                    // The modern converter scales heinum when the slope bit is set.
+                    // Keep the historical flag and tile exclusively in the sidecar.
+                    v6sect.ceilingstat = uint8_t(v5sect.ceilingstat) & ~2u;
+                    v6sect.floorstat = uint8_t(v5sect.floorstat) & ~2u;
+                    v6sect.ceilingheinum = v6sect.floorheinum = 0;
                 }
+                convertv6sectv7(&v6sect, &sector[i]);
             }
             break;
         }
@@ -12287,16 +12320,127 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
 }
 
 
+static bool validateBoardV5(v5board_t const &board, int16_t startSector, char *error, size_t errorSize)
+{
+    auto const invalid = [&](char const *object, int index, char const *field, int value) {
+        Bsnprintf(error, errorSize, "V5 cannot store %s[%d].%s = %d.", object, index, field, value);
+        return false;
+    };
+
+    if ((unsigned)numsectors > V5_MAXSECTORS)
+        return invalid("board", 0, "numsectors (limit 1024)", numsectors);
+    if ((unsigned)numwalls > V5_MAXWALLS)
+        return invalid("board", 0, "numwalls (limit 8192)", numwalls);
+    if ((unsigned)Numsprites > V5_MAXSPRITES)
+        return invalid("board", 0, "numsprites (limit 4096)", Numsprites);
+    if (startSector < -1 || startSector >= numsectors)
+        return invalid("board", 0, "startsectnum", startSector);
+
+    bool const indexed = board.hasIndexedData();
+    if (indexed && board.sectors.size() != (size_t)numsectors)
+        return invalid("board", 0, "numsectors (historical fields depend on sector indices)", numsectors);
+    if (indexed && board.walls.size() != (size_t)numwalls)
+        return invalid("board", 0, "numwalls (historical fields depend on wall indices)", numwalls);
+
+    for (int i = 0; i < numsectors; ++i)
+    {
+        auto const &s = sector[i];
+#define V5_CHECK(object, field, valid) if (!(valid)) return invalid(object, i, #field, s.field)
+        V5_CHECK("sector", wallptr, s.wallptr >= 0 && s.wallptr <= numwalls);
+        V5_CHECK("sector", wallnum, s.wallnum >= 0 && s.wallnum <= numwalls - s.wallptr);
+        V5_CHECK("sector", ceilingstat, !(s.ceilingstat & ~V5_SECTOR_STAT_MASK));
+        V5_CHECK("sector", floorstat, !(s.floorstat & ~V5_SECTOR_STAT_MASK));
+        V5_CHECK("sector", ceilingheinum, s.ceilingheinum == 0);
+        V5_CHECK("sector", floorheinum, s.floorheinum == 0);
+        V5_CHECK("sector", ceilingpicnum, (unsigned)s.ceilingpicnum < V5_MAXTILES);
+        V5_CHECK("sector", floorpicnum, (unsigned)s.floorpicnum < V5_MAXTILES);
+        V5_CHECK("sector", fogpal, s.fogpal == 0);
+#ifdef NEW_MAP_FORMAT
+        V5_CHECK("sector", ceilingbunch, s.ceilingbunch == -1);
+        V5_CHECK("sector", floorbunch, s.floorbunch == -1);
+#endif
+        if (indexed)
+        {
+            auto const &old = board.sectors[i];
+            V5_CHECK("sector", wallptr, s.wallptr == old.wallptr);
+            V5_CHECK("sector", wallnum, s.wallnum == old.wallnum);
+            if (old.ceilingheightmap && (unsigned)old.ceilingheinum >= V5_MAXTILES)
+                return invalid("sector", i, "ceiling heightmap tile", old.ceilingheinum);
+            if (old.floorheightmap && (unsigned)old.floorheinum >= V5_MAXTILES)
+                return invalid("sector", i, "floor heightmap tile", old.floorheinum);
+        }
+    }
+
+    for (int i = 0; i < numwalls; ++i)
+    {
+        auto const &s = wall[i];
+        V5_CHECK("wall", point2, (unsigned)s.point2 < (unsigned)numwalls);
+        V5_CHECK("wall", nextwall, s.nextwall >= -1 && s.nextwall < numwalls);
+        V5_CHECK("wall", nextsector, s.nextsector >= -1 && s.nextsector < numsectors);
+        V5_CHECK("wall", cstat, !(s.cstat & ~V5_WALL_CSTAT_MASK));
+        V5_CHECK("wall", picnum, (unsigned)s.picnum < V5_MAXTILES);
+        V5_CHECK("wall", overpicnum, s.overpicnum >= -1 && s.overpicnum < V5_MAXTILES);
+        V5_CHECK("wall", pal, s.pal == 0);
+#ifdef NEW_MAP_FORMAT
+        V5_CHECK("wall", blend, s.blend == 0);
+        V5_CHECK("wall", upwall, s.upwall == -1);
+        V5_CHECK("wall", dnwall, s.dnwall == -1);
+#endif
+        if (indexed)
+        {
+            auto const &old = board.walls[i];
+            V5_CHECK("wall", point2, s.point2 == old.point2);
+            if (old.nextwall < -1 || old.nextwall >= numwalls)
+                return invalid("wall", i, "nextwall2", old.nextwall);
+            if (old.nextsector < -1 || old.nextsector >= numsectors ||
+                ((old.nextwall == -1) != (old.nextsector == -1)))
+                return invalid("wall", i, "nextsector2", old.nextsector);
+            // Stock maps contain a literal (0,0) pair, as well as (-1,-1).
+            if (old.nextwall >= 0 && (old.nextwall != 0 || old.nextsector != 0))
+            {
+                auto const &target = sector[old.nextsector];
+                if (old.nextwall < target.wallptr || old.nextwall >= target.wallptr + target.wallnum)
+                    return invalid("wall", i, "nextwall2 (outside nextsector2)", old.nextwall);
+            }
+        }
+    }
+
+    int count = 0;
+    for (int i = 0; i < MAXSPRITES; ++i)
+    {
+        auto const &s = sprite[i];
+        if (s.statnum == MAXSTATUS)
+            continue;
+        ++count;
+        if (i >= V5_MAXSPRITES)
+            return invalid("sprite", i, "index", i);
+        V5_CHECK("sprite", statnum, (unsigned)s.statnum < MAXSTATUS);
+        V5_CHECK("sprite", sectnum, (unsigned)s.sectnum < (unsigned)numsectors);
+        V5_CHECK("sprite", cstat, v5SpriteCstatValid(s.cstat));
+        V5_CHECK("sprite", picnum, (unsigned)s.picnum < V5_MAXTILES);
+        V5_CHECK("sprite", pal, s.pal == 0);
+        V5_CHECK("sprite", clipdist, s.clipdist == 32);
+        V5_CHECK("sprite", xoffset, s.xoffset == 0);
+        V5_CHECK("sprite", yoffset, s.yoffset == 0);
+        V5_CHECK("sprite", blend, s.blend == 0);
+    }
+#undef V5_CHECK
+    return count == Numsprites || invalid("board", 0, "numsprites (active slot count differs)", Numsprites);
+}
+
 // Save the original v5 record layout, including fields without a modern Build equivalent.
 int32_t engineSaveBoardV5(const char *filename, const vec3_t *dapos, int16_t daang, int16_t dacursectnum,
-                          const v5board_t &v5board)
+                          const v5board_t &v5board, char *error, size_t errorSize)
 {
     Bassert(enginecompatibilitymode == ENGINE_19941230);
+
+    if (!validateBoardV5(v5board, dacursectnum, error, errorSize))
+        return -1;
 
     auto const fil = buildvfs_open_write(filename);
     if (fil == buildvfs_fd_invalid)
     {
-        LOG_F(ERROR, "Couldn't open file %s for writing: %s.", filename, strerror(errno));
+        Bsnprintf(error, errorSize, "Could not open v5 output %s: %s.", filename, strerror(errno));
         return -1;
     }
 
@@ -12317,10 +12461,11 @@ int32_t engineSaveBoardV5(const char *filename, const vec3_t *dapos, int16_t daa
     writeRecord(B_LITTLE16(dacursectnum));
     writeRecord(B_LITTLE16(numsectors));
 
+    bool const indexed = v5board.hasIndexedData();
     for (int i = 0; i < numsectors; ++i)
     {
         auto const &s = sector[i];
-        auto const v5 = i < (int)v5board.sectors.size() ? v5board.sectors[i] : v5board_t::sector_t{};
+        auto const v5 = indexed ? v5board.sectors[i] : v5board_t::sector_t{};
         sectortypev5 const record = {
             B_LITTLE16(s.wallptr), B_LITTLE16(s.wallnum),
             B_LITTLE16(s.ceilingpicnum), B_LITTLE16(s.floorpicnum),
@@ -12338,7 +12483,7 @@ int32_t engineSaveBoardV5(const char *filename, const vec3_t *dapos, int16_t daa
     for (int i = 0; i < numwalls; ++i)
     {
         auto const &w = wall[i];
-        auto const v5 = i < (int)v5board.walls.size() ? v5board.walls[i] : v5board_t::wall_t{-1, -1, -1};
+        auto const v5 = indexed ? v5board.walls[i] : v5board_t::wall_t{-1, -1, -1};
         walltypev5 const record = {
             B_LITTLE32(w.x), B_LITTLE32(w.y), B_LITTLE16(w.point2), B_LITTLE16(w.picnum), B_LITTLE16(w.overpicnum),
             w.shade, int16_t(B_LITTLE16(w.cstat)), char(w.xrepeat), char(w.yrepeat), char(w.xpanning), char(w.ypanning),
@@ -12374,7 +12519,7 @@ int32_t engineSaveBoardV5(const char *filename, const vec3_t *dapos, int16_t daa
 #endif
     if (!ok)
     {
-        LOG_F(ERROR, "Couldn't write v5 map %s.", filename);
+        Bsnprintf(error, errorSize, "Could not write v5 output %s.", filename);
         return -1;
     }
     return 0;
@@ -12760,8 +12905,9 @@ int32_t videoSetGameMode(char davidoption, int32_t daupscaledxdim, int32_t daups
 #ifdef USE_OPENGL
     if (nogl) dabpp = 8;
 #endif
-    daupscaledxdim = max(640, daupscaledxdim);
-    daupscaledydim = max(400, daupscaledydim);
+    bool const nativeV5Polymost = enginecompatibilitymode == ENGINE_19941230 && dabpp > 8;
+    daupscaledxdim = max(nativeV5Polymost ? 320 : 640, daupscaledxdim);
+    daupscaledydim = max(nativeV5Polymost ? 200 : 400, daupscaledydim);
 
     if (in3dmode() && videomodereset == 0 && (davidoption == fullscreen) && (r_displayindex == g_displayindex)
         && (xres == daupscaledxdim) && (yres == daupscaledydim) && (bpp == dabpp) && (upscalefactor == daupscalefactor))

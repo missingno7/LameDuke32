@@ -6,6 +6,7 @@
 // by Jonathon Fowler (jf@jonof.id.au)
 // by the EDuke32 team (development@voidpoint.com)
 
+#include "buildv5.h"
 #include "build.h"
 
 #include "baselayer.h"
@@ -952,7 +953,11 @@ CANCEL:
             {
                 keystatus[sc_Y] = keystatus[sc_Enter] = 0;
 
-                SaveBoard(NULL, M32_SB_ASKOV);
+                if (!SaveBoard(NULL, M32_SB_ASKOV) && engineUsesEarlyCompatibility())
+                {
+                    quitevent = 0;
+                    goto CANCEL;
+                }
 
                 break;
             }
@@ -1008,7 +1013,7 @@ void spriteoncfz(int32_t i, int32_t *czptr, int32_t *fzptr)
     getzsofslope(sprite[i].sectnum, sprite[i].x,sprite[i].y, czptr, fzptr);
     if ((sprite[i].cstat & CSTAT_SPRITE_ALIGNMENT) == CSTAT_SPRITE_ALIGNMENT_FLOOR)
         return;
-    if ((sprite[i].cstat & CSTAT_SPRITE_ALIGNMENT) == CSTAT_SPRITE_ALIGNMENT_SLOPE)
+    if (!engineUsesEarlyCompatibility() && (sprite[i].cstat & CSTAT_SPRITE_ALIGNMENT) == CSTAT_SPRITE_ALIGNMENT_SLOPE)
     {
         int32_t const heinum = spriteGetSlope(i);
         int32_t const ratio = divscale12(heinum, ksqrt(heinum*heinum+16777216));
@@ -1141,6 +1146,12 @@ static void handle_sprite_in_clipboard(int32_t i)
 {
     if (somethingintab == 3)
     {
+        if (engineUsesEarlyCompatibility() &&
+            ((unsigned)temppicnum >= V5_MAXTILES || !v5SpriteCstatValid(tempcstat) || tempblend || temppal))
+        {
+            message("Sprite clipboard contains properties that v5 boards cannot store.");
+            return;
+        }
         int32_t j, k;
 
         sprite[i].picnum = temppicnum;
@@ -1980,6 +1991,16 @@ static void mapinfofull_free(mapinfofull_t *mapinfo)
         Xfree(mapinfo->sprite);
 }
 
+static int editorWallLimit()
+{
+    return engineUsesEarlyCompatibility() ? V5_MAXWALLS : MAXWALLS;
+}
+
+static int editorSectorLimit()
+{
+    return engineUsesEarlyCompatibility() ? V5_MAXSECTORS : MAXSECTORS;
+}
+
 // restore map saved with backup_highlighted_map, also
 // frees mapinfo's sector, wall, (sprite) in any case.
 // return values:
@@ -1990,11 +2011,11 @@ static int32_t restore_highlighted_map(mapinfofull_t *mapinfo, int32_t forreal)
 {
     int32_t i, j, onumsectors=numsectors, newnumsectors, newnumwalls;
 
-    if (numsectors+mapinfo->numsectors>MAXSECTORS || numwalls+mapinfo->numwalls>MAXWALLS
+    if (numsectors+mapinfo->numsectors>editorSectorLimit() || numwalls+mapinfo->numwalls>editorWallLimit()
 #ifdef YAX_ENABLE
             || numyaxbunches+mapinfo->numyaxbunches > YAX_MAXBUNCHES
 #endif
-            || Numsprites+mapinfo->numsprites>MAXSPRITES)
+            || Numsprites+mapinfo->numsprites>(engineUsesEarlyCompatibility() ? V5_MAXSPRITES : MAXSPRITES))
     {
         mapinfofull_free(mapinfo);
         return -1;
@@ -2157,6 +2178,9 @@ void ovh_whiteoutgrab(int32_t restoreredwalls)
 
 static void duplicate_selected_sectors(void)
 {
+    if (!editorCanChangeTopology())
+        return;
+
     mapinfofull_t mapinfo;
     int32_t i, j, onumsectors;
 #ifdef YAX_ENABLE
@@ -2261,7 +2285,7 @@ static void duplicate_selected_sprites(void)
         if ((highlight[i]&0xc000) == 16384)
             k++;
 
-    if (Numsprites + k <= MAXSPRITES)
+    if (Numsprites + k <= (engineUsesEarlyCompatibility() ? V5_MAXSPRITES : MAXSPRITES))
     {
         for (i=0; i<highlightcnt; i++)
             if ((highlight[i]&0xc000) == 16384)
@@ -2401,12 +2425,23 @@ static int32_t insert_sprite_common(int32_t sectnum, int32_t dax, int32_t day)
 {
     int32_t i, j, k;
 
+    if (engineUsesEarlyCompatibility() && Numsprites >= V5_MAXSPRITES)
+    {
+        message("V5 sprite limit of %d reached.", V5_MAXSPRITES);
+        return -1;
+    }
+
     i = insertsprite(sectnum,0);
     if (i < 0)
         return -1;
 
     sprite[i].x = dax, sprite[i].y = day;
     sprite[i].cstat = defaultspritecstat;
+    if (engineUsesEarlyCompatibility() && !v5SpriteCstatValid(defaultspritecstat))
+    {
+        sprite[i].cstat = 0;
+        message("Default sprite flags replaced with v5-compatible flags.");
+    }
     sprite[i].shade = 0;
     sprite[i].pal = 0;
     sprite[i].xrepeat = 64, sprite[i].yrepeat = 64;
@@ -2426,7 +2461,8 @@ static int32_t insert_sprite_common(int32_t sectnum, int32_t dax, int32_t day)
             localartfreq[sprite[k].picnum]++;
 
     j = 0;
-    for (k=0; k<MAXUSERTILES; k++)
+    int const tileLimit = engineUsesEarlyCompatibility() ? V5_MAXTILES : MAXUSERTILES;
+    for (k=0; k<tileLimit; k++)
         if (localartfreq[k] > localartfreq[j])
             j = k;
 
@@ -2440,7 +2476,7 @@ static int32_t insert_sprite_common(int32_t sectnum, int32_t dax, int32_t day)
 
 void correct_sprite_yoffset(int32_t i)
 {
-    if (sprite[i].cstat & CSTAT_SPRITE_ALIGNMENT_FLOOR)
+    if (engineUsesEarlyCompatibility() || (sprite[i].cstat & CSTAT_SPRITE_ALIGNMENT_FLOOR))
         return;
     int32_t tileyofs = picanm[sprite[i].picnum].yofs;
     int32_t tileysiz = tilesiz[sprite[i].picnum].y;
@@ -2748,7 +2784,7 @@ static int32_t backup_drawn_walls(int32_t restore)
         {
             const int32_t nnumwalls = numwalls + ovh.bak_wallsdrawn;
 
-            if (nnumwalls < MAXWALLS)  // else, silently discard drawn walls
+            if (nnumwalls < editorWallLimit())  // else, discard drawn walls
             {
                 int32_t i;
 
@@ -2895,6 +2931,13 @@ static void sort_walls_geometrically(int16_t *wallist, int32_t nwalls)
 }
 #endif
 
+bool (*editorTopologyAllowed)() = nullptr;
+
+bool editorCanChangeTopology()
+{
+    return !engineUsesEarlyCompatibility() || !editorTopologyAllowed || editorTopologyAllowed();
+}
+
 void SetFirstWall(int32_t sectnum, int32_t wallnum, int32_t alsoynw)
 {
 #ifdef YAX_ENABLE
@@ -2909,6 +2952,9 @@ void SetFirstWall(int32_t sectnum, int32_t wallnum, int32_t alsoynw)
         message("Wall %d already first wall of sector %d", wallnum, sectnum);
         return;
     }
+
+    if (!editorCanChangeTopology())
+        return;
 
 #ifdef YAX_ENABLE
     if (alsoynw)
@@ -3100,6 +3146,10 @@ static void M32_MarkPointInsertion(int32_t thewall)
 //  N|(EXPECTED<<16) if inserted N points but EXPECTED walls were expected.
 static int32_t M32_InsertPoint(int32_t thewall, int32_t dax, int32_t day, int16_t onewnumwalls, int32_t *mapwallnum)
 {
+    if (engineUsesEarlyCompatibility() &&
+        (!editorCanChangeTopology() || max(numwalls, onewnumwalls) + 1 + (wall[thewall].nextwall >= 0) > editorWallLimit()))
+        return 0;
+
 #ifdef YAX_ENABLE
     int32_t nextw = wall[thewall].nextwall;
     int32_t i, j, k, m;
@@ -3481,6 +3531,8 @@ static void maybedeletewalls(int32_t dax, int32_t day)
 
             if (wall[i].x == POINT2(i).x && wall[i].y == POINT2(i).y)
             {
+                if (runi == 0 && !editorCanChangeTopology())
+                    goto end_after_dragging;
                 if (havedrawnwalls)
                 {
                     if (i==ovh.suckwall || (ovh.split && i==ovh.splitstartwall))
@@ -3627,6 +3679,9 @@ static void editorCycleGridSize()
 // Flip/mirror sector by Ed Coolidge
 extern void editorFlipHighlightedSectors(int about_x, int doMirror)
 {
+    if (highlightsectorcnt > 0 && !editorCanChangeTopology())
+        return;
+
 #ifdef YAX_ENABLE
     if (highlightsectorcnt > 0 && !hl_all_bunch_sectors_p())
     {
@@ -3949,7 +4004,7 @@ void overheadeditor(void)
                 sectorhighlight = -1;
         }
 
-        if ((unsigned)newnumwalls < MAXWALLS && newnumwalls >= numwalls)
+        if ((unsigned)newnumwalls < (unsigned)editorWallLimit() && newnumwalls >= numwalls)
         {
             // if we're in the process of drawing a wall, set the end point's coordinates
             dax = mousxplc;
@@ -4503,8 +4558,11 @@ skipinput:
             if ((pointhighlight&0xc000) == 16384)
             {
                 sprite[pointhighlight&16383].cstat ^= 1;
-                sprite[pointhighlight&16383].cstat &= ~256;
-                sprite[pointhighlight&16383].cstat |= ((sprite[pointhighlight&16383].cstat&1)<<8);
+                if (!engineUsesEarlyCompatibility())
+                {
+                    sprite[pointhighlight&16383].cstat &= ~256;
+                    sprite[pointhighlight&16383].cstat |= ((sprite[pointhighlight&16383].cstat&1)<<8);
+                }
                 asksave = 1;
             }
             else if (linehighlight >= 0)
@@ -4700,8 +4758,13 @@ rotate_hlsect_out:
 
                 if ((pointhighlight&0xc000) == 16384)
                 {
-                    sprite[pointhighlight&16383].cstat ^= 256;
-                    asksave = 1;
+                    if (engineUsesEarlyCompatibility())
+                        message("V5 sprites use the blocking bit for both movement and hitscan.");
+                    else
+                    {
+                        sprite[pointhighlight&16383].cstat ^= 256;
+                        asksave = 1;
+                    }
                 }
                 else if (linehighlight >= 0)
                 {
@@ -4780,6 +4843,11 @@ rotate_hlsect_out:
 #ifdef YAX_ENABLE
             else if (highlightsectorcnt > 0 && newnumwalls < 0)
             {
+                if (engineUsesEarlyCompatibility())
+                {
+                    message("Room over room is not supported by v5 boards.");
+                    goto end_yax;
+                }
                 ////////// YAX //////////
                 static const char *cfs[2] = {"ceiling", "floor"};
 
@@ -5047,6 +5115,11 @@ rotate_hlsect_out:
             }
             else if (highlightcnt > 0)
             {
+                if (engineUsesEarlyCompatibility())
+                {
+                    message("Room over room is not supported by v5 boards.");
+                    goto end_yax;
+                }
                 /// 'punch' wall loop through extension
 
                 int32_t loopstartwall = -1, numloopwalls, cf;
@@ -5576,6 +5649,14 @@ end_yax: ;
                                 if (ignore)
                                     continue;
 
+                                if (!editorCanChangeTopology())
+                                    goto end_autoredwall;
+                                if (engineUsesEarlyCompatibility() && k > editorWallLimit())
+                                {
+                                    message("Attaching the loop would exceed the v5 wall limit.");
+                                    goto end_autoredwall;
+                                }
+
                                 // done tracing one outer loop
 #ifdef YAX_ENABLE
                                 yax_getbunches(refsect, &refsectbn[0], &refsectbn[1]);
@@ -5600,6 +5681,11 @@ end_yax: ;
 
                                 if (refextcf >= 0)
                                 {
+                                    if (engineUsesEarlyCompatibility())
+                                    {
+                                        message("Room over room is not supported by v5 boards.");
+                                        goto end_autoredwall;
+                                    }
                                     int32_t refz = SECTORFLD(refsect,z, refextcf), tmpsect;
                                     int32_t neededzofs=0;
 
@@ -6050,6 +6136,15 @@ end_after_dragging:
                                 goto end_point_dragging;
                             }
 
+                            if (engineUsesEarlyCompatibility())
+                            {
+                                int const prev = lastwall(pointhighlight);
+                                auto const &next = POINT2(pointhighlight);
+                                if (((dax == next.x && day == next.y) ||
+                                     (prev >= 0 && dax == wall[prev].x && day == wall[prev].y)) &&
+                                    !editorCanChangeTopology())
+                                    goto end_point_dragging;
+                            }
                             dragpoint(pointhighlight,dax,day,2);
                             int wn = lastwall(pointhighlight);
                             bitmap_set(editwall, wn);
@@ -6333,6 +6428,13 @@ end_point_dragging:
         if (keystatus[sc_J])  // J (join sectors)
         {
             keystatus[sc_J] = 0;
+            if (highlightsectorcnt > 0 && eitherCTRL && engineUsesEarlyCompatibility())
+            {
+                message("Room over room is not supported by v5 boards.");
+                goto end_join_sectors;
+            }
+            if (!editorCanChangeTopology())
+                goto end_join_sectors;
 
             if (newnumwalls >= 0)
             {
@@ -7056,7 +7158,7 @@ end_join_sectors:
         {
             keystatus[sc_S] = 0;
 
-            if (linehighlight >= 0 && wall[linehighlight].nextwall == -1)
+            if (linehighlight >= 0 && wall[linehighlight].nextwall == -1 && editorCanChangeTopology())
             {
                 newnumwalls = whitelinescan(sectorofwall(linehighlight), linehighlight);
                 if (newnumwalls < numwalls)
@@ -7064,7 +7166,7 @@ end_join_sectors:
                     printmessage16("Can't make a sector out there.");
                     newnumwalls = -1;
                 }
-                else if (newnumwalls > MAXWALLS)
+                else if (newnumwalls > editorWallLimit())
                 {
                     printmessage16("Making new sector from inner loop would exceed wall limits.");
                     newnumwalls = -1;
@@ -7129,7 +7231,10 @@ end_join_sectors:
 // PK
                     if (prefixarg)
                     {
-                        sprite[i].picnum = prefixarg;
+                        if (engineUsesEarlyCompatibility() && (unsigned)prefixarg >= V5_MAXTILES)
+                            message("Sprite prefix tile exceeds the v5 tile limit.");
+                        else
+                            sprite[i].picnum = prefixarg;
                         sprite[i].xrepeat = sprite[i].yrepeat = 48;
                         prefixarg = 0;
                     }
@@ -7183,6 +7288,12 @@ end_join_sectors:
         if (keystatus[sc_Space] && !bad)
             message("Unable to create sectors in angled sideview mode.");
 
+        if (bad > 0 && circlewall >= 0 && !editorCanChangeTopology())
+        {
+            bad = 0;
+            keystatus[sc_Space] = 0;
+        }
+
         if (circlewall >= 0)
         {
             int32_t tempint1, tempint2;
@@ -7220,7 +7331,7 @@ end_join_sectors:
                 }
 
                 // XXX: Still too permissive for TROR insertion
-                goodtogo = (numwalls+(1+redw)*circlepoints <= MAXWALLS);
+                goodtogo = (numwalls+(1+redw)*circlepoints <= editorWallLimit());
 
                 if (bad > 0 && goodtogo)
                 {
@@ -7288,6 +7399,12 @@ end_circle_insertion:
             keystatus[sc_Space] = 0;
         }
 
+        if (bad > 0 && !editorCanChangeTopology())
+        {
+            bad = 0;
+            keystatus[sc_Space] = 0;
+        }
+
         if (bad > 0)   //Space bar test
         {
             keystatus[sc_Space] = 0;
@@ -7304,14 +7421,14 @@ end_circle_insertion:
         {
             if (newnumwalls < numwalls)  // starting wall drawing
             {
-                if (numwalls >= MAXWALLS-1)
+                if (numwalls >= editorWallLimit()-1)
                 {
                     // whatever we do, we will need at least two new walls
                     printmessage16("Can't start sector drawing: wall limit reached.");
                     goto end_space_handling;
                 }
 
-                if (numsectors >= MAXSECTORS)
+                if (numsectors >= editorSectorLimit())
                 {
                     printmessage16("Can't start sector drawing: sector limit reached.");
                     goto end_space_handling;
@@ -7332,7 +7449,7 @@ end_circle_insertion:
                 //if not back to first point
                 if (firstx != mousxplc || firsty != mousyplc)  //nextpoint
                 {
-                    if (newnumwalls>=MAXWALLS)
+                    if (newnumwalls>=editorWallLimit())
                     {
                         printmessage16("Inserting another point would exceed wall limit.");
                         goto end_space_handling;
@@ -7521,8 +7638,11 @@ check_next_sector: ;
                         sector[numsectors].extra = -1;
                         sector[numsectors].lotag = sector[numsectors].hitag = 0;
 
-                        setslope(numsectors, YAX_CEILING, 0);
-                        setslope(numsectors, YAX_FLOOR, 0);
+                        if (!engineUsesEarlyCompatibility())
+                        {
+                            setslope(numsectors, YAX_CEILING, 0);
+                            setslope(numsectors, YAX_FLOOR, 0);
+                        }
 
                         sector[numsectors].ceilingpal = sector[numsectors].floorpal = 0;
 #ifdef YAX_ENABLE
@@ -7576,7 +7696,13 @@ check_next_sector: ;
                     doSectorSplit = (loopnumofsector(ovh.splitsect,ovh.splitstartwall)
                                      == loopnumofsector(ovh.splitsect,splitendwall));
 
-                    if (expectedNumwalls > MAXWALLS)
+                    if (engineUsesEarlyCompatibility() && doSectorSplit && numsectors >= editorSectorLimit())
+                    {
+                        printmessage16("Splitting this sector would exceed the v5 sector limit.");
+                        goto end_space_handling;
+                    }
+
+                    if (expectedNumwalls > editorWallLimit())
                     {
                         printmessage16("%s would exceed wall limit.", bad==0 ?
                                        "Splitting sector" : "Joining sector loops");
@@ -7832,6 +7958,8 @@ end_space_handling:
             keystatus[sc_Enter] = 0;
             if (keystatus[sc_LeftShift] && keystatus[sc_LeftControl])  // LCtrl+LShift
             {
+                if (!editorCanChangeTopology())
+                    goto end_editor_enter;
 #ifdef YAX_ENABLE
                 if (numyaxbunches == 0 ||
                     (fade_editor_screen(-1), ask_if_sure("Really check all wall pointers in TROR map?", 0)))
@@ -7972,6 +8100,7 @@ end_batch_insert_points:
         else
             backspace_last = 0;
 
+end_editor_enter:
         if ((keystatus[sc_Delete]|keystatus[sc_D]) && eitherCTRL && numwalls > 0)  //sector delete
         {
             int32_t numdelsectors = 0;
@@ -7984,6 +8113,9 @@ end_batch_insert_points:
 #endif
             keystatus[sc_Delete] = 0;
             keystatus[sc_D] = 0;
+
+            if (!editorCanChangeTopology())
+                goto end_sector_delete;
 
             for (i=0; i<numsectors; i++)
             {
@@ -8071,6 +8203,7 @@ end_batch_insert_points:
             }
         }
 
+end_sector_delete:
         if ((keystatus[sc_Delete]|keystatus[sc_D]) && (pointhighlight >= 0))
         {
             if ((pointhighlight&0xc000) == 16384)   //Sprite Delete
@@ -8081,7 +8214,7 @@ end_batch_insert_points:
                 update_highlight();
                 asksave = 1;
             }
-            else if (eitherSHIFT|keystatus[sc_D])
+            else if ((eitherSHIFT|keystatus[sc_D]) && editorCanChangeTopology())
             {
                 deletewall(pointhighlight);
                 asksave = 1;
@@ -8096,7 +8229,7 @@ end_batch_insert_points:
                 duplicate_selected_sectors();
             else if (highlightcnt > 0)
                 duplicate_selected_sprites();
-            else if (linehighlight2 >= 0)
+            else if (linehighlight2 >= 0 && editorCanChangeTopology())
             {
                 int16_t onewnumwalls = newnumwalls;
                 int32_t wallis2sided = (wall[linehighlight2].nextwall>=0);
@@ -8107,7 +8240,7 @@ end_batch_insert_points:
                 {
                     message("Error backing up drawn walls (code %d)!", err);
                 }
-                else if (max(numwalls, onewnumwalls) >= MAXWALLS-wallis2sided)
+                else if (max(numwalls, onewnumwalls) >= editorWallLimit()-wallis2sided)
                 {
                     printmessage16("Inserting point would exceed wall limit.");
                 }
@@ -8296,7 +8429,7 @@ CANCEL:
                         int32_t bakstat=-1;
                         mapinfofull_t bakmap;
 
-                        if (highlightsectorcnt > 0)
+                        if (highlightsectorcnt > 0 && editorCanChangeTopology())
                             bakstat = backup_highlighted_map(&bakmap);
 
 //                        Bmemset(hlsectorbitmap, 0, sizeof(hlsectorbitmap));
@@ -8351,7 +8484,7 @@ CANCEL:
                         int32_t bakstat=-1, ret;
                         mapinfofull_t bakmap;
 
-                        if (highlightsectorcnt > 0)
+                        if (highlightsectorcnt > 0 && editorCanChangeTopology())
                             bakstat = backup_highlighted_map(&bakmap);
 
                         ret = LoadBoard(NULL, 4);
@@ -8368,7 +8501,10 @@ CANCEL:
 
                             if (bakstat==0)
                             {
-                                bakstat = restore_highlighted_map(&bakmap, 1);
+                                if (editorCanChangeTopology())
+                                    bakstat = restore_highlighted_map(&bakmap, 1);
+                                else
+                                    mapinfofull_free(&bakmap);
                                 if (bakstat == -1)
                                 {
                                     message("Can't copy highlighted portion of old map: limits exceeded.");
@@ -8513,8 +8649,12 @@ CANCEL:
 
                         int32_t corrupt = CheckMapCorruption(4, 0);
 
-                        if (ask_if_sure(corrupt<4?"Save changes?":"Map corrupt. Save changes?", 2+(corrupt>=4)))
-                            SaveBoard(NULL, M32_SB_ASKOV);
+                        if (ask_if_sure(corrupt<4?"Save changes?":"Map corrupt. Save changes?", 2+(corrupt>=4)) &&
+                            !SaveBoard(NULL, M32_SB_ASKOV) && engineUsesEarlyCompatibility())
+                        {
+                            quitevent = 0;
+                            goto CANCEL;
+                        }
 
                         while (keystatus[sc_Escape] || keystatus[sc_C])
                         {
@@ -8682,7 +8822,7 @@ static void SaveBoardAndPrintMessage(const char *fn)
     }
     else
     {
-        if (!saveboard_canceled)
+        if (!saveboard_canceled && !engineUsesEarlyCompatibility())
         {
             if (saveboard_fixedsprites)
                 message("^13SAVING BOARD FAILED (changed sectnums of %d sprites).",
@@ -8735,10 +8875,10 @@ const char *SaveBoard(const char *fn, uint32_t flags)
 #endif
 
     saveboard_savedtags = 0;
-    saveboard_fixedsprites = editorEventPreSaveMap();
+    saveboard_fixedsprites = engineUsesEarlyCompatibility() ? 0 : editorEventPreSaveMap();
 
     ret = saveboard(f, &startpos, startang, startsectnum);
-    if ((flags&M32_SB_NOEXT)==0)
+    if ((flags&M32_SB_NOEXT)==0 && (ret == 0 || !engineUsesEarlyCompatibility()))
     {
         editorEventSaveMap(f);
         saveboard_savedtags = !taglab_save(f);
@@ -10459,7 +10599,7 @@ static int16_t whitelinescan(int16_t sucksect, int16_t dalinehighlight)
     int32_t i, j, k;
     int16_t tnewnumwalls;
 
-    if (numsectors >= MAXSECTORS)
+    if (numsectors >= editorSectorLimit())
         return MAXWALLS+1;
 
     Bmemcpy(&sector[numsectors], &sector[sucksect], sizeof(sectortype));
@@ -10470,7 +10610,7 @@ static int16_t whitelinescan(int16_t sucksect, int16_t dalinehighlight)
     tnewnumwalls = numwalls;
     do
     {
-        if (tnewnumwalls >= MAXWALLS)
+        if (tnewnumwalls >= editorWallLimit())
             return MAXWALLS+1;
 
         j = lastwall(i);
@@ -10637,6 +10777,7 @@ void printcoords16(int32_t posxe, int32_t posye, int16_t ange)
 {
     char snotbuf[128];
     int32_t i, m;
+    bool const v5 = engineUsesEarlyCompatibility();
     int32_t v8 = (numsectors > MAXSECTORSV7 || numwalls > MAXWALLSV7 ||
                   Numsprites > MAXSPRITESV7 || numyaxbunches > 0);
 #if M32_UNDO
@@ -10661,7 +10802,7 @@ void printcoords16(int32_t posxe, int32_t posye, int16_t ange)
     if (highlightcnt<=0 && highlightsectorcnt<=0)
     {
         m = Bsprintf(snotbuf,"%d/%d %s. %d",
-                     numsectors, v8?MAXSECTORSV8:MAXSECTORSV7,
+                     numsectors, v5 ? V5_MAXSECTORS : v8 ? MAXSECTORSV8 : MAXSECTORSV7,
                      numyaxbunches>0 ? "SEC":"sec", numwalls);
         if (numyaxbunches > 0)
         {
@@ -10676,12 +10817,12 @@ void printcoords16(int32_t posxe, int32_t posye, int16_t ange)
         {
             if (xdim >= 800)
                 Bsprintf(&snotbuf[m], "/%d wal. %d/%d spr.",
-                         v8?MAXWALLSV8:MAXWALLSV7, Numsprites,
-                         v8?MAXSPRITESV8:MAXSPRITESV7);
+                         v5 ? V5_MAXWALLS : v8 ? MAXWALLSV8 : MAXWALLSV7, Numsprites,
+                         v5 ? V5_MAXSPRITES : v8 ? MAXSPRITESV8 : MAXSPRITESV7);
             else
                 Bsprintf(&snotbuf[m], "/%dk wal. %d/%dk spr.",
-                         (v8?MAXWALLSV8:MAXWALLSV7)/1000, Numsprites,
-                         (v8?MAXSPRITESV8:MAXSPRITESV7)/1000);
+                         (v5 ? V5_MAXWALLS : v8 ? MAXWALLSV8 : MAXWALLSV7)/1000, Numsprites,
+                         (v5 ? V5_MAXSPRITES : v8 ? MAXSPRITESV8 : MAXSPRITESV7)/1000);
         }
     }
     else
@@ -10768,7 +10909,8 @@ void showsectordata(int16_t sectnum, int16_t small)
     DOPRINT(64, "Shade byte: %d", TrackerCast(sec->ceilingshade));
     DOPRINT(72, "Z-coordinate: %d", TrackerCast(sec->ceilingz));
     DOPRINT(80, "Tile number: %d", TrackerCast(sec->ceilingpicnum));
-    DOPRINT(88, "Ceiling heinum: %d", TrackerCast(sec->ceilingheinum));
+    if (!engineUsesEarlyCompatibility())
+        DOPRINT(88, "Ceiling heinum: %d", TrackerCast(sec->ceilingheinum));
     DOPRINT(96, "Palookup number: %d", TrackerCast(sec->ceilingpal));
 #ifdef YAX_ENABLE
     DOPRINT(104, "Bunch number: %d", yax_getbunch(sectnum, YAX_CEILING));
@@ -10789,7 +10931,8 @@ void showsectordata(int16_t sectnum, int16_t small)
     DOPRINT(64, "Shade byte: %d", TrackerCast(sec->floorshade));
     DOPRINT(72, "Z-coordinate: %d", TrackerCast(sec->floorz));
     DOPRINT(80, "Tile number: %d", TrackerCast(sec->floorpicnum));
-    DOPRINT(88, "Floor heinum: %d", TrackerCast(sec->floorheinum));
+    if (!engineUsesEarlyCompatibility())
+        DOPRINT(88, "Floor heinum: %d", TrackerCast(sec->floorheinum));
     DOPRINT(96, "Palookup number: %d", TrackerCast(sec->floorpal));
 #ifdef YAX_ENABLE
     DOPRINT(104, "Bunch number: %d", yax_getbunch(sectnum, YAX_FLOOR));
@@ -11309,12 +11452,14 @@ void test_map(int32_t mode)
         }
         Bstrcat(fullparam, param);
 
-        editorEventPreSaveMap();
+        if (!engineUsesEarlyCompatibility())
+            editorEventPreSaveMap();
         int const saved = mode ? saveboard(PLAYTEST_MAPNAME, &startpos, startang, startsectnum)
                                : saveboard(PLAYTEST_MAPNAME, &pos, ang, cursectnum);
         if (saved != 0)
         {
-            message("Could not save " PLAYTEST_MAPNAME ".");
+            if (!engineUsesEarlyCompatibility())
+                message("Could not save " PLAYTEST_MAPNAME ".");
             Xfree(fullparam);
             return;
         }

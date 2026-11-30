@@ -1575,7 +1575,7 @@ endif
 
 define OBJECTRULES
 
-include $(wildcard $(addprefix $($1_obj)/,$(addsuffix .d,$(basename $($1_objs) $($1_game_objs) $($1_editor_objs) $($1_tools_objs)))))
+include $(wildcard $(addprefix $($1_obj)/,$(addsuffix .d,$(basename $($1_objs) $($1_game_objs) $($1_editor_objs) $($1_common_editor_objs) $($1_tools_objs)))))
 
 $$($1_obj)/%.$$o: $$($1_src)/%.nasm | $$($1_obj)
 	$$(COMPILE_STATUS)

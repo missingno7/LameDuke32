@@ -24,6 +24,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 // I got a 3-4 fps gain by inlining these...
 
 #include "compat.h"
+#include "buildv5.h"
 #include "m32script.h"
 #include "m32def.h"
 #ifdef POLYMER
@@ -38,12 +39,70 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 /// This file is #included into other files, so don't define variables here!
 
 
+static bool VM_V5WallValue(int label, int value)
+{
+    switch (label)
+    {
+        case WALL_POINT2: return false;
+        case WALL_NEXTWALL: return value >= -1 && value < numwalls;
+        case WALL_NEXTSECTOR: return value >= -1 && value < numsectors;
+        case WALL_CSTAT: return !(value & ~V5_WALL_CSTAT_MASK);
+        case WALL_PICNUM: return (unsigned)value < V5_MAXTILES;
+        case WALL_OVERPICNUM: return value >= -1 && value < V5_MAXTILES;
+        case WALL_PAL: return value == 0;
+        case WALL_SHADE: return value >= INT8_MIN && value <= INT8_MAX;
+        case WALL_XREPEAT: case WALL_YREPEAT: case WALL_XPANNING: case WALL_YPANNING:
+            return (unsigned)value <= UINT8_MAX;
+        case WALL_LOTAG: case WALL_HITAG: case WALL_EXTRA:
+            return value >= INT16_MIN && value <= INT16_MAX;
+        default: return true;
+    }
+}
+
+static bool VM_V5SectorValue(int label, int value)
+{
+    switch (label)
+    {
+        case SECTOR_WALLPTR: case SECTOR_WALLNUM: return false;
+        case SECTOR_CEILINGSTAT: case SECTOR_FLOORSTAT: return !(value & ~V5_SECTOR_STAT_MASK);
+        case SECTOR_CEILINGPICNUM: case SECTOR_FLOORPICNUM: return (unsigned)value < V5_MAXTILES;
+        case SECTOR_FOGPAL: return value == 0;
+        case SECTOR_CEILINGSHADE: case SECTOR_FLOORSHADE: return value >= INT8_MIN && value <= INT8_MAX;
+        case SECTOR_CEILINGPAL: case SECTOR_FLOORPAL: case SECTOR_VISIBILITY:
+        case SECTOR_CEILINGXPANNING: case SECTOR_CEILINGYPANNING: case SECTOR_FLOORXPANNING: case SECTOR_FLOORYPANNING:
+            return (unsigned)value <= UINT8_MAX;
+        case SECTOR_LOTAG: case SECTOR_HITAG: case SECTOR_EXTRA:
+            return value >= INT16_MIN && value <= INT16_MAX;
+        default: return true;
+    }
+}
+
+static bool VM_V5SpriteValue(int label, int value)
+{
+    switch (label)
+    {
+        case SPRITE_CSTAT: return v5SpriteCstatValid(value);
+        case SPRITE_PICNUM: return (unsigned)value < V5_MAXTILES;
+        case SPRITE_PAL: case SPRITE_BLEND: case SPRITE_XOFFSET: case SPRITE_YOFFSET:
+            return value == 0;
+        case SPRITE_CLIPDIST: return value == 32;
+        case SPRITE_SHADE: return value >= INT8_MIN && value <= INT8_MAX;
+        case SPRITE_XREPEAT: case SPRITE_YREPEAT: return (unsigned)value <= UINT8_MAX;
+        case SPRITE_SECTNUM: return (unsigned)value < (unsigned)numsectors;
+        case SPRITE_STATNUM: return (unsigned)value < MAXSTATUS;
+        case SPRITE_OWNER: case SPRITE_XVEL: case SPRITE_YVEL: case SPRITE_ZVEL:
+        case SPRITE_LOTAG: case SPRITE_HITAG: case SPRITE_EXTRA:
+            return value >= INT16_MIN && value <= INT16_MAX;
+        default: return true;
+    }
+}
+
 static int32_t __fastcall VM_AccessWall(int32_t how, int32_t lVar1, int32_t labelNum, int32_t lVar2)
 {
     int32_t lValue;
     int32_t i = (how&ACCESS_USEVARS) ? Gv_GetVar(lVar1) : lVar1;
 
-    if (!m32_script_expertmode && (i<0 || i >= numwalls))
+    if ((!m32_script_expertmode || engineUsesEarlyCompatibility()) && (i<0 || i >= numwalls))
         goto badwall;
 
     if (how&ACCESS_SET)
@@ -52,6 +111,12 @@ static int32_t __fastcall VM_AccessWall(int32_t how, int32_t lVar1, int32_t labe
             goto readonly;
 
         lValue = (how&ACCESS_USEVARS) ? Gv_GetVar(lVar2) : lVar2;
+
+        if (engineUsesEarlyCompatibility() && !VM_V5WallValue(labelNum, lValue))
+        {
+            M32_ERROR("V5 cannot store wall[%d].%s = %d.", i, WallLabels[labelNum].name, lValue);
+            return -1;
+        }
 
         asksave = 1;
 
@@ -156,13 +221,24 @@ yax_readonly:
 static int32_t __fastcall VM_AccessSector(int32_t how, int32_t lVar1, int32_t labelNum, int32_t lVar2)
 {
     int32_t lValue;
-    int32_t i = (how&ACCESS_USEVARS) ? sprite[vm.spriteNum].sectnum : lVar1;
+    int32_t i = lVar1;
+    if (how&ACCESS_USEVARS)
+    {
+        if (lVar1 == M32_THISACTOR_VAR_ID)
+            i = (unsigned)vm.spriteNum < MAXSPRITES ? sprite[vm.spriteNum].sectnum : -1;
+        else
+            i = Gv_GetVar(lVar1);
+    }
 
-    if ((how&ACCESS_USEVARS) && lVar1 != M32_THISACTOR_VAR_ID)
-        i = Gv_GetVar(lVar1);
-
-    if (!m32_script_expertmode && (i<0 || i >= numsectors))
+    if ((!m32_script_expertmode || engineUsesEarlyCompatibility()) && (i<0 || i >= numsectors))
         goto badsector;
+
+    if (engineUsesEarlyCompatibility() &&
+        (labelNum == SECTOR_CEILINGSLOPE || labelNum == SECTOR_FLOORSLOPE))
+    {
+        M32_ERROR("%s", V5_SLOPE_MESSAGE);
+        return -1;
+    }
 
     if (how&ACCESS_SET)
     {
@@ -170,6 +246,12 @@ static int32_t __fastcall VM_AccessSector(int32_t how, int32_t lVar1, int32_t la
             goto readonly;
 
         lValue = (how&ACCESS_USEVARS) ? Gv_GetVar(lVar2) : lVar2;
+
+        if (engineUsesEarlyCompatibility() && !VM_V5SectorValue(labelNum, lValue))
+        {
+            M32_ERROR("V5 cannot store sector[%d].%s = %d.", i, SectorLabels[labelNum].name, lValue);
+            return -1;
+        }
 
         asksave = 1;
 
@@ -284,7 +366,7 @@ static int32_t __fastcall VM_AccessSprite(int32_t how, int32_t lVar1, int32_t la
     if ((how&ACCESS_USEVARS) && lVar1 != M32_THISACTOR_VAR_ID)
         i = Gv_GetVar(lVar1);
 
-    if ((unsigned)i >= MAXSPRITES)
+    if ((unsigned)i >= (engineUsesEarlyCompatibility() ? V5_MAXSPRITES : MAXSPRITES))
         goto badsprite;
 
     if (how&ACCESS_SET)
@@ -293,6 +375,12 @@ static int32_t __fastcall VM_AccessSprite(int32_t how, int32_t lVar1, int32_t la
             goto readonly;
 
         lValue = (how&ACCESS_USEVARS) ? Gv_GetVar(lVar2) : lVar2;
+
+        if (engineUsesEarlyCompatibility() && !VM_V5SpriteValue(labelNum, lValue))
+        {
+            M32_ERROR("V5 cannot store sprite[%d].%s = %d.", i, SpriteLabels[labelNum].name, lValue);
+            return -1;
+        }
 
         asksave = 1;
 

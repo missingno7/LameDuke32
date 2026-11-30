@@ -6,12 +6,14 @@ import struct
 import subprocess
 import tempfile
 
+from render_fixtures import board
 from run_map_sweep import MAPS
 
 
-def roundtrip(exe, source, original):
+def roundtrip(exe, source, original, guard_checks=False):
     outputs = [source.with_name(f"{source.stem}-{phase}.map") for phase in ("clean", "moved", "restored")]
-    run = subprocess.run([exe, "--roundtrip", source.name, *(p.name for p in outputs)],
+    mode = "--guard-roundtrip" if guard_checks else "--roundtrip"
+    run = subprocess.run([exe, mode, source.name, *(p.name for p in outputs)],
                          cwd=source.parent, capture_output=True, text=True, timeout=30)
     version, = struct.unpack_from("<I", original)
     if version == 4 and source.name.upper() in ("L9.MAP", "M8.MAP"):
@@ -75,10 +77,22 @@ def main():
         if not failures:
             print(f"{fixture.name}: {status}, including nonempty extras and opaque trailer")
 
+        # The floor heightmap and alternate neighbor are disk-only fields.
+        fixture = root / "V5-guards.MAP"
+        guarded = bytearray(board(heightmap=True, rotations=True))
+        first_wall = 24 + 37
+        guarded[22 + 30] = 255  # unsigned sector visibility
+        struct.pack_into("<hh", guarded, first_wall + 25, 0, 1)
+        fixture.write_bytes(guarded)
+        status, failures = roundtrip(exe, fixture, guarded, guard_checks=True)
+        failed.extend(failures)
+        if not failures:
+            print(f"{fixture.name}: {status}, after rejected keys, VM edits and save")
+
     for failure in failed:
         print(failure)
     print(f"{passed} shipped v5 maps passed, {len(failed)} failures")
-    return bool(failed) or not passed
+    return bool(failed) or passed != 29
 
 
 if __name__ == "__main__":
