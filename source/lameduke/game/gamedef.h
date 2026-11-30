@@ -2,7 +2,7 @@
 #define GAMEDEF_H
 
 #include "records.h"
-#include "ld_con_metadata.h"
+#include "ld_con_ref.h"
 
 #define MAXTILES 4096
 #define MAXSPRITES 4096
@@ -41,15 +41,12 @@ extern char *textptr;
 extern char *label;
 extern long labelcnt, *labelcode, *scriptptr;
 extern long script[];
-extern long *actorscrptr[MAXTILES];
 extern unsigned char warning, error;
 extern char *last_used_text;
 extern short line_number, total_lines, hit_sprite;
-extern long *parsing_actor;
 extern char parsing_state;
 extern signed char brace_depth;
 extern char *sound_names[39];
-extern long *insptr;
 extern char killit_flag;
 extern short cached_cansee;
 extern unsigned char checking_ifelse;
@@ -60,7 +57,7 @@ extern unsigned long syncbits[];
 
 extern void *bootleg_cache_alloc(long size);
 extern void bootleg_cache_pop(void);
-/* Old-style declarations: GAMEDEF passes these arguments default-promoted (the oracle loads *insptr as a
+/* Old-style declarations: GAMEDEF passes these arguments default-promoted (the oracle loads an operand as a
    long for shoot/spawn/addweapon and computes EGS arguments in 32 bits without narrowing). */
 extern void hitscan();
 extern short getangle();

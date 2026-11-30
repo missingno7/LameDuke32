@@ -306,7 +306,7 @@ char parsecommand(void)
         return 0;
 
     case CON_STATE:
-        if (!parsing_actor && !parsing_state) {
+        if (!ld_con_compiling_actor && !parsing_state) {
             getlabel();
             scriptptr--;
             con_label(labelcnt, (long)scriptptr, con_reference(scriptptr));
@@ -373,7 +373,7 @@ char parsecommand(void)
         return 1;
 
     case CON_MOVE:
-        if (parsing_actor || parsing_state) {
+        if (ld_con_compiling_actor || parsing_state) {
             transnum();
             i = 0;
             flags_type = con_scalar;
@@ -495,7 +495,7 @@ char parsecommand(void)
         return 0;
 
     case CON_ACTION:
-        if (parsing_actor || parsing_state) {
+        if (ld_con_compiling_actor || parsing_state) {
             transnum();
             return 0;
         }
@@ -525,18 +525,22 @@ char parsecommand(void)
             printf("  * ERROR!(L%ld) Found 'actor' within 'state'.\n", (long)line_number);
             error++;
         }
-        if (parsing_actor) {
+        if (ld_con_compiling_actor) {
             printf("  * ERROR!(L%ld) Found 'actor' within 'actor'.\n", (long)line_number);
             error++;
         }
         scriptptr--;
-        parsing_actor = scriptptr;
+        ld_con_compiling_actor = con_index(scriptptr, 0) + 1;
         brace_depth = 0;
         transnum();
         scriptptr--;
-        actorscrptr[*scriptptr] = parsing_actor;
+        if ((unsigned long)*scriptptr >= LD_CON_ACTOR_TILES)
+            ld_fatal("CON actor tile is outside the tile table");
+        if (!ld_con_ref_fits(ld_con_compiling_actor, 4))
+            ld_fatal("CON actor header is outside the script buffer");
+        ld_con_actor_roots[*scriptptr] = ld_con_compiling_actor;
         for (j = 0; j < 4; j++)
-            con_store(parsing_actor+j, 0, con_scalar);
+            con_store(script + (ld_con_compiling_actor - 1) + j, 0, con_scalar);
         for (i = 0; i < 4; i++) {
             if (i == 3) {
                 /* Compiler-steered: reuse i for the move flags in the final actor slot. */
@@ -557,7 +561,7 @@ char parsecommand(void)
                 break;
             }
             transnum();
-            con_copy(parsing_actor+i, scriptptr-1);
+            con_copy(script + (ld_con_compiling_actor - 1) + i, scriptptr-1);
         }
         checking_ifelse = 0;
         return 0;
@@ -638,7 +642,7 @@ char parsecommand(void)
         return 0;
 
     case CON_ENDA:
-        if (!parsing_actor) {
+        if (!ld_con_compiling_actor) {
             printf("  * ERROR!(L%ld) Found 'aend' without defining 'actor'.\n", (long)line_number);
             error++;
             break;
@@ -652,7 +656,7 @@ char parsecommand(void)
             error++;
             break;
         }
-        parsing_actor = 0;
+        ld_con_compiling_actor = LD_CON_NULL;
         break;
 
     case -1:
@@ -691,7 +695,7 @@ void loadefs(void)
         last_used_text = textptr + fs - 2;
         *last_used_text = 0;
         puts("    Compiling...");
-        fill_dwords(actorscrptr, 0, MAXTILES);
+        memset(ld_con_actor_roots, 0, sizeof(ld_con_actor_roots));
         memset(con_metadata.labels, 0, sizeof(con_metadata.labels));
         labelcnt = 0;
         scriptptr = script + 1;
@@ -803,14 +807,42 @@ void move_actor(short i, short p, long x)
     }
 }
 
-/* An if operand is followed by the address of its false branch. */
+static uint32_t instruction_index(unsigned offset)
+{
+    if (!ld_con_ref_fits(ld_con_instruction, offset + 1))
+        ld_fatal("CON instruction is outside the script buffer");
+    return ld_con_instruction - 1 + offset;
+}
+
+static long instruction_word(unsigned offset)
+{
+    return script[instruction_index(offset)];
+}
+
+static long next_instruction_word(void)
+{
+    long word = instruction_word(0);
+    ++ld_con_instruction;
+    return word;
+}
+
+static void branch_to_operand(void)
+{
+    ld_con_value target;
+    if (ld_con_observe_script_word(instruction_index(1), &target) != LD_CON_OBSERVATION_OK ||
+        target.kind != LD_CON_SCRIPT_REFERENCE || target.value >= LD_CON_SCRIPT_WORDS)
+        ld_fatal("CON branch operand does not identify a script instruction");
+    ld_con_instruction = target.value + 1;
+}
+
+/* An if operand is followed by the reference to its false branch. */
 #define PARSE_IF(condition) if (condition) { \
-        insptr += 2; \
+        ld_con_instruction += 2; \
         parse(PARSE_ARGS); \
     } else { \
-        insptr = (long *)insptr[1]; \
-        if (*insptr == CON_ELSE) { \
-            insptr += 2; \
+        branch_to_operand(); \
+        if (instruction_word(0) == CON_ELSE) { \
+            ld_con_instruction += 2; \
             parse(PARSE_ARGS); \
         } \
     }
@@ -832,10 +864,10 @@ char parse(short i, short p, long x)
 #define CON_NEXT() break
 #define CON_STOP() return 1
 /* Shared opcode bodies. The caller supplies its continuation and exit. */
-switch (*insptr) {
+switch (instruction_word(0)) {
 case CON_IFRND:
-    insptr++;
-    PARSE_IF((krand() >> 8) >= 255 - *insptr);
+    ld_con_instruction++;
+    PARSE_IF((krand() >> 8) >= 255 - instruction_word(0));
     CON_NEXT();
 
 case CON_IFCANSEE:
@@ -856,13 +888,13 @@ case CON_IFHITWEAPON:
     j = ifhitbyweapon(i);
     if (j >= 0) {
         hit_sprite = j;
-        insptr += 2;
+        ld_con_instruction += 2;
         parse(i, p, x);
     } else {
         hit_sprite = -1;
-        insptr = (long *)insptr[1];
-        if (*insptr == CON_ELSE) {
-            insptr += 2;
+        branch_to_operand();
+        if (instruction_word(0) == CON_ELSE) {
+            ld_con_instruction += 2;
             parse(i, p, x);
         }
     }
@@ -887,59 +919,59 @@ case CON_IFDEAD:
 case CON_ACTION:
     LD_ACTOR_SCALAR(hittype[i][ACTOR_ACTION_COUNT]) = 0;
     LD_ACTOR_SCALAR(hittype[i][ACTOR_ACTION_FRAME]) = 0;
-    insptr++;
-    LD_ACTOR_SCRIPT(hittype[i][ACTOR_ACTION_PTR], insptr);
-    insptr++;
+    ld_con_instruction++;
+    LD_ACTOR_SCRIPT(hittype[i][ACTOR_ACTION_PTR], script + instruction_index(0));
+    ld_con_instruction++;
     CON_NEXT();
 
 case CON_IFPDISTL:
-    insptr++;
-    PARSE_IF(x < *insptr);
+    ld_con_instruction++;
+    PARSE_IF(x < instruction_word(0));
     CON_NEXT();
 
 case CON_IFPDISTG:
-    insptr++;
-    PARSE_IF(x > *insptr);
+    ld_con_instruction++;
+    PARSE_IF(x > instruction_word(0));
     CON_NEXT();
 
 case CON_ELSE:
-    insptr = (long *)insptr[1];
+    branch_to_operand();
     CON_NEXT();
 
 case CON_STRENGTH:
-    insptr++;
+    ld_con_instruction++;
     if (sprite[i].picnum == APLAYER)
-        ps[sprite[i].yvel].health = *insptr;
+        ps[sprite[i].yvel].health = instruction_word(0);
     else
-        sprite[i].extra = *insptr;
-    insptr++;
+        sprite[i].extra = instruction_word(0);
+    ld_con_instruction++;
     CON_NEXT();
 
 case CON_CACTOR:
-    insptr++;
-    sprite[i].picnum = *insptr++;
+    ld_con_instruction++;
+    sprite[i].picnum = next_instruction_word();
     CON_NEXT();
 
 case CON_SHOOT:
-    insptr++;
-    shoot(i, *insptr, 0);
-    insptr++;
+    ld_con_instruction++;
+    shoot(i, instruction_word(0), 0);
+    ld_con_instruction++;
     CON_NEXT();
 
 case CON_ADDSCORE:
-    insptr++;
-    ps[p].score += *insptr;
-    insptr++;
+    ld_con_instruction++;
+    ps[p].score += instruction_word(0);
+    ld_con_instruction++;
     CON_NEXT();
 
 case CON_SOUND:
-    insptr++;
-    spritesound((short)*insptr, i);
-    insptr++;
+    ld_con_instruction++;
+    spritesound((short)instruction_word(0), i);
+    ld_con_instruction++;
     CON_NEXT();
 
 case CON_FALL:
-    insptr++;
+    ld_con_instruction++;
     if (sprite[i].z < sector[sprite[i].sectnum].floorz) {
         if (sprite[i].zvel < 2048)
             sprite[i].zvel += 256;
@@ -951,17 +983,17 @@ case CON_FALL:
     CON_NEXT();
 
 case CON_RBRACE:
-    insptr++;
+    ld_con_instruction++;
     CON_STOP();
 
 case CON_ADDBATTERYAMMO:
-    insptr++;
-    ps[p].ammo_bat_amount += *insptr;
-    insptr++;
+    ld_con_instruction++;
+    ps[p].ammo_bat_amount += instruction_word(0);
+    ld_con_instruction++;
     CON_NEXT();
 
 case CON_NUKE:
-    insptr++;
+    ld_con_instruction++;
     /* Stage the Y and Z arguments in the interpreter scratch values. */
     j = sprite[i].y;
     value = sprite[i].z;
@@ -970,108 +1002,109 @@ case CON_NUKE:
 
 case CON_KILLIT:
     killit_flag = 1;
-    insptr++;
+    ld_con_instruction++;
     CON_NEXT();
 
 case CON_ADDWEAPON:
-    insptr++;
-    addweapon(p, *insptr, 0);
-    insptr++;
+    ld_con_instruction++;
+    addweapon(p, instruction_word(0), 0);
+    ld_con_instruction++;
     CON_NEXT();
 
 case CON_WEAPON:
-    insptr += 2;
+    ld_con_instruction += 2;
     CON_NEXT();
 
 case CON_ADDHEALTH:
-    insptr++;
+    ld_con_instruction++;
     if (!ud.debug && ps[p].shield_amount > 0)
         ps[p].shield_amount -= 4;
     else if (ps[p].health > 0)
-        ps[p].health += *insptr;
+        ps[p].health += instruction_word(0);
     else
         ps[p].health = 0;
-    insptr++;
+    ld_con_instruction++;
     CON_NEXT();
 
 case CON_STATE: {
-    long *tempscrptr = insptr + 2;
+    ld_con_ref resume = ld_con_instruction + 2;
 
-    insptr = (long *)insptr[1];
+    branch_to_operand();
     while (!parse(i, p, x))
         ;
-    insptr = tempscrptr;
+    ld_con_instruction = resume;
     CON_NEXT();
 }
 
 case CON_LBRACE:
-    insptr++;
+    ld_con_instruction++;
     while (!parse(i, p, x))
         ;
     CON_NEXT();
 
 case CON_MOVE:
     LD_ACTOR_SCALAR(hittype[i][ACTOR_MOVE_COUNT]) = 0;
-    insptr++;
-    LD_ACTOR_SCRIPT(hittype[i][ACTOR_MOVE_PTR], insptr++);
-    sprite[i].hitag = *insptr++;
+    ld_con_instruction++;
+    LD_ACTOR_SCRIPT(hittype[i][ACTOR_MOVE_PTR], script + instruction_index(0));
+    ld_con_instruction++;
+    sprite[i].hitag = next_instruction_word();
     if (sprite[i].hitag & FACE_EXIT)
         sprite[i].ang = furthestangle(i, 8);
     CON_NEXT();
 
 case CON_SPAWN:
-    insptr++;
-    spawn(i, *insptr);
-    insptr++;
+    ld_con_instruction++;
+    spawn(i, instruction_word(0));
+    ld_con_instruction++;
     CON_NEXT();
 
 case CON_IFWASWEAPON:
-    insptr++;
-    PARSE_IF(hit_sprite >= 0 && *insptr == sprite[hit_sprite].picnum);
+    ld_con_instruction++;
+    PARSE_IF(hit_sprite >= 0 && instruction_word(0) == sprite[hit_sprite].picnum);
     CON_NEXT();
 
 case CON_IFACTION:
-    insptr++;
-    PARSE_IF(hittype[i][ACTOR_ACTION_PTR] == *insptr);
+    ld_con_instruction++;
+    PARSE_IF(hittype[i][ACTOR_ACTION_PTR] == instruction_word(0));
     CON_NEXT();
 
 case CON_IFACTIONCOUNT:
-    insptr++;
-    PARSE_IF(*insptr <= hittype[i][ACTOR_ACTION_COUNT]);
+    ld_con_instruction++;
+    PARSE_IF(instruction_word(0) <= hittype[i][ACTOR_ACTION_COUNT]);
     CON_NEXT();
 
 case CON_RESETACTIONCOUNT:
-    insptr++;
+    ld_con_instruction++;
     LD_ACTOR_SCALAR(hittype[i][ACTOR_ACTION_COUNT]) = 0;
     CON_NEXT();
 
 case CON_DEBRIS:
-    insptr++;
-    for (j = 0; j < *insptr; j++)
+    ld_con_instruction++;
+    for (j = 0; j < instruction_word(0); j++)
         EGS(sprite[i].sectnum, sprite[i].x, sprite[i].y, sprite[i].z, 0,
             SCRAP1 + krand() % 11, -8, 32, 32, krand() & 2047,
             64 + (krand() & 128), -(krand() & 511) - 512, i, 5);
-    insptr++;
+    ld_con_instruction++;
     CON_NEXT();
 
 case CON_IFSKILL:
-    insptr++;
-    PARSE_IF(ps[p].skill < *insptr);
+    ld_con_instruction++;
+    PARSE_IF(ps[p].skill < instruction_word(0));
     CON_NEXT();
 
 case CON_CSTAT:
-    insptr++;
-    sprite[i].cstat = *insptr;
-    insptr++;
+    ld_con_instruction++;
+    sprite[i].cstat = instruction_word(0);
+    ld_con_instruction++;
     CON_NEXT();
 
 case CON_IFMOVE:
-    insptr++;
-    PARSE_IF(hittype[i][ACTOR_MOVE_PTR] == *insptr);
+    ld_con_instruction++;
+    PARSE_IF(hittype[i][ACTOR_MOVE_PTR] == instruction_word(0));
     CON_NEXT();
 
 case CON_RESETPLAYER:
-    insptr++;
+    ld_con_instruction++;
     resetplayer(p);
     CON_NEXT();
 
@@ -1088,55 +1121,55 @@ case CON_IFINWATER:
     CON_NEXT();
 
 case CON_IFPLAYERSWEAPON:
-    insptr++;
-    PARSE_IF(ps[p].current_weapon == *insptr);
+    ld_con_instruction++;
+    PARSE_IF(ps[p].current_weapon == instruction_word(0));
     CON_NEXT();
 
 case CON_IFMOVECOUNT:
-    insptr++;
-    if (!(hittype[i][ACTOR_MOVE_COUNT] >= *insptr)) {
-        insptr = (long *)insptr[1];
-        if (*insptr == CON_ELSE) {
-            insptr += 2;
+    ld_con_instruction++;
+    if (!(hittype[i][ACTOR_MOVE_COUNT] >= instruction_word(0))) {
+        branch_to_operand();
+        if (instruction_word(0) == CON_ELSE) {
+            ld_con_instruction += 2;
             parse(i, p, x);
         }
     } else {
-        insptr += 2;
+        ld_con_instruction += 2;
         parse(i, p, x);
     }
     CON_NEXT();
 
 case CON_RESETMOVECOUNT:
-    insptr++;
+    ld_con_instruction++;
     LD_ACTOR_SCALAR(hittype[i][ACTOR_MOVE_COUNT]) = 0;
     CON_NEXT();
 
 case CON_ADDINVENTORY:
-    insptr++;
-    switch (*insptr) {
+    ld_con_instruction++;
+    switch (instruction_word(0)) {
     case 0: ps[p].inventory[2] = 1; break;
     case 1: ps[p].inventory[3] = 1; break;
     case 2: ps[p].inventory[0] = 1; break;
     case 3: ps[p].inventory[4] = 1; break;
     case 4: ps[p].inventory[1] = 1; break;
     }
-    insptr++;
+    ld_con_instruction++;
     CON_NEXT();
 
 case CON_ADDAMMO:
-    insptr++;
-    ps[p].ammo_amount += *insptr++;
+    ld_con_instruction++;
+    ps[p].ammo_amount += next_instruction_word();
     CON_NEXT();
 
 case CON_HITRADIUS:
-    hitradius(i, insptr[1], insptr[2]);
-    insptr += 3;
+    hitradius(i, instruction_word(1), instruction_word(2));
+    ld_con_instruction += 3;
     CON_NEXT();
 
 case CON_IFP: {
         /* Compiler-steered widths keep the IFSTRENGTH opcode and pointer in separate registers. */
-        insptr++;
-        value = *insptr;
+        ld_con_instruction++;
+        value = instruction_word(0);
         j = 0;
         speed = syncvel[p] + syncsvel[p];
         if ((value & 8) && ps[p].on_ground && (syncbits[p] & SB_CROUCH))
@@ -1177,49 +1210,49 @@ case CON_IFP: {
 }
 
 case CON_ADDRAMMO:
-    insptr++;
-    ps[p].ammo_r_amount += *insptr++;
+    ld_con_instruction++;
+    ps[p].ammo_r_amount += next_instruction_word();
     CON_NEXT();
 
 case CON_SINK:
     sprite[i].z += 4096;
     sprite[i].xvel >>= 1;
-    insptr++;
+    ld_con_instruction++;
     CON_NEXT();
 
 case CON_IFSTRENGTH:
-    insptr++;
+    ld_con_instruction++;
     if (sprite[i].picnum == APLAYER)
         j = ps[sprite[i].yvel].health;
     else
         j = sprite[i].extra;
-    PARSE_IF(j <= *insptr);
+    PARSE_IF(j <= instruction_word(0));
     CON_NEXT();
 
 case CON_BLOOD:
-    insptr++;
-    for (j = 0; j < *insptr; j++)
+    ld_con_instruction++;
+    for (j = 0; j < instruction_word(0); j++)
         EGS(sprite[i].sectnum, sprite[i].x, sprite[i].y, sprite[i].z - 8192,
             krand() & 2, BLOOD, -16, 8 + (krand() & 7), 8 + (krand() & 7),
             sprite[i].ang + (krand() & 127), 0, -1024 - (krand() & 255), i, 5);
-    insptr++;
+    ld_con_instruction++;
     CON_NEXT();
 
 case CON_GUTS:
-    insptr++;
+    ld_con_instruction++;
     guts(i);
     CON_NEXT();
 
 case CON_IFSPAWNEDBY:
-    insptr++;
-    if (!(sprite[i].owner >= 0 && sprite[i].owner == *insptr)) {
-        insptr = (long *)insptr[1];
-        if (*insptr == CON_ELSE) {
-            insptr += 2;
+    ld_con_instruction++;
+    if (!(sprite[i].owner >= 0 && sprite[i].owner == instruction_word(0))) {
+        branch_to_operand();
+        if (instruction_word(0) == CON_ELSE) {
+            ld_con_instruction += 2;
             parse(i, p, x);
         }
     } else {
-        insptr += 2;
+        ld_con_instruction += 2;
         parse(i, p, x);
     }
     CON_NEXT();
@@ -1241,16 +1274,19 @@ return 0;
 
 #define ACTION_SCRIPT(i) ((long *)hittype[(i)][ACTOR_ACTION_PTR])
 
-/* Execute sprite i's actor script (from actorscrptr[picnum]+4) for one game tick. */
+/* Execute sprite i's actor script (starting after its four-word actor header) for one game tick. */
 void execute(short i, short p, long x)
 {
-    if (!actorscrptr[sprite[i].picnum])
+    unsigned tile = (unsigned)sprite[i].picnum;
+    if (tile >= LD_CON_ACTOR_TILES || ld_con_actor_roots[tile] == LD_CON_NULL)
         return;
-    insptr = actorscrptr[sprite[i].picnum];
+    if (!ld_con_ref_fits(ld_con_actor_roots[tile], 5))
+        ld_fatal("CON actor entry is outside the script buffer");
+    ld_con_instruction = ld_con_actor_roots[tile];
     killit_flag = 0;
     hit_sprite = -1;
     cached_cansee = -1;
-    insptr += 4;
+    ld_con_instruction += 4;
     if (hittype[i][ACTOR_ACTION_PTR]) {
         sprite[i].lotag += synctics;
         if (sprite[i].lotag > ACTION_SCRIPT(i)[4]) {

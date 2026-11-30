@@ -12,7 +12,7 @@
    have no reference in the executable. */
 
 #include "records.h"
-#include "ld_con_metadata.h"
+#include "ld_con_ref.h"
 #include "ld_animation.h"
 
 void inittimer(void);
@@ -185,9 +185,9 @@ short findplayer(short sn, long *d);
 void animatecamsprite(short p);
 
 /* symbol page 8 */
-long *actorscrptr[4096];
+ld_con_ref ld_con_actor_roots[LD_CON_ACTOR_TILES];
 char output_path[80];
-long *parsing_actor;
+ld_con_ref ld_con_compiling_actor;
 long *labelcode;
 short screenpeek;
 short user_quote_time;
@@ -210,7 +210,7 @@ char checkhitceiling(short sn);
 
 /* symbol page 9 */
 char music_fn[LD_MUSIC_EPISODES][LD_MUSIC_LEVELS][LD_MUSIC_NAME_BYTES];
-long *insptr;
+ld_con_ref ld_con_instruction;
 char *textptr;
 long labelcnt;
 char *label;

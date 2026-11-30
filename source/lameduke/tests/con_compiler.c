@@ -15,6 +15,8 @@ static void check(int condition, const char *message)
     if (!condition) { fprintf(stderr,"CON compiler: %s\n",message); exit(1); }
 }
 #ifdef LD_CON_TEST_BASELINE
+long *actorscrptr[MAXTILES], *parsing_actor, *insptr;
+
 /* New game objects refer to the metadata API, which the preceding compiler
  * did not provide. The compile-only oracle must never execute those consumers. */
 const ld_con_metadata *ld_con_compiled_metadata(void)
@@ -90,10 +92,41 @@ static void snapshot(const char *name)
         fputs("]",file);
     }
     fprintf(file,"],\"actor_roots\":[");
-    for (unsigned i=0; i<MAXTILES; ++i)
-        fprintf(file,"%s%lu",i?",":"",(unsigned long)(uintptr_t)actorscrptr[i]);
+    for (unsigned i=0; i<MAXTILES; ++i) {
+#ifdef LD_CON_TEST_BASELINE
+        const long *root = actorscrptr[i];
+#else
+        const long *root = ld_con_actor_header(i);
+#endif
+        fprintf(file,"%s%lu",i?",":"",(unsigned long)(uintptr_t)root);
+    }
     fputs("]}\n",file); check(fclose(file)==0,"close image observation");
 }
+
+#ifndef LD_CON_TEST_BASELINE
+static void check_state_cursor(void)
+{
+    write_text("game.con",
+        "state INNER\n addscore 3\nends\n"
+        "state OUTER\n state INNER\n addscore 2\nends\n"
+        "actor 1000\n ifskill 2 { state OUTER } else addscore 9\n"
+        " addscore 1\nenda\nend\n\n\n");
+    loadefs();
+    for (unsigned skill = 1; skill <= 2; ++skill) {
+        ps[0].skill = skill;
+        ps[0].score = 0;
+        killit_flag = 0;
+        ld_con_instruction = ld_con_actor_roots[1000] + 4;
+        unsigned steps = 0;
+        while (!parse(0,0,0))
+            check(++steps < 12, "state calls must return to their caller");
+        check(ps[0].score == (skill == 1 ? 6u : 10u), "nested state return and both branch arms");
+        check(script[ld_con_instruction-1] == CON_ENDA, "instruction cursor retains the stop word");
+    }
+    puts("nested state calls and both branch arms passed");
+}
+#endif
+
 int main(int argc,char **argv)
 {
     check(argc==3 || argc==4,"assets and test directory required");
@@ -122,6 +155,9 @@ int main(int argc,char **argv)
         char name[32]; snprintf(name,sizeof(name),"%s.con",names[i]);
         select_fixture(name); loadefs(); snapshot(names[i]);
     }
+#ifndef LD_CON_TEST_BASELINE
+    check_state_cursor();
+#endif
     ld_platform_shutdown(); ld_runtime_shutdown();
     puts("CON compiler image observations complete");
     return 0;

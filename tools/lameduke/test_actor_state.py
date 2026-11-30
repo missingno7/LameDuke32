@@ -71,12 +71,16 @@ def main():
             run([*plan["compilers"]["CXX"]["command"], obj, *selected,
                  "-o", exe, *native_build.link_flags(plan)])
             print(run([exe, args.assets.resolve(), out/("user-"+mode)]).strip(), flush=True)
-            for kind in ("cell", "script"):
+            controls = {"cell": "actor-cell write is outside", "script": "actor-cell source is outside",
+                        "root": "CON actor header is outside", "cursor": "CON instruction is outside",
+                        "branch": "CON branch operand does not identify"}
+            for kind, diagnostic in controls.items():
                 run([exe, args.assets.resolve(), out/("invalid-"+mode), kind], expected=3)
-                assert "outside" in runs[-1]["stderr"]
+                assert diagnostic in runs[-1]["stderr"]
 
     sources = [SOURCE/"include/ld_actor_state.h", SOURCE/"game/actor_state.c", SOURCE/"game/actor_metadata.c",
                SOURCE/"tests/actor_state.c", SOURCE/"tests/actor_metadata.c", SOURCE/"validation.c",
+               SOURCE/"include/ld_con_ref.h", SOURCE/"game/con_ref.c", SOURCE/"game/gamedef.c",
                *(SOURCE/"game"/name for name in audit.ALIASES), Path(audit.__file__), Path(__file__)]
     receipt = {"compiler": subprocess.check_output([cc, "--version"], text=True), "runs": runs,
                "source_sha256": {str(p.relative_to(ROOT)): sha(p) for p in sources}, "objects_sha256": objects,

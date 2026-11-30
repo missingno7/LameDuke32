@@ -1,4 +1,4 @@
-#include "ld_con_metadata.h"
+#include "ld_con_ref.h"
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -9,6 +9,13 @@ static void check(int condition, const char *message)
 static int same(ld_con_value a, ld_con_value b) { return a.kind==b.kind && a.value==b.value; }
 int main(void)
 {
+    check(!ld_con_ref_fits(LD_CON_NULL,0), "null cursor has no span");
+    check(ld_con_ref_fits(1,LD_CON_SCRIPT_WORDS), "first script word is distinct from null");
+    check(ld_con_ref_fits(LD_CON_SCRIPT_WORDS - 3,4), "last complete actor header fits");
+    check(!ld_con_ref_fits(LD_CON_SCRIPT_WORDS - 2,4), "header may not cross script capacity");
+    check(ld_con_ref_fits(LD_CON_SCRIPT_WORDS + 1,0) &&
+          !ld_con_ref_fits(LD_CON_SCRIPT_WORDS + 1,1), "one-past cursor cannot be read");
+    check(!ld_con_ref_fits(UINT32_MAX,0) && !ld_con_ref_fits(1,UINT32_MAX), "huge references and spans fail");
     ld_con_value scalar={LD_CON_SCALAR,0}, ref={LD_CON_SCRIPT_REFERENCE,17};
     ld_con_value other={LD_CON_SCRIPT_REFERENCE,18}, expression={LD_CON_ADDRESS_EXPRESSION,0}, out;
     check(same(ld_con_or(scalar,3,scalar,7),scalar),"ordinary flags stay numeric");

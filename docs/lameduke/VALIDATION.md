@@ -3,6 +3,58 @@
 This is a measured checkpoint for the historical game/renderer baseline.
 Shared NBlood/Rednukem service integration is progressing incrementally.
 
+## CON actor roots and interpreter cursor migration
+
+Actor roots, the compiler's active actor and the interpreter cursor now
+store nullable script indices. Raw LDV0001 projects their legacy addresses
+for the existing comparator. Conditional branches and state calls resolve
+jump operands from compiler provenance. Numeric operands and the historical
+action/move cell values keep their current representation.
+
+At both optimization levels, the real compiler matches the preceding
+compiler across the original and custom CON fixtures, including every
+actor root. A compiled test actor exercises nested state calls, both arms of
+a conditional, and the retained stop cursor. The real actor harness rejects
+incomplete headers, one-past instruction reads and a scalar jump operand
+whose bits match a script address. Portable span and provenance checks pass
+on Windows x86/x64 and Linux LP64. All 29 maps, the original attract/menu
+flow, and the PLAYER ray checks pass.
+
+The raw DOS comparisons preserve the same exact schedules and classifications.
+The shipped demos have 1 strict match and 7 cosmetic-only results. The 75
+additional recordings have 52 strict matches, 18 cosmetic-only results,
+and the same 5 documented original undefined-behavior deviations. The raw
+reports retain all five `unexplained` entries.
+
+Both builds match the previous native checkpoint in **83/83 recordings**,
+including auxiliary state and exact schedules. The native comparison uses
+the existing pointer normalization with no cosmetic mask. The controls
+receipt `obj/lameduke/con-cursors-controls.json` verifies extent names, order
+and widths, build hashes, and the absence of reference projection errors.
+The release symbol table also confirms that the three old pointer globals
+are gone.
+
+Raw results are under
+`obj/lameduke/validation/{shipped,additional,baseline-cross}-con-cursors-{debug,release}/`.
+Build receipts in `obj/lameduke/build-con-cursors-{debug,release}.json` record
+the 66 linked objects per profile. The archived executables have these
+SHA-256 hashes:
+
+- `lameduke32-con-cursors-debug.exe`
+  `341aa09c788b666c861fdfc82ad495f011aeb7bd55077a75c4d0cba081f81cf9`
+- `lameduke32-con-cursors-release.exe`
+  `c5eccd9294f19d17c5b56274afc04581689edd98c13aed1b1a80576882695dba`
+
+Test receipts are under `obj/lameduke/`:
+
+- `con-metadata/check-9fkrgxzi/receipt.json` for the real compiler and the
+  interpreter fixture.
+- `actor-state/check-86ye95k9/receipt.json` for constructors, parser handlers
+  and invalid reference boundaries.
+- `con-metadata/check-8d_i0szw/receipt.json` (Windows x64) and
+  `con-metadata/check-mllwlife/receipt.json` (Linux LP64).
+- `validation/maps-con-cursors-release/map-sweep.json` for the map sweep.
+
 ## Music and chat reference migration
 
 Song IDs preserve identity by music table row, including rows with identical

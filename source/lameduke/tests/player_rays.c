@@ -6,6 +6,7 @@
 #include <string.h>
 #include "player.h"
 #include "ld_compat.h"
+#include "ld_con_ref.h"
 
 #define TEST_APLAYER 283
 #define TEST_SHOTSPARK1 191
@@ -19,7 +20,11 @@ short sintable[2048];
 short screenpeek;
 short numsectors;
 signed char syncangvel[MAXPLAYERS];
-long *actorscrptr[4096];
+const long *ld_con_actor_header(unsigned tile)
+{
+    (void)tile;
+    return NULL;
+}
 
 enum hitscan_mode { HIT_UNTOUCHED_MISS, HIT_WALL, HIT_FLOOR, HIT_SPRITE };
 static enum hitscan_mode g_hit_mode;
@@ -158,7 +163,6 @@ static void reset_case(void)
     memset(sector, 0, sizeof(sector));
     memset(sintable, 0, sizeof(sintable));
     memset(syncangvel, 0, sizeof(syncangvel));
-    memset(actorscrptr, 0, sizeof(actorscrptr));
     numsectors = 16;
     screenpeek = 0;
     g_hit_mode = HIT_UNTOUCHED_MISS;

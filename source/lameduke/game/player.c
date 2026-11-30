@@ -4,6 +4,7 @@
    BINARY_DERIVED; semantics from DEFS.CON/GAME.CON, raynorpat rebuild, Ken K94s GAME.C and Duke 1.5 PLAYER.C. */
 
 #include "player.h"
+#include "ld_con_ref.h"
 #include "ld_compat.h"
 
 /* The tile IDs used by the prototype and its DEFS.CON. */
@@ -205,8 +206,9 @@ void shoot(short i, short atwith, unsigned char impact)
             old_sz = sz;
             sz -= 2048;
             j = EGS(sect, sx, sy, old_sz, 0, 46, -16, 0, 0, sa, 32, 0, i, 4);
-            if (actorscrptr[CLUB])
-                sprite[i].extra = *actorscrptr[CLUB];
+            const long *actor_header = ld_con_actor_header(CLUB);
+            if (actor_header)
+                sprite[i].extra = actor_header[0];
             break;
         }
         case SHOTSPARK1: {

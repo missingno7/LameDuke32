@@ -201,6 +201,38 @@ touches, including a partially read word. Playback was never restarted by
 this load path, so the next authored song selection establishes the ID.
 The transitional read/write handling retires with the raw save path.
 
+### CON actor roots and interpreter cursor
+
+`ld_con_ref.h` defines a 32-bit nullable script ID. Zero is null, and nonzero
+values store the script word index plus one. An empty span may observe an
+end cursor. Reads require the full requested span, including all four words
+of an actor header. The compiler replaces the actor table on recompile and
+records the current actor header as an ID. Constructors and render effects
+borrow the corresponding header at the point of use.
+
+The interpreter advances an index and saves a return index across state
+calls. Conditional branches, else branches and state calls resolve the actual
+operand only when compiler provenance identifies it as a valid script
+reference. A malformed tile declaration, out-of-buffer read or invalid jump
+stops with a specific diagnostic. An out-of-range runtime tile has no actor
+definition. The opcode sequence, numeric operands, and action/move value
+copies retain their historical semantics.
+
+LDV0001 projects the original `actorscrptr`, `insptr` and `parsing_actor`
+pointer words at observation time. The compiler's write cursor, the pointer
+bits in reference-valued bytecode words and the raw actor cells still need
+migration. Branch validation currently checks those bytecode bits against
+their provenance. Remove the address consistency check once bytecode stores
+the IDs directly.
+
+Migrate bytecode values and actor action/move cells together. The constructor
+copies, action/move opcodes, identity comparisons, renderer and actor motion
+must agree on the value representation. Current dereferences in
+`game/gamedef.c` and `game/game.c` consume reference-valued actor cells,
+while many sector effects use the same cells as numbers. Audit the operand
+roles before changing either side. Keep scalar values independent of
+reference identity and report address expressions at the consuming operand.
+
 ### Remaining state/reference work
 
 The current x86 comparator relocates values that fall inside known target
@@ -214,7 +246,8 @@ Do not turn it into save relocation or widen it to arbitrary words.
 | `script[]` | Mixed opcodes, numeric operands, action/move data, labels and branch/state references. `script[0]` is the compiled end pointer. Track scalar/reference identity when the compiler emits or copies a value; preserve it through label aliases, includes, overwritten scratch words and branch fixups. Encode references as script-word indices with an explicit bytecode version. Never infer them from the integer's address range. |
 | `labelcode`, compiler text/cache pointers | Compiler scratch, freed/popped after `loadefs`; not a live-world save schema. Compilation must produce the reference metadata needed after that storage disappears. |
 | `hittype[][1]` and `[4]` | Action/move references for CON actors, but also sector numbers, counters, shades, coordinates and `msx` indices for other effects. Reused/free rows may retain old values. A current sprite type alone does not prove every retained cell's origin. Reference kind must follow assignments/copies and resets; scalar writes must clear that kind. Preserve numeric values even if equal to a valid process address. |
-| `actorscrptr`, `scriptptr`, `insptr`, `parsing_actor` | Actual nullable script references. Use checked script indices and explicit null/end semantics; retain inactive/stale state that the regression profile currently observes. |
+| `actorscrptr`, `insptr`, `parsing_actor` | Implemented nullable script IDs with checked spans. Raw validation retains the legacy words. |
+| `scriptptr` | Compiler emission cursor. Migrate with the bytecode word storage and retain the observed final cursor and the one-past end value. |
 | Animation targets (formerly `animateptr`) | Implemented world kind, record index and field ID, with allocated-capacity and allowed-field checks. Runtime pointer storage is retired; inactive slots remain observed through validation-only legacy projection. Full canonical wire export remains pending. |
 | `ps[].music` | Implemented song ID identifying an exact music table row independently of its filename. Canonical saves will also need content identity. |
 | Chat source (formerly `user_quote`) | Implemented nullable typing-buffer source ID. The actual assignment site always selected the buffer start. Help quotes already use the separate player quote index. |

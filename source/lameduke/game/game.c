@@ -22,6 +22,7 @@
 #include "build_v5.h"
 #include "game.h"
 #include "ld_actor_state.h"
+#include "ld_con_ref.h"
 
 #if !defined(LAMEDUKE_NATIVE)
 extern unsigned outp(unsigned port, unsigned value);
@@ -91,7 +92,6 @@ char demo_filename[] = "mydemo__.dmo";
 #define demo_missing "Demo not found."
 
 extern long hittype[4096][5], msx[1024], msy[1024], tempwallptr;
-extern long *actorscrptr[4096];
 extern short connecthead, connectpoint2[], randomstash;
 extern short camerasprite, camsprite, gamepaused, numplayers, numsectors, numwalls;
 extern unsigned char show2dsprite[512], show2dwall[1024];
@@ -907,12 +907,13 @@ short EGS(short sect, long x, long y, long z, unsigned char cstat, short picnum,
     LD_ACTOR_SCALAR(hittype[i][0]) = 0;
     sprite[i].z = z;
     sprite[i].x = x;
-    if (actorscrptr[picnum]) {
-        sprite[i].extra = *actorscrptr[picnum];
-        LD_ACTOR_SCRIPT(hittype[i][4], actorscrptr[picnum] + 1);
-        LD_ACTOR_SCRIPT(hittype[i][1], actorscrptr[picnum] + 2);
+    const long *actor_header = ld_con_actor_header(picnum);
+    if (actor_header) {
+        sprite[i].extra = actor_header[0];
+        LD_ACTOR_SCRIPT(hittype[i][4], actor_header + 1);
+        LD_ACTOR_SCRIPT(hittype[i][1], actor_header + 2);
         if (picnum != 57)
-            sprite[i].hitag = *(actorscrptr[picnum] + 3);
+            sprite[i].hitag = actor_header[3];
     } else {
         LD_ACTOR_SCALAR(hittype[i][4]) = 0;
         LD_ACTOR_SCALAR(hittype[i][1]) = 0;
@@ -1213,7 +1214,7 @@ void animatesprites(short daang)
         if (sprite[i].picnum == 389)
             spritepal[j] = 0;
 
-        if (actorscrptr[sprite[i].picnum] != 0 && hittype[i][4] != 0) {
+        if (ld_con_actor_header(sprite[i].picnum) != NULL && hittype[i][4] != 0) {
             l = ((long *)hittype[i][4])[2];
             if (l < 0) {
                 sprite[i].cstat |= 16;
@@ -2858,7 +2859,7 @@ void moveeffectors(void)
                     short pic;
                     short a;
                     short xv;
-                    long *actor;
+
                     short zv;
 
                     sx = sprite[i].x;
@@ -2886,7 +2887,7 @@ void moveeffectors(void)
                     LD_ACTOR_SCALAR(hittype[k][3]) = 0;
                     sprite[k].shade = -8;
                     LD_ACTOR_SCALAR(hittype[k][2]) = 0;
-                    actor = actorscrptr[pic];
+                    const long *actor = ld_con_actor_header(pic);
                     LD_ACTOR_SCALAR(hittype[k][0]) = 0;
                     if (actor != NULL) {
                         sprite[k].extra = actor[0];

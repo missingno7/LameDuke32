@@ -41,10 +41,25 @@ int main(int argc,char **argv)
 {
     check(argc==3 || argc==4,"asset and writable test directories required");
     if (argc==4) {
-        if (!strcmp(argv[3],"cell"))
+        if (!strcmp(argv[3],"cell")) {
             ld_actor_scalar_slot((long *)((uintptr_t)hittype-sizeof(long)));
-        else
+        } else if (!strcmp(argv[3],"script")) {
             ld_actor_from_script(&hittype[0][0], (long *)((uintptr_t)script+LD_CON_SCRIPT_WORDS*sizeof(long)));
+        } else if (!strcmp(argv[3],"root")) {
+            ld_con_actor_roots[283] = LD_CON_SCRIPT_WORDS - 2;
+            ld_con_actor_header(283);
+        } else if (!strcmp(argv[3],"cursor")) {
+            ld_con_instruction = LD_CON_SCRIPT_WORDS + 1;
+            parse(0,0,0);
+        } else if (!strcmp(argv[3],"branch")) {
+            /* The raw operand is a real script address but lacks reference
+             * provenance. The interpreter must refuse to jump there. */
+            script[1] = CON_ELSE;
+            script[2] = (long)(uintptr_t)(script + 3);
+            script[3] = CON_ENDS;
+            ld_con_instruction = 2;
+            parse(0,0,0);
+        }
         check(0,"invalid binding boundary was not rejected");
     }
     ld_runtime_init(); check(ld_platform_init(argv[1],argv[2],1)==0,"platform initialization");
@@ -54,7 +69,7 @@ int main(int argc,char **argv)
     check(ld_actor_validate(&bad)==0,"all loaded-map actor references consistent");
 
     const short tile=1820; /* Original JELLYFISH has action and move references. */
-    long *root=actorscrptr[tile];
+    const long *root=ld_con_actor_header(tile);
     check(root!=NULL,"original actor definition");
     short row=EGS(ps[0].cursectnum,ps[0].posx,ps[0].posy,ps[0].posz,0,tile,0,16,16,0,0,0,-1,1);
     check(row>=0,"real EGS constructor");
@@ -89,15 +104,15 @@ int main(int argc,char **argv)
             if (script[word]==opcode && ld_con_compiled_metadata()->words[word+1].kind==LD_CON_SCRIPT_REFERENCE)
                 break;
         check(word+2<LD_CON_SCRIPT_WORDS,"original opcode fixture");
-        insptr=script+word; killit_flag=0;
+        ld_con_instruction=word+1; killit_flag=0;
         parse(row,0,0);
         if (opcode==CON_ACTION) {
             expect_script(row,4,script+word+1);
             expect_type(row,2,LD_CON_SCALAR,0); expect_type(row,3,LD_CON_SCALAR,0);
-            check(insptr==script+word+2,"action PC advancement");
+            check(ld_con_instruction==word+3,"action PC advancement");
         } else {
             expect_script(row,1,script+word+1);
-            check(insptr==script+word+3,"move post-increment/PC advancement");
+            check(ld_con_instruction==word+4,"move post-increment/PC advancement");
             break;
         }
     }
@@ -108,7 +123,7 @@ int main(int argc,char **argv)
     check(hittype[row][4]==action_value,"free row retains original value");
     check(insertsprite(ps[0].cursectnum,1)==row,"real free-slot reuse");
     expect_type(row,4,action.kind,action.value);
-    sprite[row].picnum=4095; check(!actorscrptr[4095],"un-scripted tile");
+    sprite[row].picnum=4095; check(!ld_con_actor_header(4095),"un-scripted tile");
     spawn(-1,row);
     expect_type(row,4,LD_CON_SCALAR,0); expect_type(row,1,LD_CON_SCALAR,0);
     check(!hittype[row][4] && !hittype[row][1],"reuse clears old references only when original code stores");

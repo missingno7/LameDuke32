@@ -89,6 +89,10 @@ end references and rejection cases at O0/O2. The Windows x86 compiler harness
 uses common Make objects and compares the real compiler to the preceding
 committed `gamedef.c` (`--baseline-ref`, default `44ac883a8`). That commit must be
 available locally; the old compiler is a test oracle, never a production path.
+The oracle compiles with its committed header and test-owned pointer globals.
+The current interpreter additionally exercises nested state returns and both
+arms of a compiled conditional. The actor harness checks that malformed
+headers, instruction cursors and scalar jump operands fail.
 
 The harness compiles original assets and custom aliases/nested includes,
 recompiles shorter scripts and exercises capacity rejection. It checks all

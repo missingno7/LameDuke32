@@ -48,6 +48,11 @@ address-expression words; all compiler stores and copies update it. This
 semantic view leaves original values and the interpreter intact, with no
 address-range inference or alternative VM. The complete canonical snapshot
 exporter remains pending.
+Actor definition entries, the actor being compiled and the interpreter
+program counter now store nullable script IDs. State calls save a return
+index. Branches consume the existing compiler provenance and reject a scalar
+operand even if its bits match a script address. Raw validation still projects
+the original addresses for comparison.
 Actor scratch stores/copies/updates now maintain explicit identity too, with
 known references checked during raw validation and untyped legacy restores
 marked unclassified. The existing record values, allocator and simulation

@@ -109,6 +109,8 @@ def main():
             parser.error("--assets is required for the real compiler checks")
         baseline = out / "baseline-gamedef.c"
         baseline.write_bytes(subprocess.check_output(["git", "show", args.baseline_ref+":source/lameduke/game/gamedef.c"], cwd=ROOT))
+        (out / "gamedef.h").write_bytes(subprocess.check_output(
+            ["git", "show", args.baseline_ref+":source/lameduke/game/gamedef.h"], cwd=ROOT))
         for release in (False, True):
             name = "release" if release else "debug"
             plan = native_build.build(str(cc), release, 8, "lameduke-objects", {"PRETTY_OUTPUT": "0"})
@@ -142,7 +144,8 @@ def main():
         right = json.loads((out/"user-release/native-original.json").read_text())
         assert canonical(left) == canonical(right)
 
-    sources = ["include/ld_con_metadata.h", "game/con_metadata.c", "game/gamedef.c", "game/gamedef.h",
+    sources = ["include/ld_con_metadata.h", "include/ld_con_ref.h", "game/con_metadata.c",
+               "game/con_ref.c", "game/gamedef.c", "game/gamedef.h",
                "game/global.c", "tests/con_metadata.c", "tests/con_compiler.c"]
     receipt = {"compiler": subprocess.check_output([cc, "--version"], text=True), "runs": runs,
                "profiles": profiles, "source_sha256": {p: sha(SOURCE/p) for p in sources},

@@ -1,6 +1,7 @@
 #include "ld_validation.h"
 #include "ld_actor_state.h"
 #include "ld_animation.h"
+#include "ld_con_ref.h"
 
 #include <stdio.h>
 #include <stddef.h>
@@ -59,6 +60,41 @@ static int refresh_text_view(void)
 
 /* Legacy observation only; no production animation target uses this buffer. */
 static uint32_t animation_pointer_words[LD_ANIMATION_CAPACITY];
+static uint32_t con_actor_words[LD_CON_ACTOR_TILES];
+static uint32_t con_instruction_word, con_compiling_actor_word;
+
+static int project_con_ref(ld_con_ref ref, unsigned span, uint32_t *word)
+{
+    if (ref == LD_CON_NULL) {
+        *word = 0;
+        return 1;
+    }
+    if (!ld_con_ref_fits(ref, span))
+        return 0;
+    uintptr_t address = (uintptr_t)(script + (ref - 1));
+    if (address > UINT32_MAX)
+        return 0;
+    *word = (uint32_t)address;
+    return 1;
+}
+
+static int refresh_con_view(void)
+{
+    for (unsigned tile = 0; tile < LD_CON_ACTOR_TILES; ++tile) {
+        if (!project_con_ref(ld_con_actor_roots[tile], 4, &con_actor_words[tile])) {
+            fprintf(stderr, "cannot project CON actor root for tile %u\n", tile);
+            return 0;
+        }
+    }
+    if (!project_con_ref(ld_con_instruction, 0, &con_instruction_word) ||
+        !project_con_ref(ld_con_compiling_actor, 4, &con_compiling_actor_word)) {
+        fprintf(stderr, "cannot project CON cursors (instruction %u, actor %u)\n",
+                (unsigned)ld_con_instruction, (unsigned)ld_con_compiling_actor);
+        return 0;
+    }
+    return 1;
+}
+
 static int refresh_animation_view(void)
 {
     unsigned slot=0;
@@ -72,8 +108,7 @@ static int refresh_animation_view(void)
  * extents independent of the individual source declarations. */
 #define LDV_EXTERN(name) extern uint8_t name[]
 LDV_EXTERN(sprite); LDV_EXTERN(sector); LDV_EXTERN(wall);
-LDV_EXTERN(hittype); LDV_EXTERN(actorscrptr); LDV_EXTERN(script); LDV_EXTERN(scriptptr);
-LDV_EXTERN(insptr); LDV_EXTERN(parsing_actor); LDV_EXTERN(killit_flag); LDV_EXTERN(animwall);
+LDV_EXTERN(hittype); LDV_EXTERN(scriptptr); LDV_EXTERN(killit_flag); LDV_EXTERN(animwall);
 LDV_EXTERN(numanimwalls);
 LDV_EXTERN(msx); LDV_EXTERN(msy);
 LDV_EXTERN(tempwallptr); LDV_EXTERN(level_tick_state); LDV_EXTERN(randomseed); LDV_EXTERN(randomstash);
@@ -101,8 +136,13 @@ int ldv_register_game_state(void)
 #define R(name, bytes) do { if (!ldv_register_extent(#name, &name, (bytes))) return 0; } while (0)
     if (!refresh_text_view() || !ldv_register_extent("ps", legacy_players, sizeof(legacy_players))) return 0;
     R(sprite,38u*4096u); R(sector,37u*1024u); R(wall,35u*8192u);
-    R(hittype,20u*4096u); R(actorscrptr,4u*4096u); R(script,4u*6144u); R(scriptptr,4);
-    R(insptr,4); R(parsing_actor,4); R(killit_flag,1); R(animwall,6u*256u); R(numanimwalls,2);
+    R(hittype,20u*4096u);
+    if (!refresh_con_view() ||
+        !ldv_register_extent("actorscrptr", con_actor_words, sizeof(con_actor_words))) return 0;
+    R(script,4u*6144u); R(scriptptr,4);
+    if (!ldv_register_extent("insptr", &con_instruction_word, sizeof(con_instruction_word)) ||
+        !ldv_register_extent("parsing_actor", &con_compiling_actor_word, sizeof(con_compiling_actor_word))) return 0;
+    R(killit_flag,1); R(animwall,6u*256u); R(numanimwalls,2);
     R(animatesect,2u*512u);
     if (!refresh_animation_view() || !ldv_register_extent("animateptr",animation_pointer_words,sizeof(animation_pointer_words))) return 0;
     R(animategoal,4u*512u); R(animatevel,4u*512u);
@@ -187,7 +227,7 @@ int ldv_step(uint32_t cursor, const uint8_t input8[8])
     bits &= ~0x00180000u;
     memcpy(expected+4,&bits,4);
     if (memcmp(expected,input8,8)) return 0;
-    if (!refresh_animation_view() || !refresh_text_view()) return 0;
+    if (!refresh_animation_view() || !refresh_text_view() || !refresh_con_view()) return 0;
     unsigned actor_cell;
     int actor_status = ld_actor_validate(&actor_cell);
     if (actor_status == LD_CON_OBSERVATION_INVALID) {

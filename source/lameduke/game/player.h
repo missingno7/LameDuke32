@@ -23,7 +23,6 @@ extern long totalclock, lockclock, angvel, svel, vel;
 extern short screenpeek, myconnectindex, moustat;
 extern short menu_x, menu_y, menu_drag, mouse_sensitivity;
 extern short sound_volume, disable_armor;
-extern long *actorscrptr[4096];
 
 extern int getangle(long x, long y);
 extern int getincangle(short a, long b, short shift);

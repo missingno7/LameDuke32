@@ -17,6 +17,7 @@
 #include "build_v5.h"
 #include "game.h"
 #include "ld_actor_state.h"
+#include "ld_con_ref.h"
 
 
 extern void resetparallax(void);
@@ -84,7 +85,6 @@ extern char demo_filename[], demo_missing[];
 
 extern long hittype[4096][5], msx[1024], msy[1024];
 long tempwallptr;                     /* PREMAP _BSS at 2:0ac60 (gamesplit/dataown evidence) */
-extern long *actorscrptr[4096];
 extern short connecthead, connectpoint2[], randomstash;
 extern short camerasprite, camsprite, gamepaused, numplayers, numsectors, numwalls;
 extern unsigned char show2dsprite[512], show2dwall[1024];
@@ -252,12 +252,13 @@ void spawn(long j, short pn)
         LD_ACTOR_SCALAR(hittype[i][0]) = 0;
         if (s >= 265 && s <= 269)
             s = 265;
-        if (actorscrptr[s]) {
-            sprite[i].extra = *(actorscrptr[s]);
-            LD_ACTOR_SCRIPT(hittype[i][4], actorscrptr[s] + 1);
-            LD_ACTOR_SCRIPT(hittype[i][1], actorscrptr[s] + 2);
+        const long *actor_header = ld_con_actor_header(s);
+        if (actor_header) {
+            sprite[i].extra = actor_header[0];
+            LD_ACTOR_SCRIPT(hittype[i][4], actor_header + 1);
+            LD_ACTOR_SCRIPT(hittype[i][1], actor_header + 2);
             if (s != 57)
-                sprite[i].hitag = *(actorscrptr[s] + 3);
+                sprite[i].hitag = actor_header[3];
         } else {
             LD_ACTOR_SCALAR(hittype[i][4]) = 0;
             LD_ACTOR_SCALAR(hittype[i][1]) = 0;
@@ -806,8 +807,9 @@ void resetplayer(short snum)
     ps[snum].somethingonplayer = -1;
     ps[snum].holoduke_on = -1;
     ps[snum].weapon_clock = 0;
-    if (actorscrptr[283] != NULL)
-        ps[snum].health = (short)*actorscrptr[283];
+    const long *actor_header = ld_con_actor_header(283);
+    if (actor_header)
+        ps[snum].health = (short)actor_header[0];
     else
         ps[snum].health = 100;
     ps[snum].on_crane = -1;

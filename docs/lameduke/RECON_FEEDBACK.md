@@ -15,6 +15,20 @@ evidence of that executable.
 
 ## Findings requiring reconstruction review
 
+### R9 — unchecked CON actor tile and instruction address
+
+In the reconstructed `src/game/gamedef.c`, the `CON_ACTOR` case uses its parsed
+tile operand directly as the index into the fixed actor table. The interpreter
+also dereferences the target of a false branch, else or state call directly.
+The port now checks the actor table index and validates jump targets against
+the compiler's reference provenance and script bounds. A focused native test
+rejects a jump whose scalar operand contains the exact bits of a script
+address.
+
+These are robustness findings in the reconstructed source for malformed input.
+The original shipped demos retain their existing comparison results. DOS
+provenance for malformed input has not been tested.
+
 ### R8 — unchecked music table indices and filename writes
 
 The reconstructed `src/game/actors.c` selects an environment filename with
