@@ -1,4 +1,7 @@
 #include "game_engine.h"
+#include "config.h"
+#include "demo.h"
+#include "osd.h"
 #include "palette.h"
 #include "../presentation_writer.h"
 #include "lameduke.h"
@@ -15,9 +18,161 @@ namespace lameduke
 
 extern int32_t lockclock;
 extern user_defs ud;
+extern player_struct ps[];
+extern int32_t reccnt, recstat;
+extern uint32_t syncbits[], recsyncbits[];
+extern signed char recsyncvel[], recsyncsvel[], recsyncangvel[];
+extern unsigned char recsynctics[];
+extern const char *userMapFile;
 bool canonicalOpen(const char *path, uint32_t count);
 bool canonicalStep(uint32_t cursor, const uint8_t input[8]);
 bool canonicalClose();
+
+namespace
+{
+char recordingName[BMAX_PATH];
+bool recordOnEntry;
+uint8_t recordingLevel[3];
+
+int recordDemo(osdcmdptr_t command)
+{
+    if (command->numparms > 1)
+        return OSDCMD_SHOWHELP;
+    if (recstat == 1)
+    {
+        OSD_Printf("A demo is already recording. Use stopdemo first.\n");
+        return OSDCMD_OK;
+    }
+
+    auto const *name = command->numparms ? command->parms[0] : "recorded.dmo";
+    size_t const length = Bstrlen(name);
+    if (length <= 4 || length >= sizeof(recordingName) - 5 ||
+        Bstrcasecmp(name + length - 4, ".dmo") || strspn(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.") != length ||
+        !Bstrncasecmp(name, "mydemo_", 7))
+        return OSDCMD_SHOWHELP;
+
+    Bstrcpy(recordingName, name);
+    OSD_Printf("Demo recording armed for the next new game on a shipped map.\n");
+    return OSDCMD_OK;
+}
+
+int stopDemo(osdcmdptr_t command)
+{
+    if (command->numparms)
+        return OSDCMD_SHOWHELP;
+    ld_demo_end_level();
+    recordingName[0] = 0;
+    recordOnEntry = false;
+    return OSDCMD_OK;
+}
+}
+
+void ld_demo_register_commands()
+{
+    OSD_RegisterFunction("recorddemo", "recorddemo [NAME.dmo]: record the next new game", recordDemo);
+    OSD_RegisterFunction("stopdemo", "stopdemo: finish or cancel demo recording", stopDemo);
+}
+
+void ld_demo_new_game()
+{
+    recordOnEntry = recordingName[0] && !userMapFile;
+}
+
+void ld_demo_entered_level()
+{
+    if (!recordOnEntry)
+        return;
+    recordOnEntry = false;
+    if (ud.debug)
+    {
+        OSD_Printf("Native demos require debug mode off. Recording remains armed.\n");
+        return;
+    }
+    recordingLevel[0] = ps[0].volume;
+    recordingLevel[1] = ps[0].level;
+    recordingLevel[2] = ps[0].skill;
+    reccnt = 0;
+    recstat = 1;
+    OSD_Printf("Recording %s. Use stopdemo to finish.\n", recordingName);
+}
+
+void ld_demo_before_tick()
+{
+    if (recstat == 1 && (ud.debug || (syncbits[0] & (SB_PAUSE | SB_ENLARGE_VIEW | SB_SHRINK_VIEW))))
+        ld_demo_end_level();
+}
+
+void ld_demo_after_tick()
+{
+    if (recstat == 1 && reccnt >= 16383)
+        ld_demo_end_level();
+}
+
+/* Original closedemowrite uses the arrays populated by record(), in this wire
+ * order. Keep the final sentinel row expected by both existing demo readers. */
+void closedemowrite()
+{
+    if (!reccnt)
+        return;
+
+    char temporary[BMAX_PATH];
+    Bsnprintf(temporary, sizeof(temporary), "%s.tmp", recordingName);
+    int const fd = ld_open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_BINARY, S_IREAD | S_IWRITE);
+    if (fd < 0)
+    {
+        OSD_Printf("Could not create %s.\n", temporary);
+        return;
+    }
+    auto *file = fdopen(fd, "wb");
+    if (!file)
+    {
+        close(fd);
+        ld_unlink(temporary);
+        OSD_Printf("Could not open %s.\n", temporary);
+        return;
+    }
+
+    int const count = reccnt + 1;
+    recsyncvel[reccnt] = recsyncsvel[reccnt] = recsyncangvel[reccnt] = 0;
+    recsynctics[reccnt] = 4;
+    recsyncbits[reccnt] = 0;
+    uint32_t const wireCount = B_LITTLE32(count);
+    for (int i = 0; i < reccnt; ++i)
+        recsyncbits[i] = B_LITTLE32(recsyncbits[i]);
+
+    bool const written = fwrite(recordingLevel, 1, sizeof(recordingLevel), file) == sizeof(recordingLevel) &&
+        fwrite(&wireCount, sizeof(wireCount), 1, file) == 1 &&
+        fwrite(recsyncvel, 1, count, file) == size_t(count) &&
+        fwrite(recsyncsvel, 1, count, file) == size_t(count) &&
+        fwrite(recsyncangvel, 1, count, file) == size_t(count) &&
+        fwrite(recsynctics, 1, count, file) == size_t(count) &&
+        fwrite(recsyncbits, sizeof(*recsyncbits), count, file) == size_t(count);
+    bool const closed = fclose(file) == 0;
+
+    char source[BMAX_PATH];
+    auto const *path = ld_read_path(temporary);
+    if (path)
+        Bstrncpyz(source, path, sizeof(source));
+    auto const *profile = CONFIG_UserDirectory();
+    char destination[BMAX_PATH];
+    int const length = Bsnprintf(destination, sizeof(destination), "%s/%s", profile, recordingName);
+    if (written && closed && path && unsigned(length) < sizeof(destination) && MoveFileExA(source, destination, 0))
+        OSD_Printf("Recorded %d commands to %s.\n", reccnt, recordingName);
+    else
+    {
+        ld_unlink(temporary);
+        OSD_Printf("Could not write %s. Use a new demo name.\n", recordingName);
+    }
+}
+
+void ld_demo_end_level()
+{
+    if (recstat != 1)
+        return;
+    closedemowrite();
+    recstat = reccnt = 0;
+    recordingName[0] = 0;
+}
 
 unsigned ld_load_attract_demo(unsigned slot)
 {

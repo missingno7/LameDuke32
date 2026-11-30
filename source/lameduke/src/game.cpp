@@ -2207,40 +2207,6 @@ void opendemoread(unsigned char which_demo)
     }
 }
 
-/* Write the recorded demo at exit. Later Duke split this into opendemowrite()/closedemowrite(). */
-void closedemowrite(void)
-{
-    int fp;
-    char *filename = demo_filename;
-
-    if (recstat != 1)
-        return;
-
-    reccnt--;
-    /* COMPILER_STEERED: do/while(0) models a basic-block boundary after reccnt-- (the oracle keeps
-     * `sub [reccnt],edx` as a memory RMW; in one block the 9.5 scheduler splits it). */
-    do {
-        if (ps[0].level == 0 && ps[0].volume == 0)
-            filename[7] = '0';
-        else
-            filename[7] = '1';
-    } while (0);
-
-    fp = ld_open(filename, O_WRONLY | O_CREAT | O_TRUNC | O_TEXT | O_BINARY, 0xb0);
-    if (fp != -1) {
-        write(fp, &ps[0].volume, sizeof(ps[0].volume));
-        write(fp, &ps[0].level, sizeof(ps[0].level));
-        write(fp, &ps[0].skill, sizeof(ps[0].skill));
-        write(fp, &reccnt, sizeof(reccnt));
-        write(fp, recsyncvel, reccnt);
-        write(fp, recsyncsvel, reccnt);
-        write(fp, recsyncangvel, reccnt);
-        write(fp, recsynctics, reccnt);
-        write(fp, recsyncbits, reccnt * sizeof(recsyncbits[0]));
-        close(fp);
-    }
-}
-
 /* Sector effector logic (status 3). Duke Nukem 3D 1.5 keeps the name. */
 /* The dispatch follows LameDuke's status-3 actor and sector conventions, written
  * in the Duke 1.3d moveeffectors style (shared q/l/m/x scratch, st, long j).

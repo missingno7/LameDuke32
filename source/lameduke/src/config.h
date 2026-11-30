@@ -71,6 +71,7 @@ int CONFIG_ReadSetup();
 void CONFIG_ImportLegacy(const char *assets);
 void CONFIG_WriteSetup();
 bool SetupInput();
+void CONFIG_ResetJoystick();
 void CONFIG_ApplyGameSettings();
 void CONFIG_CaptureGameSettings();
 
@@ -90,6 +91,7 @@ extern kb_scancode KeyboardKeys[NUMGAMEFUNCTIONS][2];
 
 void CONFIG_SetDefaultKeys(const char (*keyptr)[kMaxGameFuncLen]);
 void CONFIG_MapKey(int which, kb_scancode key1, kb_scancode key2);
+bool CONFIG_UsesLegacyMovementKeys(GameFunction function);
 int32_t CONFIG_FunctionNameToNum(const char* func);
 
 bool frontendSetVideoMode(int width, int height, int depth, int fullscreen);

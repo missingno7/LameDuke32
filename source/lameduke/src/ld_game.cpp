@@ -4,7 +4,9 @@
 #include "timer.h"
 
 #include "config.h"
+#include "demo.h"
 #include "input.h"
+#include "menus.h"
 #include "view.h"
 
 
@@ -90,7 +92,9 @@ int ld_game_init(void)
 
 void ld_game_start(uint8_t episode, uint8_t level, uint8_t skill)
 {
+    ld_demo_end_level();
     newgame(episode, level, skill);
+    ld_demo_new_game();
     levelRequested = true;
 }
 
@@ -311,7 +315,25 @@ void smokeInput(unsigned frame)
         {129, SDL_SCANCODE_GRAVE, true}, {130, SDL_SCANCODE_GRAVE, false},
         {135, SDL_SCANCODE_GRAVE, true}, {136, SDL_SCANCODE_GRAVE, false},
         {142, SDL_SCANCODE_ESCAPE, true}, {143, SDL_SCANCODE_ESCAPE, false},
-        {148, SDL_SCANCODE_Q, true}, {149, SDL_SCANCODE_Q, false},
+        {148, SDL_SCANCODE_DOWN, true}, {149, SDL_SCANCODE_DOWN, false},
+        {152, SDL_SCANCODE_RETURN, true}, {153, SDL_SCANCODE_RETURN, false},
+        {156, SDL_SCANCODE_HOME, true}, {157, SDL_SCANCODE_HOME, false},
+        {160, SDL_SCANCODE_RETURN, true}, {161, SDL_SCANCODE_RETURN, false},
+        {164, SDL_SCANCODE_ESCAPE, true}, {165, SDL_SCANCODE_ESCAPE, false},
+        {168, SDL_SCANCODE_DOWN, true}, {169, SDL_SCANCODE_DOWN, false},
+        {172, SDL_SCANCODE_RETURN, true}, {173, SDL_SCANCODE_RETURN, false},
+        {176, SDL_SCANCODE_ESCAPE, true}, {177, SDL_SCANCODE_ESCAPE, false},
+        {180, SDL_SCANCODE_DOWN, true}, {181, SDL_SCANCODE_DOWN, false},
+        {184, SDL_SCANCODE_RETURN, true}, {185, SDL_SCANCODE_RETURN, false},
+        {188, SDL_SCANCODE_ESCAPE, true}, {189, SDL_SCANCODE_ESCAPE, false},
+        {192, SDL_SCANCODE_DOWN, true}, {193, SDL_SCANCODE_DOWN, false},
+        {196, SDL_SCANCODE_RETURN, true}, {197, SDL_SCANCODE_RETURN, false},
+        {200, SDL_SCANCODE_ESCAPE, true}, {201, SDL_SCANCODE_ESCAPE, false},
+        {204, SDL_SCANCODE_DOWN, true}, {205, SDL_SCANCODE_DOWN, false},
+        {208, SDL_SCANCODE_RETURN, true}, {209, SDL_SCANCODE_RETURN, false},
+        {212, SDL_SCANCODE_ESCAPE, true}, {213, SDL_SCANCODE_ESCAPE, false},
+        {216, SDL_SCANCODE_ESCAPE, true}, {217, SDL_SCANCODE_ESCAPE, false},
+        {220, SDL_SCANCODE_Q, true}, {221, SDL_SCANCODE_Q, false},
     };
     for (auto const &event : events)
         if (event.frame == frame)
@@ -389,6 +411,14 @@ bool checkSmoke(unsigned frame, unsigned mode)
         return !consoleOpen() && !syncbits[0] && !syncvel[0];
     case 146:
         return mode == (MODE_GAME | MODE_MENU) && (current_menu & 127) == 100;
+    case 155: case 166: case 178: case 190: case 202: case 214:
+        return mode == (MODE_GAME | MODE_MENU) && g_currentMenu == MENU_OPTIONS;
+    case 162: return g_currentMenu == MENU_VIDEOSETUP;
+    case 174: return g_currentMenu == MENU_SOUND;
+    case 186: return g_currentMenu == MENU_MOUSESETUP;
+    case 198: return g_currentMenu == MENU_JOYSTICKSETUP;
+    case 210: return g_currentMenu == MENU_KEYBOARDSETUP;
+    case 218: return g_currentMenu == MENU_MAIN_INGAME;
     default:
         return true;
     }
@@ -424,8 +454,10 @@ int lameduke_run_game()
         {
             ld_input_poll();
             ld_menu_update_cursor(614);
+            current_menu = 0;
             levelFromMenu = false;
         }
+        ld_demo_entered_level();
         liveClock = deadline = liveNow();
     };
     auto bonusFrame = [&] {
@@ -437,6 +469,7 @@ int lameduke_run_game()
         }
     };
     auto beginEntry = [&] {
+        ld_demo_end_level();
         levelRequested = false;
         startAttract = false;
         demoCount = 0;
@@ -545,10 +578,10 @@ int lameduke_run_game()
                 videoSetPalette(ud.brightness, 0, 0);
             }
         }
-        if (smokeTest && (!checkSmoke(frame, player.gm) || frame >= 160))
+        if (smokeTest && (!checkSmoke(frame, player.gm) || frame >= 232))
         {
-            LOG_F(ERROR, "Interactive smoke failed at frame %u (mode %u, menu %d, map %u:%u)",
-                  frame, player.gm, current_menu, player.volume + 1, player.level + 1);
+            LOG_F(ERROR, "Interactive smoke failed at frame %u (mode %u, page %d, map %u:%u)",
+                  frame, player.gm, g_currentMenu, player.volume + 1, player.level + 1);
             result = 1;
             break;
         }
@@ -635,7 +668,7 @@ int lameduke_run_game()
             ld_view_logical_frame(view);
         }
         bool const presented = ld_view_present_requested(view);
-        if (demo && focused && ld_input_take_action(gamefunc_Menu))
+        if (demo && focused && !(player.gm & MODE_MENU) && ld_input_take_action(gamefunc_Menu))
         {
             // The attract loop opens the main page before dispatching its menu.
             ::keySetState(sc_Escape, 0);
@@ -667,7 +700,9 @@ int lameduke_run_game()
                 }
                 firstStep = false;
                 synctics = LD_LIVE_TICS;
+                ld_demo_before_tick();
                 domovethings();
+                ld_demo_after_tick();
                 timerUpdateClock();
                 if ((player.gm & (MODE_MENU | MODE_EOL | MODE_END)) || !(player.gm & MODE_GAME) ||
                     liveNow() - moveClock >= LD_LIVE_TICS)
@@ -713,6 +748,7 @@ int lameduke_run_game()
         }
         else if ((demo && (player.gm & MODE_GAME)) || (!demo && (player.gm & MODE_DEMO)))
         {
+            ld_demo_end_level();
             if (!demo)
                 nextDemo = 1;
             startAttract = true;
@@ -720,12 +756,13 @@ int lameduke_run_game()
         }
     }
 
+    ld_demo_end_level();
     if (smokeTest && !result)
     {
-        if (frame < 149 || !(player.gm & MODE_END))
+        if (frame < 221 || !(player.gm & MODE_END))
             result = 1;
         else
-            LOG_F(INFO, "Interactive smoke passed: attract, menus, L1 movement/fire, console, mouse look, save, load, settings change, quit.");
+            LOG_F(INFO, "Interactive smoke passed: attract, all options pages, L1 movement/fire, console, mouse look, save, load, settings change, quit.");
     }
     else if (!result && !quitevent && (player.gm & MODE_END))
         runQuitScores();
