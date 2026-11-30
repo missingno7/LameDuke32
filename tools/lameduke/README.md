@@ -470,3 +470,16 @@ debug demos `--timeout 600`.
 `capture_scenes.py`, with the catalogue in `capture_scenes.json`, captures
 the reference scenes and writes a manifest and an HTML contact sheet for
 visual review.
+
+## Disk hygiene
+
+Raw per-step traces are large. One checkpoint keeps about 7 GB of `.ldv` and
+`.ldc` files. After each validated checkpoint, keep only the newest baseline's
+raw traces:
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe -B tools\lameduke\prune_artifacts.py --keep obj\checkpoints\LABEL
+```
+
+Receipts, summaries, logs, schedules, screenshots and archived executables are
+always kept. Directory junctions are never followed.
