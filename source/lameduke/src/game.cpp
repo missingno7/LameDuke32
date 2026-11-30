@@ -1122,7 +1122,7 @@ static struct {
     ld_lava_view lava;
     ld_overlay_draw overlay[MAX_OVERLAY_DRAWS];
     unsigned subview_count, overlay_count;
-    int map, border, water;
+    int map, border, water, cameras_presented;
     int32_t zoom, border_palette;
 } view_frame;
 static const ld_view_window camera_window = {0, 0, LD_CAMERA_SIZE - 1, LD_CAMERA_SIZE - 1};
@@ -1178,6 +1178,7 @@ void ld_view_logical_frame(short snum)
     void (*update_ui)(short) = view_ui;
     view_ui = NULL;
     view_frame.subview_count = 0;
+    view_frame.cameras_presented = 0;
     view_frame.border = 0;
     view_frame.map = ps[snum].dimensionmode == 2;
     ld_view_reference_window(screenpeek, &view_frame.reference);
@@ -1228,12 +1229,16 @@ void ld_view_logical_frame(short snum)
     view_frame.overlay_count = ld_render_end_overlay();
     ld_render_use_logical_target(0);
     ld_render_set_window(old_window);
+}
 
-    if (!ld_headless && !view_frame.map) {
-        ld_render_present_lava(&view_frame.lava);
-        for (unsigned i = 0; i < view_frame.subview_count; ++i)
-            ld_render_pass(&view_frame.subviews[i], 0);
-    }
+static void draw_camera_views()
+{
+    if (view_frame.map || view_frame.cameras_presented || !ld_render_presentation_enabled())
+        return;
+    view_frame.cameras_presented = 1;
+    ld_render_present_lava(&view_frame.lava);
+    for (unsigned i = 0; i < view_frame.subview_count; ++i)
+        ld_render_pass(&view_frame.subviews[i], 0);
 }
 
 static void draw_view_frame(ld_view_window window)
@@ -1243,11 +1248,13 @@ static void draw_view_frame(ld_view_window window)
         draw2dscreen(main->x, main->y, main->angle, view_frame.zoom, 0);
         return;
     }
+    videoClearScreen(0);
     ld_render_set_window(window);
     if (view_frame.border) {
         ld_render_set_pal(view_frame.border_palette);
         permanentwritesprite(0, 0, 0x492, 0, 0, 0, LD_UI_WIDTH - 1, LD_UI_HEIGHT - 1);
     }
+    draw_camera_views();
     ld_render_pass(main, 0);
     if (videoGetRenderMode() == REND_POLYMOST || view_frame.water || ld_render_present_tile_used(572))
         renderApplyWaterReflection();
@@ -1268,8 +1275,10 @@ void ld_view_present(short snum)
 
 int ld_view_present_requested(short snum)
 {
-    if (++present_cursor % present_every != 0)
+    if (++present_cursor % present_every != 0) {
+        draw_camera_views();
         return 0;
+    }
     ld_view_present(snum);
     for (unsigned i = 0; i < extra_presents; ++i) {
         ld_render_present_page();

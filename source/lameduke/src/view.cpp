@@ -2,6 +2,7 @@
 #include "lameduke.h"
 #include "cache1d.h"
 #include "osd.h"
+#include "render_presentation.h"
 #include "screenshot.h"
 
 #include "view.h"
@@ -28,6 +29,7 @@ int16_t indices[LD_MAXSPRITES], picnums[LD_MAXSPRITES];
 char palettes[LD_MAXSPRITES];
 uint8_t flags[LD_MAXSPRITES];
 int candidateCount;
+void drawOverlay(ld_overlay_draw const &draw, bool cameraTarget = false);
 
 void snapshotSpriteAppearance(ld_view_pass &pass)
 {
@@ -52,7 +54,17 @@ void snapshotSpriteAppearance(ld_view_pass &pass)
 
 void drawPass(const ld_view_pass &pass)
 {
+    RP_WRITE(renderPresentationTap, RP_PASS, pass.target, pass.x, pass.y, pass.z,
+             pass.angle, pass.horizon, pass.sector, pass.clock);
     ::totalclock = pass.clock;
+    auto *spriteX = renderGet19941230SpriteX();
+    int32_t logicalX[ARRAY_SSIZE(pass.sprite_x)];
+    bool const classic = videoGetRenderMode() == REND_CLASSIC;
+    if (classic)
+    {
+        memcpy(logicalX, spriteX, sizeof(logicalX));
+        memcpy(spriteX, pass.sprite_x, sizeof(pass.sprite_x));
+    }
     spritesortcnt = 0;
     ::drawrooms(pass.x, pass.y, pass.z, pass.angle, pass.horizon, pass.sector);
     for (int i = 0; i < spritesortcnt; ++i)
@@ -63,9 +75,11 @@ void drawPass(const ld_view_pass &pass)
         auto const &appearance = pass.appearance[candidate.owner];
         candidate.picnum = appearance.picnum;
         candidate.pal = appearance.palette;
-        candidate.cstat = (candidate.cstat & ~63) | (appearance.flags & 63);
+        candidate.cstat = (candidate.cstat & ~127) | (appearance.flags & 127);
     }
     renderDrawMasks();
+    if (classic)
+        memcpy(spriteX, logicalX, sizeof(logicalX));
 }
 
 void drawCamera(const ld_view_pass &pass)
@@ -90,12 +104,12 @@ void drawCamera(const ld_view_pass &pass)
     memset(staging, 0, LD_CAMERA_SIZE * LD_CAMERA_SIZE);
     renderSetTarget(kCameraTile, LD_CAMERA_SIZE, LD_CAMERA_SIZE);
     drawPass(pass);
-    renderRestoreTarget();
 
     auto *pixels = reinterpret_cast<uint8_t *>(waloff[tile]);
-    for (int x = 0; x < LD_CAMERA_SIZE; ++x)
-        for (int y = 0; y < LD_CAMERA_SIZE; ++y)
-            pixels[x * LD_CAMERA_SIZE + y] = staging[y * LD_CAMERA_SIZE + x];
+    memcpy(pixels, staging, LD_CAMERA_SIZE * LD_CAMERA_SIZE);
+    drawOverlay({47 << 16, 47 << 16, 1 << 16, tile, 0, 0, 0, 0, LD_ROTATE, LD_UI_CENTER}, true);
+    memcpy(pixels, staging, LD_CAMERA_SIZE * LD_CAMERA_SIZE);
+    renderRestoreTarget();
     tileInvalidate(tile, -1, -1);
 }
 
@@ -134,43 +148,93 @@ ld_view_window screenWindow()
     };
 }
 
-void drawOverlay(ld_overlay_draw const &draw)
+void drawOverlay(ld_overlay_draw const &draw, bool cameraTarget)
 {
     int32_t x = draw.x, y = draw.y, zoom = draw.zoom;
-    int flags = RS_AUTO | RS_NOCLIP;
-    if (draw.anchor == LD_UI_LEFT || draw.anchor == LD_UI_BOTTOM_LEFT)
-        flags |= RS_ALIGN_L;
-    if (draw.anchor == LD_UI_RIGHT || draw.anchor == LD_UI_BOTTOM_RIGHT)
-        flags |= RS_ALIGN_R;
-
-    auto clip = ld_view_window{0, 0, xdim - 1, ydim - 1};
+    bool const viewport = draw.kind == LD_ROTATE || (draw.flags & 2);
+    bool const centered = draw.kind == LD_ROTATE || (draw.flags & 1);
+    bool const translucent = draw.kind == LD_OVERWRITE && (draw.flags & 4);
+    int flags = RS_STRETCH | RS_NOCLIP | RS_USE_ASPECT;
+    if (!centered)
+        flags |= RS_TOPLEFT;
+    if (translucent)
+        flags |= RS_TRANS1;
     if (draw.kind == LD_OVERWRITE)
     {
         x *= 65536;
         y *= 65536;
         zoom = 65536;
-        if (!(draw.flags & 1))
-            flags |= RS_TOPLEFT;
-        // In the 1994 engine, overwritesprite bit 4 selects transluc[] blending
-        // (ui_blit), not a vertical flip; the demo camera logo uses it.
-        if (draw.flags & 4)
-            flags |= RS_TRANS1;
-        if (draw.flags & 2)
-        {
-            clip = screenWindow();
-            y += ((viewWindow.top + viewWindow.bottom + 1) / 2 - LD_UI_HEIGHT / 2) * 65536;
-        }
     }
 
-    // v5 UI shades are unsigned at the call sites, then clamped as signed bytes.
     int const shade = clamp<int>(draw.shade, 0, max(0, ::numshades - 1));
+    auto const full = ld_view_window{0, 0, xdim - 1, ydim - 1};
+    auto clip = viewport && !cameraTarget ? screenWindow() : full;
+    int tile = draw.tile;
+    if (picanm[tile].sf & PICANM_ANIMTYPE_MASK)
+        tile += animateoffs(tile, (int16_t)0xc000);
+    if (renderPresentationTap)
+    {
+        int const orientation = (centered ? RP_CENTERED : 0) | (viewport ? RP_VIEWPORT : 0)
+            | (translucent ? RP_TRANSLUCENT : 0);
+        auto const bounds = cameraTarget ? full : viewport ? viewWindow : ld_view_window{0, 0, 319, 199};
+        int32_t const yoff = draw.kind == LD_OVERWRITE && viewport
+            ? ((bounds.top + bounds.bottom + 1) / 2 - LD_UI_HEIGHT / 2) * 65536 : 0;
+        RP_WRITE(renderPresentationTap, RP_OVERLAY, tile, x, y + yoff, zoom, draw.angle, shade,
+                 draw.palette, orientation, bounds.left, bounds.top, bounds.right, bounds.bottom, draw.anchor);
+    }
+
+    int const oldAspect = yxaspect;
+    bool const originalCanvas = cameraTarget || (xdim == LD_UI_WIDTH && ydim == LD_UI_HEIGHT);
+    if (originalCanvas)
+    {
+        if (draw.kind == LD_OVERWRITE && viewport)
+        {
+            int const width = clip.right - clip.left + 1;
+            zoom = scale(65536, width, LD_UI_WIDTH);
+            x = ((clip.left + clip.right + 1) / 2) * 65536 + mulscale16(x - LD_UI_WIDTH * 32768, zoom);
+            y = ((clip.top + clip.bottom + 1) / 2) * 65536 + mulscale16(y - LD_UI_HEIGHT * 32768, zoom);
+        }
+        renderSetAspect(viewingrange, 65536);
+    }
+    else
+    {
+        int const canvas = min(xdim, scale(ydim, 4, 3));
+        auto const area = draw.kind == LD_OVERWRITE && viewport ? clip : full;
+        int const width = area.right - area.left + 1;
+        int const fit = max(1, canvas - (xdim - width));
+        int const height = max(1, scale(ydim, fit, canvas));
+        int left = (area.left + area.right + 1 - fit) * 32768;
+        int top = (area.top + area.bottom + 1 - height) * 32768;
+        if (draw.anchor == LD_UI_LEFT || draw.anchor == LD_UI_BOTTOM_LEFT)
+            left = area.left * 65536;
+        if (draw.anchor == LD_UI_RIGHT || draw.anchor == LD_UI_BOTTOM_RIGHT)
+            left = (area.right + 1 - fit) * 65536;
+        if (draw.anchor == LD_UI_BOTTOM || draw.anchor == LD_UI_BOTTOM_LEFT || draw.anchor == LD_UI_BOTTOM_RIGHT)
+            top = (area.bottom + 1 - height) * 65536;
+        x = left + scale(x, fit, LD_UI_WIDTH);
+        y = top + scale(y, height, LD_UI_HEIGHT);
+        zoom = scale(zoom, height, LD_UI_HEIGHT);
+        renderSetAspect(viewingrange, scale(height, LD_UI_WIDTH * 65536, fit * LD_UI_HEIGHT));
+    }
+    if (draw.kind == LD_OVERWRITE && (unsigned)tile < MAXTILES)
+    {
+        int const origin = centered ? picanm[tile].yofs + (tilesiz[tile].y >> 1) : 0;
+        int const top = y - origin * zoom;
+        if (top < clip.top * 65536)
+        {
+            // v5 begins reading at source row zero after clipping the top.
+            clip.bottom = min(clip.bottom, (top + tilesiz[tile].y * zoom - 1) >> 16);
+            y += clip.top * 65536 - top;
+        }
+    }
     ::rotatesprite(x, y, zoom, draw.angle, draw.tile, shade, draw.palette, flags,
                    clip.left, clip.top, clip.right, clip.bottom);
+    renderSetAspect(viewingrange, oldAspect);
 }
 
 void submitOverlay(ld_overlay_draw draw)
 {
-    if (ld_headless || (unsigned)draw.tile >= LD_MAXTILES ||
+    if ((ld_headless && !renderPresentationTap) || (unsigned)draw.tile >= LD_MAXTILES ||
         tilesiz[draw.tile].x <= 0 || tilesiz[draw.tile].y <= 0)
         return;
     draw.anchor = uiAnchor;
@@ -203,13 +267,12 @@ void ld_render_pass(ld_view_pass *pass, int logical)
 {
     if (!logical)
     {
-        if (ld_headless || (unsigned)pass->sector >= (unsigned)numsectors)
+        if (!ld_render_presentation_enabled())
             return;
         if (pass->target >= 0)
             drawCamera(*pass);
         else
         {
-            videoClearScreen(0);
             auto const window = screenWindow();
             videoSetViewableArea(window.left, window.top, window.right, window.bottom);
             setWorldViewAspect();
@@ -218,8 +281,13 @@ void ld_render_pass(ld_view_pass *pass, int logical)
         }
         return;
     }
-    if (!ld_headless)
+    if (ld_render_presentation_enabled())
+    {
         snapshotSpriteAppearance(*pass);
+        memcpy(pass->sprite_x, renderGet19941230SpriteX(), sizeof(pass->sprite_x));
+    }
+    auto const tap = renderPresentationTap;
+    renderPresentationTap = nullptr;
     pass->clock = ld_render_effect_clock();
     beginView(*pass);
     renderSet19941230Logical(true);
@@ -254,7 +322,7 @@ void ld_render_pass(ld_view_pass *pass, int logical)
             continue;
         candidate.picnum = picnums[j];
         candidate.pal = palettes[j];
-        candidate.cstat = flags[j] & 63;
+        candidate.cstat = flags[j] & 127;
         ++j;
     }
     ld_render_effect_sprite_palettes(palettes, candidateCount);
@@ -265,8 +333,10 @@ void ld_render_pass(ld_view_pass *pass, int logical)
     renderSet19941230Logical(false);
 
     renderRestoreTarget();
+    renderPresentationTap = tap;
 }
 
+int ld_render_presentation_enabled() { return !ld_headless || renderPresentationTap; }
 void ld_render_reset_tile_use() { frameSeen = {}; }
 int ld_render_tile_used(short tile) { return (frameSeen.tiles[tile >> 3] >> (tile & 7)) & 1; }
 int ld_render_present_tile_used(short tile) { return bitmap_test(::gotpic, tile); }
@@ -334,7 +404,8 @@ void drawrooms(int32_t, int32_t, int32_t, int32_t, int32_t, int32_t) {}
 void drawmasks() {}
 void draw2dscreen(int32_t x, int32_t y, int32_t angle, int32_t zoom, int32_t)
 {
-    if (ld_headless)
+    RP_WRITE(renderPresentationTap, RP_MAP, x, y, angle, zoom);
+    if (!ld_render_presentation_enabled())
         return;
     videoClearScreen(0);
     videoSetViewableArea(0, 0, xdim - 1, ydim - 1);

@@ -116,7 +116,7 @@ void ld_game_render_frame(void)
     ld_pump_events();
     ld_view_set_ui(ld_view_demo_hud);
     ld_view_logical_frame(view);
-    int presented = !ld_headless && ld_view_present_requested(view);
+    int presented = ld_render_presentation_enabled() && ld_view_present_requested(view);
     if (keystatus[1]) {
         keystatus[1] = 0;
         current_menu = 0;
@@ -356,8 +356,12 @@ bool checkSmoke(unsigned frame, unsigned mode)
         horizon = player.horiz;
         return !consoleOpen() && !syncbits[0] && !syncvel[0];
     case 127:
-        return player.ang != angle && player.horiz > horizon && player.horiz <= 199 &&
-               syncangvel[0] > 0 && (syncbits[0] & SB_LOOK_UP);
+    {
+        int const yaw = (player.ang - angle) & 2047;
+        LOG_F(INFO, "Smoke mouse view angle %d -> %d, horizon %d -> %d.",
+              angle, player.ang, horizon, player.horiz);
+        return yaw > 0 && yaw < 1024 && player.horiz > horizon && player.horiz <= 199;
+    }
     case 131:
         if (!consoleOpen() || player.ang == savedAngle)
             return false;

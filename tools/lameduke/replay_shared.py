@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 from compare_canonical import compare, load_fields
+from compare_presentation import MODES, compare as compare_presentation
 
 
 SHIPPED_DEMOS = tuple(f"MYDEMO_{number}" for number in range(8))
@@ -30,6 +31,9 @@ def main():
     parser.add_argument("--capture", action="append", help="select IDs from the additional receipt")
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--discard-traces", action="store_true")
+    parser.add_argument("--presentation", action="store_true",
+                        help="compare LDP0002 draw records using instrumented executables")
+    parser.add_argument("--mode", choices=MODES, default="classic", help="renderer for --presentation")
     parser.add_argument("--reuse-oracle", action="store_true",
                         help="reuse successful oracle output from an earlier run with identical inputs")
     args = parser.parse_args()
@@ -38,6 +42,8 @@ def main():
     out = args.output.resolve()
     if args.jobs < 1:
         parser.error("--jobs must be positive")
+    if args.mode == "polymost" and not args.presentation:
+        parser.error("--mode polymost requires --presentation")
     if args.all and (args.demo or args.capture or args.capture_list):
         parser.error("--all cannot be combined with demo or capture selection")
     if args.capture and not args.capture_list:
@@ -48,7 +54,7 @@ def main():
     if any(out.is_relative_to(path) or path.is_relative_to(out)
            for path in (assets, reference_work, capture_root)):
         parser.error("--output must be separate from assets and reference work")
-    fields = load_fields(reference_work)
+    fields = None if args.presentation else load_fields(reference_work)
     cases = []
     if args.all or not args.capture_list:
         for number in args.demo or range(len(SHIPPED_DEMOS)):
@@ -95,7 +101,8 @@ def main():
         name, demo, aliases, debug = case
         root = out / name
         root.mkdir(parents=True, exist_ok=True)
-        traces = [root / f"{side}.ldc" for side in ("port", "oracle")]
+        extension = "ldp" if args.presentation else "ldc"
+        traces = [root / f"{side}.{extension}" for side in ("port", "oracle")]
         schedules = [root / f"{side}.tsv" for side in ("port", "oracle")]
         report = {"status": "incomplete"}
         try:
@@ -116,16 +123,20 @@ def main():
                     path.unlink(missing_ok=True)
                 command = [str(exe.resolve()), "--headless", "--data", str(assets),
                            "--demo", str(user / demo.name if aliases else demo),
-                           "--userdir", str(user), "--canonical-out", str(trace),
+                           "--userdir", str(user),
+                           "--presentation-out" if args.presentation else "--canonical-out", str(trace),
                            "--schedule-out", str(schedule)]
                 if debug:
                     command.append("--debug")
+                if side == "port" and args.mode == "polymost":
+                    command.append("--polymost")
                 with (root / f"{side}.log").open("wb") as log:
                     subprocess.run(command, stdout=log, stderr=subprocess.STDOUT,
                                    timeout=180, check=True)
                 if side == "oracle":
                     marker.touch()
-            report = compare(*traces, demo, *schedules, fields)
+            report = (compare_presentation(*traces, diagnostics=True, mode=args.mode) if args.presentation
+                      else compare(*traces, demo, *schedules, fields))
             report["schedule_bytes_equal"] = schedules[0].read_bytes() == schedules[1].read_bytes()
             if report["status"] == "equal" and not report["schedule_bytes_equal"]:
                 report["status"] = "divergent"

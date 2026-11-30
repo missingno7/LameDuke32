@@ -7,6 +7,7 @@
 #include "ld_runtime.h"
 #include "timer_counter.h"
 #include "records.h"
+#include "../../presentation_writer.h"
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <inttypes.h>
@@ -21,6 +22,7 @@ extern struct player_struct ps[17];
 extern struct user_defs ud;
 extern void ld_audio_shutdown(void);
 extern void write_userdefs(void);
+extern void ld_reference_export_palette(void);
 
 static void shutdown_application(void)
 {
@@ -119,6 +121,7 @@ static void usage(void)
          "  --canonical-out FILE   Export address-free state at each demo simulation return\n"
          "  --provenance-out FILE  Export CON and actor tags alongside --state-out\n"
          "  --schedule-out FILE    Export controlled frame/clock cadence\n"
+         "  --presentation-out FILE Export semantic draw records for headless replay\n"
          "  --verify-render-replay Replay each headless demo frame's effects without drawing\n"
          "  --verify-render-purity Check two presentations per headless demo frame\n"
          "  --verify-visibility   Compare logical and classic visibility at the reference window\n"
@@ -145,7 +148,7 @@ int main(int argc, char **argv)
 {
     const char *data = ".", *userdir = "obj/lameduke/user", *demo_path = NULL;
     const char *state_path = NULL, *map = NULL, *screenshot = NULL, *schedule_path = NULL;
-    const char *canonical_path = NULL, *provenance_path = NULL;
+    const char *canonical_path = NULL, *provenance_path = NULL, *presentation_path = NULL;
     int headless = 0, validate_map = 0, debug = 0, trace = 0, result = 0;
     unsigned render_proofs = 0, present_extra = 0, present_skip = 1;
     ld_view_window present_window;
@@ -183,6 +186,7 @@ int main(int argc, char **argv)
         else if (!strcmp(arg, "--canonical-out")) canonical_path = argv[++i];
         else if (!strcmp(arg, "--provenance-out")) provenance_path = argv[++i];
         else if (!strcmp(arg, "--schedule-out")) schedule_path = argv[++i];
+        else if (!strcmp(arg, "--presentation-out")) presentation_path = argv[++i];
         else if (!strcmp(arg, "--screenshot")) screenshot = argv[++i];
         else if (!strcmp(arg, "--resolution")) {
             if (!parse_resolution(argv[++i], &render_width, &render_height)) {
@@ -234,6 +238,13 @@ int main(int argc, char **argv)
     }
     if (cursor_screenshot && (!demo_path || present_skip != 1)) {
         fprintf(stderr, "--screenshot-at requires --demo with every frame presented.\n");
+        return 2;
+    }
+    if (presentation_path && (!headless || !demo_path || render_proofs || present_extra ||
+                              present_skip != 1 || has_present_window ||
+                              render_width != LD_CLASSIC_WIDTH || render_height != LD_CLASSIC_HEIGHT ||
+                              fov != 90.0)) {
+        fprintf(stderr, "--presentation-out requires a default headless demo presentation.\n");
         return 2;
     }
     if ((render_proofs & LDV_RENDER_VISIBILITY) &&
@@ -308,6 +319,8 @@ int main(int argc, char **argv)
         ld_fatal("cannot open state output");
     if (render_proofs && !ldv_render_proof_open(render_proofs))
         ld_fatal("cannot initialize render proofs");
+    if (presentation_path && !presentation_open(presentation_path))
+        ld_fatal("cannot open presentation output");
     if (schedule_path) {
         schedule = fopen(schedule_path, "wb");
         if (!schedule) ld_fatal("cannot open schedule output");
@@ -345,7 +358,14 @@ int main(int argc, char **argv)
                     if (!ldv_render_proof_frame(ld_game_render_frame, cursor))
                         ld_fatal("render effects proof failed");
                 } else {
+                    if (presentation_path)
+                        renderPresentationTap = presentation_write;
+                    RP_WRITE(renderPresentationTap, RP_FRAME, frames + 1, cursor, totalclock);
                     ld_game_render_frame();
+                    if (renderPresentationTap)
+                        ld_reference_export_palette();
+                    RP_WRITE(renderPresentationTap, RP_END);
+                    renderPresentationTap = NULL;
                 }
                 if (cursor_screenshot && !cursor_saved && cursor >= screenshot_cursor) {
                     if (ld_save_screenshot(cursor_screenshot))
@@ -390,6 +410,7 @@ int main(int argc, char **argv)
                (double)(live_end-live_origin)/live_frequency);
     }
     if (export_state && !ldv_close()) result = 3;
+    if (!presentation_close()) result = 3;
     if (render_proofs) ldv_render_proof_close();
     if (schedule && fclose(schedule)) result = 3;
     if (cursor_screenshot && !cursor_saved) {

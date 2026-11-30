@@ -338,28 +338,33 @@ def module_main(argv) -> int:
                "builds": builds, "profiles": {}}
     summary_path = output / "summary.json"
     write_json(summary_path, summary)
-    for profile in ("debug", "release"):
-        replay_dir = output / profile
+    for stage, profile, mode in (("debug", "debug", None), ("release", "release", None),
+                                 ("presentation-classic", "release", "classic"),
+                                 ("presentation-polymost", "release", "polymost")):
+        replay_dir = output / stage
         command = [sys.executable, "-B", str(ROOT / "tools/lameduke/replay_shared.py"),
                    "--port", builds[profile]["path"], "--oracle", builds["oracle"]["path"],
                    "--assets", str(assets), "--reference-work", str(reference_work),
                    "--capture-root", str(capture_root), "--output", str(replay_dir),
                    "--jobs", str(args.jobs), "--all", "--discard-traces"]
-        record = run_logged(command, ROOT, output / "logs" / f"{profile}.log", 83 * 2 * 180 + 60)
+        if mode:
+            command.extend(("--presentation", "--mode", mode))
+        record = run_logged(command, ROOT, output / "logs" / f"{stage}.log", 83 * 2 * 180 + 60)
         receipt = replay_dir / "results.json"
         results = load_json(receipt) if receipt.is_file() else {}
         equal = {name for name, report in results.items() if report["status"] == "equal"
-                 and report["schedule"]["equal"] is True and report["schedule_bytes_equal"] is True}
+                 and report["schedule_bytes_equal"] is True
+                 and (report.get("mode") == mode if mode else report["schedule"]["equal"] is True)}
         shipped = len(equal.intersection(SHIPPED_DEMOS))
         additional = len(equal.difference(SHIPPED_DEMOS))
         passed = record["exit_code"] == 0 and len(results) == 83 and shipped == 8 and additional == 75
-        summary["profiles"][profile] = {
+        summary["profiles"][stage] = {
             "passed": passed, "cases": len(results), "shipped_equal": shipped, "additional_equal": additional,
             "failures": sorted(results.keys() - equal), "exit_code": record["exit_code"],
             "receipt": str(receipt) if receipt.is_file() else None, "log": record["log"],
         }
         write_json(summary_path, summary)
-        print(f"{profile}: {shipped}/8 shipped, {additional}/75 additional", flush=True)
+        print(f"{stage}: {shipped}/8 shipped, {additional}/75 additional", flush=True)
     passed = all(result["passed"] for result in summary["profiles"].values())
     summary["status"] = "complete" if passed else "failed"
     write_json(summary_path, summary)
