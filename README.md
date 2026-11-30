@@ -1,35 +1,58 @@
 # LameDuke32
 
-A native source port of the December 30, 1994 Duke Nukem 3D prototype, built in
-the NBlood/EDuke32 tree. LameDuke is being integrated as a regular NBlood game
-module on the shared engine (`ENGINE_19941230`). The shared-engine module
-already matches the reference implementation on all 83 recordings; see the
-[migration plan](docs/lameduke/MODERNIZATION_ROADMAP.md). It keeps LameDuke's historical version-5 engine, CON,
-gameplay and software renderer, and loads the original assets directly.
+LameDuke32 adds the December 30, 1994 Duke Nukem 3D prototype ("LameDuke") to
+NBlood as another supported Build game, alongside Blood, Redneck Rampage and
+PowerSlave. The game module (`source/lameduke/src`) runs the historical CON,
+actors and gameplay on NBlood's shared Build engine. A 1994 engine
+compatibility mode, `ENGINE_19941230`, follows the pattern of PowerSlave's
+`ENGINE_19950829`. The module loads the original data files directly. On
+all 83 recordings it matches the reconstructed reference implementation
+frame for frame, and that reference is itself verified against the original
+DOS executable.
 
-It builds and runs as Windows x64 and x86; both produce identical canonical
-state across the recorded corpus. Default startup follows the original
-attract demos and menus. Shared SDL2 services provide the window, events,
-relative mouse and indexed presentation; AudioLib provides SDL effects and
-Windows MIDI while retaining the game's original rules.
-The product now builds through the shared GNUmakefile/Common.mak component
-graph; the Python command below is a convenience wrapper and test orchestrator.
+The migration is in progress; see the
+[roadmap](docs/lameduke/MODERNIZATION_ROADMAP.md). The shared-engine game
+currently provides a debug map viewer and headless demo playback.
+Interactive play on the shared frontend (input, menus, settings, audio,
+saves) is the next checkpoint. Until then, the playable build is the
+reconstructed reference, `lameduke32-reference.exe`.
 
-## Build and play
+## Build
 
-Install the MSYS2 MinGW-w64 x86_64 (and optionally i686) C/C++ toolchain and
-Python, then run:
+Install the MSYS2 MinGW-w64 x64 C/C++ toolchain. Build the game module like
+the other NBlood games:
 
 ```powershell
-& C:\msys64\mingw64\bin\python.exe -B tools\build_lameduke.py --cc C:\msys64\mingw64\bin\gcc.exe
-.\lameduke32.exe --data D:\Games\LameDuke --userdir D:\Games\LameDuke32-user --sound
+$env:PATH = 'C:\msys64\mingw64\bin;' + $env:PATH
+mingw32-make -j8 lameduke SHELL=cmd.exe HAVE_SH=0 CC=C:/msys64/mingw64/bin/gcc.exe CXX=C:/msys64/mingw64/bin/g++.exe
+.\lameduke32.exe --assets D:\Games\LameDuke --classic L1.MAP
 ```
 
-Keep the writable user directory outside the original asset directory.
-`--headless` disables audio even with `--sound`; real-device audio tests are
-available in the [build and validation guide](source/lameduke/README.md).
+Use `--polymost` for the OpenGL renderer. In the viewer:
 
-## Gameplay foundation
+* WASD move, Q and E descend and ascend, and the mouse or arrows look
+  around;
+* R resets the camera and Tab toggles mouse capture;
+* Alt+Enter toggles fullscreen and backtick opens the console;
+* F12 saves a PNG.
+
+Headless demo playback:
+
+```powershell
+.\lameduke32.exe --headless --data D:\Games\LameDuke --userdir obj\lameduke\demo-user --demo D:\Games\LameDuke\MYDEMO_0.DMO
+```
+
+The reference build (`source/lameduke/reference`) is used for validation and
+is currently also the playable version:
+
+```powershell
+& C:\msys64\mingw64\bin\python.exe -B tools\build_lameduke.py --cc C:/msys64/mingw64/bin/gcc.exe --release
+.\lameduke32-reference.exe --data D:\Games\LameDuke --userdir D:\Games\LameDuke32-user --sound
+```
+
+Keep writable user directories outside the original asset directory.
+
+## Reference implementation and validation history
 
 The gameplay validation milestone is complete for the recorded corpus. Debug
 and optimized native builds agree in all 83 recordings after audited pointer

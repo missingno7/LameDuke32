@@ -406,9 +406,11 @@ the existing ports:
 Migration checkpoints, each gated on 83/83 canonical equality with the
 oracle:
 
-1. **Promote the module.** Make it the `lameduke` game target, laid out
-   like the other games. Remove the standalone production path, and keep
-   the oracle build only for validation.
+1. **Promote the module.** *Done (2026-11-30).* `lameduke` builds
+   `lameduke32.exe` from `source/lameduke/src` on the shared engine. The
+   reconstructed standalone lives in `source/lameduke/reference` as the
+   validation-only `lameduke-reference` target. The module matches it on
+   83/83 recordings in x64 and x86 (NOASM), debug and release.
 2. **Interactive game on the shared frontend:**
    * the game loop and MACT input (bindings, mouse, controllers);
    * OSD/CVARs and cfg, startwin and the launcher;
