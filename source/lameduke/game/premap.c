@@ -740,21 +740,32 @@ void spawn(long j, short pn)
         copybuf(frameplace + row + 2240, waloff[tile] + dest + 672, 24); \
     }
 
-/* Render a 96x96 view from (x,y,z,ang,sect) into tile tilenume (viewscreens, mirror). */
-void render_camera_tile(long x, long y, long z, short ang, short sect, short tilenume)
+/* Both presentation paths use the historical 1:1 copy and rotation. */
+void ld_view_copy_camera(short tile)
 {
     short dest, row;
 
+    if (waloff[tile] == -1)
+        loadtile(tile);
+    ld_render_probe_camera_tile(tile);
+    row = dest = 0;
+    COPY_CAMERA_WINDOW(tile, row, dest)
+    rotatesprite(47L << 16, 47L << 16, 1L << 16, 0, tile);
+    row = dest = 0;
+    COPY_CAMERA_WINDOW(tile, row, dest)
+}
+
+void render_camera_tile(long x, long y, long z, short ang, short sect, short tilenume)
+{
+    if (ld_view_collecting()) {
+        ld_view_capture_camera(x, y, z, ang, sect, tilenume);
+        return;
+    }
     setview(0, 0, 95, 95);
     drawrooms(x, y, z, ang, 100, sect);
     animatesprites(ang);
     drawmasks();
-    ld_render_probe_camera_tile(tilenume);
-    row = dest = 0;
-    COPY_CAMERA_WINDOW(tilenume, row, dest)
-    rotatesprite(47L << 16, 47L << 16, 1L << 16, 0, tilenume);
-    row = dest = 0;
-    COPY_CAMERA_WINDOW(tilenume, row, dest)
+    ld_view_copy_camera(tilenume);
     vscrn(screenpeek);
 }
 

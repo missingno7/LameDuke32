@@ -1,6 +1,7 @@
 /* Bootstrap CLI: the simulation and rasterizer stay in their historical units. */
 #include "ld_platform.h"
 #include "ld_game.h"
+#include "ld_render_effects.h"
 #include "ld_validation.h"
 #include "ld_runtime.h"
 #include "timer_counter.h"
@@ -8,6 +9,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <inttypes.h>
+#include <errno.h>
 
 int ld_sound_enabled;
 static uint32_t diagnostic_cursor;
@@ -60,6 +62,35 @@ static LONG WINAPI crash_report(EXCEPTION_POINTERS *exception)
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
+static int parse_present_count(const char *text, unsigned *count)
+{
+    char *end;
+    errno = 0;
+    unsigned long value = strtoul(text, &end, 10);
+    if (*text < '0' || *text > '9' || *end || errno || value > UINT_MAX)
+        return 0;
+    *count = (unsigned)value;
+    return 1;
+}
+
+static int parse_present_window(const char *text, ld_view_window *window)
+{
+    long values[4];
+    for (unsigned i = 0; i < 4; ++i) {
+        char *end;
+        if (*text < '0' || *text > '9')
+            return 0;
+        values[i] = strtol(text, &end, 10);
+        if (*end != (i == 3 ? '\0' : ','))
+            return 0;
+        text = end + 1;
+    }
+    if (values[0] >= values[2] || values[1] > values[3] || values[2] >= 320 || values[3] >= 200)
+        return 0;
+    *window = (ld_view_window){values[0], values[1], values[2], values[3]};
+    return 1;
+}
+
 static void usage(void)
 {
     puts("LameDuke32 - December 1994 native software bootstrap (Windows x86/x64)\n"
@@ -70,7 +101,11 @@ static void usage(void)
          "  --provenance-out FILE  Export CON and actor tags alongside --state-out\n"
          "  --schedule-out FILE    Export controlled frame/clock cadence\n"
          "  --verify-render-replay Replay each headless demo frame's effects without drawing\n"
-         "  --verify-render-purity Check two effect-suppressed draws per headless demo frame\n"
+         "  --verify-render-purity Check two presentations per headless demo frame\n"
+         "  --verify-visibility   Compare logical and classic visibility at the reference window\n"
+         "  --present-extra N     Draw N additional presentations per logical frame\n"
+         "  --present-skip K      Present every K-th logical frame\n"
+         "  --present-window X1,Y1,X2,Y2  Override the 320x200 presentation window\n"
          "  --userdir DIR          Writable settings/save overlay (default obj/lameduke/user)\n"
          "  --validate-map         Load/render the selected map, then exit\n"
          "  --steps N              Limit demo steps or live frames for a smoke test\n"
@@ -89,7 +124,9 @@ int main(int argc, char **argv)
     const char *state_path = NULL, *map = NULL, *screenshot = NULL, *schedule_path = NULL;
     const char *canonical_path = NULL, *provenance_path = NULL;
     int headless = 0, validate_map = 0, debug = 0, trace = 0, result = 0;
-    unsigned render_proofs = 0;
+    unsigned render_proofs = 0, present_extra = 0, present_skip = 1;
+    ld_view_window present_window;
+    int has_present_window = 0;
     uint32_t limit = UINT32_MAX, cursor = 0, frames = 0, ticks = 0;
     unsigned char *demo = NULL; uint32_t count = 0;
     uint8_t map_episode = 0, map_level = 0;
@@ -107,6 +144,7 @@ int main(int argc, char **argv)
         if (!strcmp(arg, "--trace")) { trace = 1; continue; }
         if (!strcmp(arg, "--verify-render-replay")) { render_proofs |= LDV_RENDER_REPLAY; continue; }
         if (!strcmp(arg, "--verify-render-purity")) { render_proofs |= LDV_RENDER_PURITY; continue; }
+        if (!strcmp(arg, "--verify-visibility")) { render_proofs |= LDV_RENDER_VISIBILITY; continue; }
         if (i+1 >= argc) { fprintf(stderr, "Missing value for %s\n", arg); return 2; }
         if (!strcmp(arg, "--data")) data = argv[++i];
         else if (!strcmp(arg, "--userdir")) userdir = argv[++i];
@@ -117,7 +155,23 @@ int main(int argc, char **argv)
         else if (!strcmp(arg, "--provenance-out")) provenance_path = argv[++i];
         else if (!strcmp(arg, "--schedule-out")) schedule_path = argv[++i];
         else if (!strcmp(arg, "--screenshot")) screenshot = argv[++i];
-        else if (!strcmp(arg, "--steps")) {
+        else if (!strcmp(arg, "--present-extra")) {
+            if (!parse_present_count(argv[++i], &present_extra)) {
+                fprintf(stderr, "Invalid --present-extra\n");
+                return 2;
+            }
+        } else if (!strcmp(arg, "--present-skip")) {
+            if (!parse_present_count(argv[++i], &present_skip) || !present_skip) {
+                fprintf(stderr, "Invalid --present-skip\n");
+                return 2;
+            }
+        } else if (!strcmp(arg, "--present-window")) {
+            if (!parse_present_window(argv[++i], &present_window)) {
+                fprintf(stderr, "Invalid --present-window\n");
+                return 2;
+            }
+            has_present_window = 1;
+        } else if (!strcmp(arg, "--steps")) {
             char *end; unsigned long number = strtoul(argv[++i], &end, 10);
             if (*end || !number || number > UINT32_MAX) { fprintf(stderr, "Invalid --steps\n"); return 2; }
             limit = (uint32_t)number;
@@ -133,6 +187,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "Render proofs require --headless --demo with native audio disabled.\n");
         return 2;
     }
+    ld_view_configure_presentation(present_extra, present_skip, has_present_window ? &present_window : NULL);
     ld_runtime_init();
     if (atexit(shutdown_application)) {
         ld_runtime_shutdown();
@@ -200,9 +255,9 @@ int main(int argc, char **argv)
         uint64_t playback_frequency = timerGetPerformanceFrequency();
         uint64_t playback_origin = timerGetPerformanceCounter();
         /* Original attract loop: drain due inputs, render only while the
-         * simulation is caught up, then deliver real historical ISR pulses at
-         * nextpage return until totalclock > lockclock. Zero-tic inputs may
-         * share a frame; rendering is never skipped for headless operation. */
+         * simulation is caught up, then deliver historical ISR pulses at the
+         * logical frame return until totalclock > lockclock. Zero-tic inputs
+         * may share a logical frame. */
         while (cursor < count-1 && cursor < limit && !ld_quit_requested()) {
             ld_game_demo_iteration();
             while (totalclock > lockclock && cursor < limit) {

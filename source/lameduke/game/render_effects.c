@@ -14,11 +14,11 @@ extern long totalclocklock;
 extern short hudpulse, user_quote_time;
 extern void spritesound(short number, short source);
 
-enum { FORCEFIELD = 1184, LAVASIZ = 128, LAVALOGSIZ = 7, LAVAMAXDROPS = 16,
+enum { FORCEFIELD = 1184, LAVASIZ = LD_LAVA_SIZE, LAVALOGSIZ = 7, LAVAMAXDROPS = 16,
        LAVA_PIXELS = LAVASIZ * LAVASIZ };
 extern long lavanumdrops, lavanumframes, lavadropx[16], lavadropy[16], lavadropsiz[16];
 extern long lavaradcnt[32], lavaradx[32][128], lavarady[32][128], lavadropsizlookup[16];
-extern unsigned char lavabakpic[130 * 130], lavainc[128];
+extern unsigned char lavabakpic[LD_LAVA_FIELD_BYTES], lavainc[LAVASIZ];
 
 typedef enum {
     EFFECT_VISIBILITY, EFFECT_TILE_USED, EFFECT_CLEAR_TILE_FEED,
@@ -47,6 +47,8 @@ static effect_event *events;
 static unsigned char *payloads;
 static size_t event_count, event_capacity, payload_size, payload_capacity;
 static unsigned char replay_lava[LAVA_PIXELS];
+static unsigned char lava_input[LAVA_PIXELS];
+unsigned char ld_logical_art, ld_lava_evolved;
 static int replay_matches;
 
 static void *grow_log(void *buffer, size_t *capacity, size_t needed, size_t item_size)
@@ -82,9 +84,10 @@ static int effect_rand(void)
 }
 
 static void animate_visible(short angle, const short *indices, long count,
-                            const ld_render_sprites *draw);
+                            const ld_render_sprites *draw, const ld_view_pass *pass);
 static void advance_wall(short index);
-static void advance_lava(unsigned char *tile);
+static void advance_lava_field(unsigned char *field);
+static void sample_lava_field(const unsigned char *field, long phase, unsigned char *samples);
 
 static void merge_bits(char *target, const unsigned char *bits, size_t count)
 {
@@ -92,17 +95,46 @@ static void merge_bits(char *target, const unsigned char *bits, size_t count)
         target[i] |= bits[i];
 }
 
+static unsigned art_bit(short tile)
+{
+    switch (tile) {
+    case 49: return 1;
+    case 570: return 2;
+    case 572: return 4;
+    default: return 0;
+    }
+}
+
+void ld_render_mark_logical_art(short tile)
+{
+    unsigned bit = art_bit(tile);
+    if (bit && tilesizx[tile] > 0 && tilesizy[tile] > 0)
+        ld_logical_art |= bit;
+}
+
+int ld_render_art_resident(short tile)
+{
+    return (ld_logical_art & art_bit(tile)) != 0;
+}
+
 static void apply_event(effect_kind kind, long a, long b, const void *data)
 {
     switch (kind) {
     case EFFECT_VISIBILITY: {
         const ld_render_visibility *seen = data;
+        if (seen->tiles[49 >> 3] & 2)
+            ld_render_mark_logical_art(49);
+        if (seen->tiles[570 >> 3] & 4)
+            ld_render_mark_logical_art(570);
+        if (seen->tiles[572 >> 3] & 16)
+            ld_render_mark_logical_art(572);
         merge_bits(gotpic, seen->tiles, sizeof(seen->tiles));
         merge_bits(show2dwall, seen->walls, sizeof(seen->walls));
         merge_bits(show2dsprite, seen->sprites, sizeof(seen->sprites));
         break;
     }
     case EFFECT_TILE_USED:
+        ld_render_mark_logical_art(a);
         gotpic[(unsigned long)a >> 3] |= 1u << (a & 7);
         break;
     case EFFECT_CLEAR_TILE_FEED:
@@ -110,7 +142,7 @@ static void apply_event(effect_kind kind, long a, long b, const void *data)
         gotpic[570 >> 3] &= 0xeb;
         break;
     case EFFECT_VISIBLE_SPRITES:
-        animate_visible(a, data, b, NULL);
+        animate_visible(a, data, b, NULL, NULL);
         break;
     case EFFECT_SPRITE_PALETTES:
         memcpy(spritepal, data, a);
@@ -135,9 +167,14 @@ static void apply_event(effect_kind kind, long a, long b, const void *data)
     case EFFECT_LAVA: {
         const unsigned char *pixels = data;
         memcpy(replay_lava, pixels, LAVA_PIXELS);
-        advance_lava(replay_lava);
-        if (memcmp(replay_lava, pixels + LAVA_PIXELS, LAVA_PIXELS))
-            replay_matches = 0;
+        advance_lava_field(replay_lava);
+        if (a) {
+            sample_lava_field(lavabakpic, lavanumframes - 1, replay_lava);
+            if (memcmp(replay_lava, pixels + LAVA_PIXELS, LAVA_PIXELS))
+                replay_matches = 0;
+        } else {
+            ld_lava_evolved = 1;
+        }
         break;
     }
     case EFFECT_USER_QUOTE:
@@ -215,7 +252,18 @@ void ld_render_effect_visible_sprites(short angle, const ld_render_sprites *view
         memcpy(payload, view->indices, bytes);
         counts.sprite_visits += view->count;
     }
-    animate_visible(angle, view->indices, view->count, view);
+    animate_visible(angle, view->indices, view->count, view, NULL);
+}
+
+unsigned char ld_render_shell_counter(short index)
+{
+    return hittype[index][0] & 3;
+}
+
+void ld_render_sprite_appearance(short angle, const ld_render_sprites *view,
+                                 const ld_view_pass *pass)
+{
+    animate_visible(angle, view->indices, view->count, view, pass);
 }
 
 void ld_render_effect_sprite_palettes(const char *palettes, long count)
@@ -263,12 +311,42 @@ void ld_render_effect_lava(unsigned char *tile)
         return;
     unsigned char *payload = NULL;
     if (recording) {
-        payload = record_event(EFFECT_LAVA, 0, 0, LAVA_PIXELS * 2);
+        payload = record_event(EFFECT_LAVA, 1, 0, LAVA_PIXELS * 2);
         memcpy(payload, tile, LAVA_PIXELS);
     }
-    advance_lava(tile);
+    advance_lava_field(tile);
+    sample_lava_field(lavabakpic, lavanumframes - 1, tile);
     if (payload)
         memcpy(payload + LAVA_PIXELS, tile, LAVA_PIXELS);
+}
+
+void ld_render_logical_lava(void)
+{
+    if (ld_lava_evolved)
+        sample_lava_field(lavabakpic, lavanumframes - 1, lava_input);
+    else
+        ld_render_read_art(49, lava_input);
+    submit(EFFECT_LAVA, 0, 0, lava_input, sizeof(lava_input));
+}
+
+void ld_render_snapshot_lava(ld_lava_view *view)
+{
+    view->evolved = ld_lava_evolved;
+    if (view->evolved) {
+        view->phase = lavanumframes - 1;
+        memcpy(view->field, lavabakpic, sizeof(view->field));
+    }
+}
+
+void ld_render_present_lava(const ld_lava_view *view)
+{
+    if (!view->evolved)
+        return;
+    extern void loadtile(short);
+    if (waloff[49] == -1)
+        loadtile(49);
+    ld_render_probe_camera_tile(49);
+    sample_lava_field(view->field, view->phase, (unsigned char *)waloff[49]);
 }
 
 void ld_render_effect_user_quote(void)
@@ -366,8 +444,9 @@ void ld_render_effect_no_apply(int enabled)
 
 /* Choose rotation/animation frames for visible sprites. Duke Nukem 3D 1.5 keeps the name (Ken's analyzesprites). */
 static void animate_visible(short daang, const short *indices, long count,
-                            const ld_render_sprites *draw)
+                            const ld_render_sprites *draw, const ld_view_pass *pass)
 {
+    int apply = !no_apply && !pass;
     short j, k, sect;
     int32_t l;
 
@@ -375,7 +454,7 @@ static void animate_visible(short daang, const short *indices, long count,
         short i; /* COMPILER_STEERED: the sprite index belongs to this iteration. */
 
         i = indices[j];
-        unsigned char flags = sprite[i].cstat;
+        unsigned char flags = pass ? pass->sprite_flags[i] : sprite[i].cstat;
         if ((sprite[i].xrepeat | sprite[i].yrepeat) == 0)
             continue;
         sect = sprite[i].sectnum;
@@ -430,7 +509,7 @@ static void animate_visible(short daang, const short *indices, long count,
                     k = 0;
                     break;
             }
-            if (!no_apply)
+            if (apply)
                 sprite[i].cstat = flags;
             if (draw) {
                 draw->flags[j] = flags;
@@ -440,10 +519,11 @@ static void animate_visible(short daang, const short *indices, long count,
         }
 
         if (sprite[i].picnum == 1165) {
+            int32_t counter = pass ? pass->shell_counters[i] : ld_render_shell_counter(i);
             if (draw)
-                draw->picnums[j] = 1165 + (hittype[i][0] & 1);
-            int32_t counter = (hittype[i][0] + 1) & 3;
-            if (!no_apply) {
+                draw->picnums[j] = 1165 + (counter & 1);
+            counter = (counter + 1) & 3;
+            if (apply) {
                 LD_ACTOR_MODIFY(hittype[i][0])++;
                 LD_ACTOR_MODIFY(hittype[i][0]) &= 3;
                 counter = hittype[i][0];
@@ -504,7 +584,7 @@ static void animate_visible(short daang, const short *indices, long count,
             if (draw)
                 draw->picnums[j] = k + sprite[i].picnum;
         }
-        if (!no_apply && flags != sprite[i].cstat)
+        if (apply && flags != sprite[i].cstat)
             sprite[i].cstat = flags;
         if (draw)
             draw->flags[j] = flags;
@@ -569,11 +649,10 @@ static void advance_wall(short p)
     }
 }
 
-/* Ken's lava/slime effect: one animation step of the 128x128 tile dapic (K95 GAME.C movelava). */
-static void advance_lava(unsigned char *dapic)
+/* Advance the drop list and save the padded, five-bit wave field. */
+static void advance_lava_field(unsigned char *dapic)
 {
-    unsigned char dat, *ptr;
-    long x, y, z, zx, dalavadropsiz, dadropsizlookup, offs, offs2;
+    long x, y, z, zx, dalavadropsiz, dadropsizlookup, offs;
     long dalavax, dalavay;
 
     z = 3;
@@ -646,28 +725,29 @@ static void advance_lava(unsigned char *dapic)
         lavabakpic[z + 3] &= 31;
     }
 
-    for (x = LAVASIZ - 1; x >= 0; x--)
-    {
-        offs = (x + 1) * (LAVASIZ + 2) + 1;
-        ptr = dapic + (x << LAVALOGSIZ);
-
-        zx = ((x + lavanumframes) & (LAVASIZ - 1));
-
-        offs2 = LAVASIZ - 1;
-        for (y = offs; y < offs + LAVASIZ; y++)
-        {
-            dat = lavainc[(offs2--) & zx];
-            dat += lavabakpic[y - (LAVASIZ + 2) - 1];
-            dat += lavabakpic[y - (LAVASIZ + 2)];
-            dat += lavabakpic[y - (LAVASIZ + 2) + 1];
-            dat += lavabakpic[y - 1];
-            dat += lavabakpic[y + 1];
-            dat += lavabakpic[y + (LAVASIZ + 2)];
-            dat += lavabakpic[y + (LAVASIZ + 2) - 1];
-            *ptr++ = (dat >> 3) + 64;
-        }
-    }
-
     lavanumframes++;
 }
 
+static void sample_lava_field(const unsigned char *field, long phase, unsigned char *samples)
+{
+    for (long x = LAVASIZ - 1; x >= 0; x--)
+    {
+        long offs = (x + 1) * (LAVASIZ + 2) + 1;
+        unsigned char *ptr = samples + (x << LAVALOGSIZ);
+        long zx = (x + phase) & (LAVASIZ - 1);
+
+        long offs2 = LAVASIZ - 1;
+        for (long y = offs; y < offs + LAVASIZ; y++)
+        {
+            unsigned char dat = lavainc[(offs2--) & zx];
+            dat += field[y - (LAVASIZ + 2) - 1];
+            dat += field[y - (LAVASIZ + 2)];
+            dat += field[y - (LAVASIZ + 2) + 1];
+            dat += field[y - 1];
+            dat += field[y + 1];
+            dat += field[y + (LAVASIZ + 2)];
+            dat += field[y + (LAVASIZ + 2) - 1];
+            *ptr++ = (dat >> 3) + 64;
+        }
+    }
+}

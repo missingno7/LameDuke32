@@ -3,6 +3,7 @@
 #include "game.h"
 #include "ld_game.h"
 #include "ld_clock.h"
+#include "ld_render_effects.h"
 
 extern void init_bootleg_cache(void);
 extern void read_userdefs(void);
@@ -15,13 +16,6 @@ extern void initlava(void);
 extern void genspriteremaps(void);
 extern void setgamemode(void);
 extern void ld_audio_init(int enabled);
-extern void displayrooms(short player);
-extern void displayweapon(short player);
-extern void displaystatus(short player);
-extern void operatefta(short player);
-extern void cameratext(void);
-extern void overwritesprite(long x, long y, long tile, long shade,
-                            long orientation, long palette);
 extern void pan3dsound(void);
 extern void nonsharedkeys(void);
 extern void menus(void);
@@ -102,20 +96,15 @@ void ld_game_start_demo(uint8_t episode, uint8_t level, uint8_t skill,
     reccnt = input_count ? (long)(input_count - 1) : 0;
 }
 
-/* Reproduce one attract-mode presentation, including renderer side effects. */
+/* Advance one attract or controlled-demo view at the original schedule. */
 void ld_game_render_frame(void)
 {
     short view = screenpeek;
 
     ld_pump_events();
-    displayrooms(view);
-    if (ps[view].newowner >= 0)
-        cameratext();
-    else if (ud.camerasprite == -1) {
-        displayweapon(view);
-        displaystatus(view);
-        operatefta(view);
-    }
+    ld_view_set_ui(ld_view_demo_hud);
+    ld_view_logical_frame(view);
+    int presented = ld_view_present_requested(view);
     if (keystatus[1]) {
         keystatus[1] = 0;
         current_menu = 0;
@@ -125,10 +114,9 @@ void ld_game_render_frame(void)
         ps[myconnectindex].gm &= ~MODE_TYPE;
         menus();
     }
-    if (ud.camerasprite >= 0)
-        overwritesprite(268, 156, 481, 0, 4, 0);
+    ld_view_camera_icon(presented || (ps[myconnectindex].gm & MODE_MENU));
     pan3dsound();
-    nextpage();
+    ld_view_finish_page(presented || (ps[myconnectindex].gm & MODE_MENU));
 }
 
 /* playback() calls nonsharedkeys once before each catch-up/render iteration. */
@@ -166,18 +154,16 @@ void ld_game_restart_live_clock(void)
     live_clock_started = 0;
 }
 
-/* Keep simulation and the stateful renderer paired at the later ports' 30 Hz. */
-int ld_game_live_frame(void)
+static int live_gameplay_due(void)
+{
+    unsigned mode = ps[myconnectindex].gm;
+    return (mode & MODE_GAME) && ((mode & MODE_MENU) ? numplayers >= 2 : numplayers < 2);
+}
+
+static void live_view_ui(short view)
 {
     short p;
-    short view;
 
-    ld_pump_events();
-    if (!live_clock_started) { live_clock = (uint32_t)totalclock; live_clock_started = 1; }
-    if (!ld_live_clock_due((uint32_t)totalclock, &live_clock)) return 0;
-    nonsharedkeys();
-    view = screenpeek;
-    displayrooms(view);
     if (ps[myconnectindex].gm & MODE_TYPE) {
         if (strget(10, 140, next_text_shade(), 79)) {
             tempbuf[0] = 4;
@@ -191,16 +177,22 @@ int ld_game_live_frame(void)
     }
     if (ud.gamepaused && ps[screenpeek].dimensionmode == 3)
         draw_pause_sign();
-    if ((ps[myconnectindex].gm & MODE_GAME) &&
-        (((ps[myconnectindex].gm & MODE_MENU) == 0 && numplayers < 2) ||
-         ((ps[myconnectindex].gm & MODE_MENU) && numplayers >= 2))) {
-        if (ps[view].newowner >= 0)
-            cameratext();
-        else {
-            displayweapon(view);
-            displaystatus(view);
-            operatefta(view);
-        }
+    if (live_gameplay_due())
+        ld_view_player_hud(view);
+}
+
+/* One logical view per four-tic live update, before input and simulation. */
+int ld_game_live_frame(void)
+{
+    ld_pump_events();
+    if (!live_clock_started) { live_clock = (uint32_t)totalclock; live_clock_started = 1; }
+    if (!ld_live_clock_due((uint32_t)totalclock, &live_clock)) return 0;
+    nonsharedkeys();
+    short view = screenpeek;
+    ld_view_set_ui(live_view_ui);
+    ld_view_logical_frame(view);
+    int presented = ld_view_present_requested(view);
+    if (live_gameplay_due()) {
         if (numplayers < 2) {
             getinput(0);
             synctics = LD_LIVE_TICS;
@@ -223,7 +215,7 @@ int ld_game_live_frame(void)
             return 1;
         }
     }
-    nextpage();
+    ld_view_finish_page(presented || (ps[myconnectindex].gm & MODE_MENU));
     pan3dsound();
     return 1;
 }

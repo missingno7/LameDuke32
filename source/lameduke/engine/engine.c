@@ -159,7 +159,49 @@ static char draw_visibility;
 static ld_render_visibility view_seen;
 static unsigned char draw_tile_use[LD_VIEW_TILE_BYTES];
 static int collecting_visibility;
-static struct walltype draw_wall[MAXWALLS];
+static ld_view_wall legacy_walls[MAXWALLS];
+static const ld_view_wall *draw_wall;
+static ld_view_pass *active_pass;
+static long logical_sprite_x[MAXSPRITES];
+static int traversal_only, presenting, verify_visibility;
+static ld_overlay_draw *overlay_commands;
+static unsigned overlay_capacity, overlay_count;
+
+void ld_render_set_presenting(int enabled)
+{
+    presenting = enabled;
+}
+
+long ld_render_get_pal(void)
+{
+    return globalpal;
+}
+
+void ld_render_set_pal(long palette)
+{
+    globalpal = palette;
+}
+
+void ld_render_capture_overlay(ld_overlay_draw *commands, unsigned capacity)
+{
+    overlay_commands = commands;
+    overlay_capacity = capacity;
+    overlay_count = 0;
+}
+
+unsigned ld_render_end_overlay(void)
+{
+    overlay_commands = NULL;
+    return overlay_count;
+}
+
+static void capture_overlay(ld_overlay_draw command)
+{
+    if (overlay_count >= overlay_capacity)
+        ld_fatal("view overlay command capacity exceeded");
+    overlay_commands[overlay_count++] = command;
+}
+
 static unsigned char spritecstat[MAXSPRITES];
 static char sprite_draw_pal[MAXSPRITES];
 
@@ -255,9 +297,25 @@ static void begin_visibility(void)
     collecting_visibility = 1;
 }
 
-static void publish_visibility(void)
+static void publish_visibility(ld_render_visibility *reference, const char *stage)
 {
     collecting_visibility = 0;
+    if (reference) {
+        if (traversal_only)
+            *reference = view_seen;
+        else if (verify_visibility && memcmp(reference, &view_seen, sizeof(view_seen))) {
+            const unsigned char *expected = (const unsigned char *)reference;
+            const unsigned char *actual = (const unsigned char *)&view_seen;
+            size_t offset = 0;
+            while (expected[offset] == actual[offset])
+                ++offset;
+            fprintf(stderr, "Visibility %s target %d clock %ld byte %zu: logical %02x classic %02x\n",
+                    stage, active_pass->target, draw_clock, offset, expected[offset], actual[offset]);
+            ld_fatal("logical and classic visibility differ");
+        }
+    }
+    if (presenting)
+        return;
     for (unsigned i = 0; i < sizeof(draw_tile_use); ++i)
         draw_tile_use[i] |= view_seen.tiles[i];
     ld_render_effect_visibility(&view_seen);
@@ -270,7 +328,7 @@ static void note_tile_use(long tile)
 
     if (collecting_visibility) {
         view_seen.tiles[byte] |= bit;
-    } else {
+    } else if (!presenting) {
         draw_tile_use[byte] |= bit;
         ld_render_effect_tile_used(tile);
     }
@@ -347,13 +405,28 @@ drawrooms(long daposx, long daposy, long daposz,
 	globalposx = daposx; globalposy = daposy; globalposz = daposz;
 	globalhoriz = dahoriz; globalang = (daang&2047);
 	globalcursectnum = dacursectnum;
-	draw_clock = ld_render_effect_clock();
+	if (!presenting)
+		draw_clock = ld_render_effect_clock();
+	else if (active_pass)
+		draw_clock = active_pass->clock;
+	else
+		draw_clock = totalclocklock;
 	begin_visibility();
 
-	/* A mirror can run between wall effects. Snapshot the draw values
-	 * at this view's entry, before any later walls advance. */
-	memcpy(draw_wall, wall, sizeof(draw_wall));
-	draw_visibility = visibility;
+	if (!active_pass || traversal_only) {
+		ld_view_wall *fields = active_pass ? active_pass->walls : legacy_walls;
+		for (i = 0; i < numwalls; ++i)
+			fields[i] = (ld_view_wall){wall[i].picnum, wall[i].overpicnum,
+				wall[i].cstat, wall[i].xpanning, wall[i].ypanning};
+		draw_wall = fields;
+		if (active_pass) {
+			active_pass->clock = draw_clock;
+			active_pass->shade_visibility = visibility;
+		}
+	} else {
+		draw_wall = active_pass->walls;
+	}
+	draw_visibility = active_pass ? active_pass->shade_visibility : visibility;
 
 	cosglobalang = sintable[(globalang+512)&2047];
 	singlobalang = sintable[globalang&2047];
@@ -444,8 +517,9 @@ drawrooms(long daposx, long daposy, long daposz,
 		bunchfirst[closest] = bunchfirst[numbunches];
 		bunchlast[closest] = bunchlast[numbunches];
 	}
-	publish_visibility();
-	ld_render_effect_sprite_palettes(sprite_draw_pal, spritesortcnt);
+	publish_visibility(active_pass ? &active_pass->rooms : NULL, "rooms");
+	if (!presenting)
+		ld_render_effect_sprite_palettes(sprite_draw_pal, spritesortcnt);
 }
 
 void scansector (short sectnum)
@@ -466,16 +540,17 @@ void scansector (short sectnum)
 		z = headspritesect[sectnum];
 		while (z != -1)
 		{
+			unsigned char flags = active_pass ? active_pass->sprite_flags[z] : sprite[z].cstat;
 			xs = sprite[z].x-globalposx;
 			ys = sprite[z].y-globalposy;
 			yp = ((ys*singlobalang + xs*cosglobalang) >> 6);
-			if ((yp > (4<<8)) || ((sprite[z].cstat&48) > 0))
+			if ((yp > (4<<8)) || ((flags&48) > 0))
 			{
 				xp = ((ys*cosglobalang-xs*singlobalang)>>6);
 				if (yp > (4<<8))
 					spritex[spritesortcnt] = (xdimen<<7)+scale(xp,xdimen<<7,yp);
 				spritepicnum[spritesortcnt] = sprite[z].picnum;
-				spritecstat[spritesortcnt] = sprite[z].cstat;
+				spritecstat[spritesortcnt] = flags;
 				spritey[spritesortcnt] = yp;
 				if ((sector[sectnum].ceilingstat&1) > 0)
 					sprite_draw_pal[spritesortcnt] = sector[sectnum].ceilingpal;
@@ -1399,8 +1474,9 @@ void ceilscan (long x1, long x2, short sectnum)
 		globalpicnum += animateoffs((short)globalpicnum);
 	if ((tilesizx[globalpicnum] <= 0) || (tilesizy[globalpicnum] <= 0))
 		return;
-	if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
 	note_tile_use(globalpicnum);
+	if (traversal_only) return;
+	if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
 	globalbufplc = waloff[globalpicnum];
 	globalshade = (long)sector[sectnum].ceilingshade;
 	globalorientation = (long)sector[sectnum].ceilingstat;
@@ -1533,8 +1609,9 @@ void florscan (long x1, long x2, short sectnum)
 		return;
 	if ((picanm[globalpicnum]&192) != 0)
 		globalpicnum += animateoffs((short)globalpicnum);
-	if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
 	note_tile_use(globalpicnum);
+	if (traversal_only) return;
+	if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
 	globalbufplc = waloff[globalpicnum];
 	globalshade = (long)sector[sectnum].floorshade;
 	globalorientation = (long)sector[sectnum].floorstat;
@@ -1668,8 +1745,9 @@ void wallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lwal)
 	if ((uwal[x1] > ybot) && (uwal[x2] > ybot)) return;
 	if ((dwal[x1] < ytop) && (dwal[x2] < ytop)) return;
 
-	if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
 	note_tile_use(globalpicnum);
+	if (traversal_only) return;
+	if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
 
 	if ((globalorientation&256) > 0)
 		globalyscale = -globalyscale, globalzd = -globalzd;
@@ -1864,8 +1942,9 @@ void maskwallscan(long x1, long x2, long *uwal, long *dwal, long *swal, long *lw
 	if ((uwal[x1] > ybot) && (uwal[x2] > ybot)) return;
 	if ((dwal[x1] < ytop) && (dwal[x2] < ytop)) return;
 
-	if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
 	note_tile_use(globalpicnum);
+	if (traversal_only) return;
+	if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
 
 	if ((globalorientation&256) > 0)
 		globalyscale = -globalyscale, globalzd = -globalzd;
@@ -2299,6 +2378,9 @@ void transmaskvline (long x)
 
 	if (y2v < y1v) return;
 
+	note_tile_use(globalpicnum);
+	if (traversal_only) return;
+
 	vinc = divscale(65536L,swall[x],16);
 
 	shade = (vinc>>(draw_visibility+2))+globalshade;
@@ -2312,7 +2394,6 @@ void transmaskvline (long x)
 	linum = (lwall[x]>>6) + globalxpanning;
 	linum = (linum%tilesizx[globalpicnum])*tilesizy[globalpicnum];
 	if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
-	note_tile_use(globalpicnum);
 	bufplc = waloff[globalpicnum]+linum;
 
 	if (option[0] == 0)
@@ -2398,10 +2479,14 @@ void uninitengine()
 void nextpage()
 {
     if (qsetmode == 200)
-    {
         ld_render_effect_present_events();
+    ld_render_present_page();
+}
+
+void ld_render_present_page(void)
+{
+    if (qsetmode == 200)
         ld_video_present((const unsigned char *)screen);
-    }
     else if (qsetmode == 350 || qsetmode == 480)
     {
         unsigned width = 640, height = (unsigned)qsetmode;
@@ -2427,6 +2512,9 @@ void nextpage()
 initcache()
 {
 	long i;
+
+	ld_logical_art = 0;
+	ld_lava_evolved = 0;
 
 	for(i=0;i<MAXTILES;i++)
 	{
@@ -2509,14 +2597,9 @@ intptr_t allocatepermanenttile(short tilenume, long xsiz, long ysiz)
 	return(waloff[tilenume]);
 }
 
-void loadtile(short tilenume)
+void ld_render_read_art(short tilenume, void *pixels)
 {
-	long i;
-	char *ptr;
-
-	if ((walsiz[tilenume] <= 0) || (waloff[tilenume] >= 0)) return;
-
-	i = tilefilenum[tilenume];
+	long i = tilefilenum[tilenume];
 	if (i != artfilnum)
 	{
 		if (artfil != -1) close(artfil);
@@ -2526,13 +2609,18 @@ void loadtile(short tilenume)
 		artfilename[5] = ((i/100)%10)+48;
 		artfil = open(artfilename,O_BINARY|O_RDONLY,S_IREAD);
 	}
+	lseek(artfil,tilefileoffs[tilenume],SEEK_SET);
+	read(artfil,pixels,walsiz[tilenume]);
+}
+
+void loadtile(short tilenume)
+{
+	if ((walsiz[tilenume] <= 0) || (waloff[tilenume] >= 0)) return;
 	if (probe_active)
 		probe_allocate_tile(tilenume);
 	else
 		allocache(tilenume);
-	lseek(artfil,tilefileoffs[tilenume],SEEK_SET);
-	ptr = (char *)waloff[tilenume];
-	read(artfil,ptr,walsiz[tilenume]);
+	ld_render_read_art(tilenume, (void *)waloff[tilenume]);
 }
 
 // The ART loader uses the library entry even with the capture copy intrinsic.
@@ -3126,7 +3214,7 @@ drawmasks()
 		for(i=0;i<spritesortcnt-gap;i++)
 		{
 			temp = i;
-			while ((spritey[temp] > spritey[temp+gap]) && (temp >= 0))
+			while ((temp >= 0) && (spritey[temp] > spritey[temp+gap]))
 			{
 				templong = spritex[temp]; spritex[temp] = spritex[temp+gap]; spritex[temp+gap] = templong;
 				templong = spritey[temp]; spritey[temp] = spritey[temp+gap]; spritey[temp+gap] = templong;
@@ -3197,8 +3285,52 @@ drawmasks()
 		maskwallcnt--;
 		drawmaskwall(maskwallcnt);
 	}
-	publish_visibility();
-	ld_render_effect_sprite_palettes(sprite_draw_pal, draw_count);
+	publish_visibility(active_pass ? &active_pass->masks : NULL, "masks");
+	if (!presenting)
+		ld_render_effect_sprite_palettes(sprite_draw_pal, draw_count);
+}
+
+void ld_render_pass(ld_view_pass *pass, int logical, int verify)
+{
+    active_pass = pass;
+    traversal_only = logical;
+    verify_visibility = verify;
+    if (logical) {
+        memcpy(pass->sprite_x, spritex, sizeof(pass->sprite_x));
+        for (unsigned i = 0; i < MAXSPRITES; ++i) {
+            pass->sprite_flags[i] = sprite[i].cstat;
+            if (sprite[i].picnum == 1165)
+                pass->shell_counters[i] = ld_render_shell_counter(i);
+        }
+    } else {
+        /* Near wall/floor sprites can retain their prior projected X.
+         * Preserve that history across windows and repeated rasters. */
+        memcpy(logical_sprite_x, spritex, sizeof(logical_sprite_x));
+        memcpy(spritex, pass->sprite_x, sizeof(pass->sprite_x));
+    }
+    drawrooms(pass->x, pass->y, pass->z, pass->angle, pass->horizon, pass->sector);
+    ld_render_sprites candidates = ld_render_current_sprites();
+    size_t bytes = candidates.count * sizeof(*candidates.indices);
+    if (logical) {
+        pass->candidate_count = candidates.count;
+        memcpy(pass->candidates, candidates.indices, bytes);
+        ld_render_effect_visible_sprites(pass->angle, &candidates);
+        ld_render_effect_sprite_palettes(candidates.palettes, candidates.count);
+    } else {
+        if (verify && (candidates.count != pass->candidate_count ||
+                       memcmp(candidates.indices, pass->candidates, bytes))) {
+            fprintf(stderr, "Visibility candidates target %d clock %ld: logical %ld classic %ld\n",
+                    pass->target, draw_clock, pass->candidate_count, candidates.count);
+            ld_fatal("logical and classic sprite candidate order differs");
+        }
+        ld_render_sprite_appearance(pass->angle, &candidates, pass);
+    }
+    drawmasks();
+    if (!logical)
+        memcpy(spritex, logical_sprite_x, sizeof(logical_sprite_x));
+    active_pass = NULL;
+    traversal_only = 0;
+    verify_visibility = 0;
 }
 
 void drawmaskwall(short damaskwallcnt)
@@ -3408,9 +3540,10 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 		if (shade >= numpalookups) shade = numpalookups-1;
 		palookupoffs = FP_OFF(palookup[dapalnum]) + (((long)shade)<<8);
 
-		if (waloff[tilenum] == -1) loadtile(tilenum);
 		note_tile_use(tilenum);
+		if (!traversal_only && waloff[tilenum] == -1) loadtile(tilenum);
 		tileoffs = waloff[tilenum];
+		if (traversal_only && automapping != 1) return;
 
 		yinc = divscale(yspan<<16,ysiz,16);
 
@@ -3499,6 +3632,7 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 			if (um < dm)
 			{
 				seesprite = 1;
+				if (traversal_only) break;
 
 				bufplc = tileoffs+(linum>>12)*yspan;
 
@@ -4013,11 +4147,11 @@ static void drawsprite (long xb, long yp, short tilenum, short spritenum,
 		//if ((picanm[globalpicnum]&192) != 0)
 		//   globalpicnum += animateoffs((short)globalpicnum);
 
-		if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
 		note_tile_use(globalpicnum);
-		globalbufplc = waloff[globalpicnum];
-
 		globalpal = dapalnum;
+		if (traversal_only) return;
+		if (waloff[globalpicnum] == -1) loadtile(globalpicnum);
+		globalbufplc = waloff[globalpicnum];
 		globalshade = (yp>>(draw_visibility+4))+sprite[spritenum].shade+6;
 		if ((sector[sectnum].ceilingstat&1) > 0)
 			globalshade += ((long)sector[sectnum].ceilingshade);
@@ -4214,8 +4348,13 @@ void overwritesprite (long thex, long they, short tilenum, signed char shade, ch
 	if (shade >= numpalookups) shade = numpalookups-1;
 	palookupoffs = FP_OFF(palookup[dapalnum]) + (((long)shade)<<8);
 
-	if (waloff[tilenum] == -1) loadtile(tilenum);
 	note_tile_use(tilenum);
+	if (overlay_commands) {
+		capture_overlay((ld_overlay_draw){.kind = LD_OVERWRITE, .x = thex, .y = they,
+			.tile = tilenum, .shade = shade, .flags = orientation, .palette = dapalnum});
+		return;
+	}
+	if (waloff[tilenum] == -1) loadtile(tilenum);
 	tileoffs = waloff[tilenum];
 	xsiz = tilesizx[tilenum];
 	ysiz = tilesizy[tilenum];
@@ -4338,8 +4477,9 @@ void permanentwritesprite (long thex, long they, short tilenum, signed char shad
 	if (shade >= numpalookups) shade = numpalookups-1;
 	palookupoffs = FP_OFF(palookup[globalpal]) + (((long)shade)<<8);
 
-	if (waloff[tilenum] == -1) loadtile(tilenum);
 	note_tile_use(tilenum);
+	if (overlay_commands) return;
+	if (waloff[tilenum] == -1) loadtile(tilenum);
 	tileoffs = waloff[tilenum];
 	xsiz = tilesizx[tilenum];
 	ysiz = tilesizy[tilenum];
@@ -4481,6 +4621,10 @@ void grouvline (long xscr, long d1, long d2, short sectnum)
 	d2--;
 	if ((d2 <= d1) || (d1 <= 0) || (d2 <= 0)) return;
 
+	note_tile_use(sector[sectnum].floorpicnum);
+	note_tile_use(sector[sectnum].floorheinum);
+	if (traversal_only) return;
+
 	if (option[0] == 0)
 	{
 		/* Finish the page address before programming the VGA sequencer. */
@@ -4553,8 +4697,6 @@ void grouvline (long xscr, long d1, long d2, short sectnum)
 
 	if (waloff[sector[sectnum].floorpicnum] == -1) loadtile(sector[sectnum].floorpicnum);
 	if (waloff[sector[sectnum].floorheinum] == -1) loadtile(sector[sectnum].floorheinum);
-	note_tile_use(sector[sectnum].floorpicnum);
-	note_tile_use(sector[sectnum].floorheinum);
 
 	tilebufoffs = waloff[sector[sectnum].floorpicnum];
 	heibufoffs = waloff[sector[sectnum].floorheinum];
@@ -6723,6 +6865,18 @@ setview(long x1, long y1, long x2, long y2)
 	ybot = i;
 }
 
+ld_view_window ld_render_get_window(void)
+{
+    return (ld_view_window){windowx1, windowy1, windowx2, windowy2};
+}
+
+void ld_render_set_window(ld_view_window window)
+{
+    if (window.left != windowx1 || window.top != windowy1 ||
+        window.right != windowx2 || window.bottom != windowy2)
+        setview(window.left, window.top, window.right, window.bottom);
+}
+
 precache()
 {
 	long i;
@@ -6731,19 +6885,23 @@ precache()
 	for(i=0;i<numsectors;i++)
 	{
 		j = sector[i].ceilingpicnum;
+		ld_render_mark_logical_art(j);
 		if (waloff[j] == -1) loadtile(j);
 		j = sector[i].floorpicnum;
+		ld_render_mark_logical_art(j);
 		if (waloff[j] == -1) loadtile(j);
 	}
 	for(i=0;i<numwalls;i++)
 	{
 		j = wall[i].picnum;
+		ld_render_mark_logical_art(j);
 		if (waloff[j] == -1) loadtile(j);
 	}
 	for(i=0;i<MAXSPRITES;i++)
 		if (sprite[i].statnum < MAXSTATUS)
 		{
 			j = sprite[i].picnum;
+			ld_render_mark_logical_art(j);
 			if (waloff[j] == -1) loadtile(j);
 		}
 }
@@ -6891,6 +7049,7 @@ rotatesprite(long sx, long sy, long z, short a, short picnum)
 	long sinang, cosang, xstep, ystep;
 	long xoff, yoff, xsiz, ysiz;
 
+	short original_tile = picnum;
 	if ((z <= 16) || ((tilesizx[picnum]|tilesizy[picnum]) == 0)) return(0);
 	if ((picanm[picnum]&192) != 0) picnum += animateoffs(picnum);
 	tilewidth = tilesizx[picnum];
@@ -6933,8 +7092,13 @@ rotatesprite(long sx, long sy, long z, short a, short picnum)
 	if (lastx >= 320) lastx = 319;
 	if (i > lastx) return(0);
 
-	if (waloff[picnum] == -1) loadtile(picnum);
 	note_tile_use(picnum);
+	if (overlay_commands) {
+		capture_overlay((ld_overlay_draw){.kind = LD_ROTATE, .x = sx, .y = sy,
+			.tile = original_tile, .zoom = z, .angle = a});
+		return 0;
+	}
+	if (waloff[picnum] == -1) loadtile(picnum);
 	bufplc = waloff[picnum];
 	if (option[0] == 0) koutp(0x3c4,2);
 
@@ -7232,4 +7396,16 @@ void setbrightness(char dabrightness)
     for(i=0;i<768;i++)
         nativepalette[i] = (unsigned char)britable[curbrightness][(unsigned char)palette[i]];
     ld_video_palette(nativepalette);
+}
+
+
+void ld_render_draw_overlay(const ld_overlay_draw *commands, unsigned count)
+{
+    for (unsigned i = 0; i < count; ++i) {
+        const ld_overlay_draw *draw = &commands[i];
+        if (draw->kind == LD_ROTATE)
+            rotatesprite(draw->x, draw->y, draw->zoom, draw->angle, draw->tile);
+        else
+            overwritesprite(draw->x, draw->y, draw->tile, draw->shade, draw->flags, draw->palette);
+    }
 }

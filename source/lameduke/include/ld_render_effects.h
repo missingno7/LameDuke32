@@ -22,6 +22,78 @@ typedef struct {
     unsigned char *flags;
 } ld_render_sprites;
 
+/* A view keeps the inputs that render effects can change during this frame.
+ * Geometry and actor data are read from the current simulation step. */
+typedef struct {
+    short picnum, overpicnum, cstat;
+    unsigned char xpanning, ypanning;
+} ld_view_wall;
+
+typedef struct {
+    long x, y, z, horizon, clock;
+    short angle, sector, target;
+    char shade_visibility;
+    ld_view_wall walls[8192];
+    unsigned char sprite_flags[4096], shell_counters[4096];
+    ld_render_visibility rooms, masks;
+    long sprite_x[4096];
+    short candidates[4096];
+    long candidate_count;
+} ld_view_pass;
+
+typedef enum { LD_OVERWRITE, LD_ROTATE } ld_overlay_kind;
+typedef struct {
+    long x, y, zoom;
+    short tile, angle;
+    signed char shade;
+    unsigned char flags, palette;
+    ld_overlay_kind kind;
+} ld_overlay_draw;
+
+void ld_render_capture_overlay(ld_overlay_draw *commands, unsigned capacity);
+unsigned ld_render_end_overlay(void);
+void ld_render_draw_overlay(const ld_overlay_draw *commands, unsigned count);
+void ld_render_pass(ld_view_pass *pass, int logical, int verify);
+unsigned char ld_render_shell_counter(short index);
+void ld_render_sprite_appearance(short angle, const ld_render_sprites *view,
+                                 const ld_view_pass *pass);
+void ld_render_set_presenting(int enabled);
+/* These two bytes are also covered by the effect replay and purity proofs. */
+extern unsigned char ld_logical_art, ld_lava_evolved;
+int ld_render_art_resident(short tile);
+void ld_render_mark_logical_art(short tile);
+void ld_render_read_art(short tile, void *pixels);
+enum { LD_LAVA_SIZE = 128, LD_LAVA_FIELD_BYTES = 130 * 130 };
+typedef struct {
+    long phase;
+    unsigned char evolved, field[LD_LAVA_FIELD_BYTES];
+} ld_lava_view;
+void ld_render_logical_lava(void);
+void ld_render_snapshot_lava(ld_lava_view *view);
+void ld_render_present_lava(const ld_lava_view *view);
+long ld_render_get_pal(void);
+void ld_render_set_pal(long palette);
+typedef struct { long left, top, right, bottom; } ld_view_window;
+ld_view_window ld_render_get_window(void);
+void ld_render_set_window(ld_view_window window);
+void ld_render_present_page(void);
+
+void ld_view_player_hud(short player);
+void ld_view_demo_hud(short player);
+void ld_view_camera_icon(int presented);
+void ld_view_finish_page(int presented);
+void ld_view_set_ui(void (*update)(short));
+void ld_view_logical_frame(short player);
+void ld_view_present(short player);
+int ld_view_present_requested(short player);
+void ld_view_configure_presentation(unsigned extra, unsigned skip, const ld_view_window *window);
+void ld_view_verify_visibility(int enabled);
+unsigned ld_view_verified_passes(void);
+int ld_view_collecting(void);
+void ld_view_reference_window(short player, ld_view_window *window);
+void ld_view_capture_camera(long x, long y, long z, short angle, short sector, short tile);
+void ld_view_copy_camera(short tile);
+
 ld_render_sprites ld_render_current_sprites(void);
 void ld_render_reset_tile_use(void);
 int ld_render_tile_used(short tile);

@@ -211,10 +211,17 @@ void animatewalls(void)
     short p, i, mirror;
 
     mirror = 0;
-    if ((gotpic[570 >> 3] & 4) > 0)
-        mirror = 1;
-    if ((gotpic[49 >> 3] & 2) > 0 && waloff[49] != -1)
-        ld_render_effect_lava((unsigned char *)waloff[49]);
+    int logical = ld_view_collecting();
+    if (gotpic[570 >> 3] & 4)
+        mirror = !logical || ld_render_art_resident(570);
+    if (gotpic[49 >> 3] & 2) {
+        if (logical) {
+            if (ld_render_art_resident(49))
+                ld_render_logical_lava();
+        } else if (waloff[49] != -1) {
+            ld_render_effect_lava((unsigned char *)waloff[49]);
+        }
+    }
 
     for (p = 0; p < numanimwalls; p++) {
         i = animwall[p].wallnum;
@@ -740,7 +747,8 @@ void cheatkeys(short snum)
             ps[snum].dimensionmode = 3;
             setgamemode();
             vscrn(snum);
-            displayrooms(snum);
+            ld_view_logical_frame(snum);
+            ld_view_present_requested(snum);
         }
     }
     if (syncbits[snum] & SB_INVENTORY)
