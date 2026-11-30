@@ -1,6 +1,7 @@
 #include "lameduke.h"
 
 #include "config.h"
+#include "content.h"
 #include "grpscan.h"
 #include "osdcmds.h"
 #include "game_engine.h"
@@ -16,6 +17,8 @@
 
 namespace lameduke
 {
+const char *userMapFile;
+
 namespace
 {
 bool loadArt()
@@ -43,53 +46,6 @@ bool loadArt()
         kclose(file);
     }
     return artLoadFiles(kArtPattern, 32 << 20) == 0;
-}
-
-bool loadTables()
-{
-    auto const file = kopen4load("TABLES.DAT", 0);
-    if (file == buildvfs_kfd_invalid)
-        return false;
-
-    constexpr int kTableBytes = 2 * 4096 + 320 * 2 + 3 * 1024;
-    int16_t sine[2048], angles[320];
-    bool const valid = kfilelength(file) == kTableBytes &&
-                       !kread_and_test(file, sine, sizeof(sine)) &&
-                       !klseek_and_test(file, 4096, SEEK_CUR) &&
-                       !kread_and_test(file, angles, sizeof(angles));
-    kclose(file);
-    if (valid)
-    {
-        for (auto &value : sine)
-            value = B_LITTLE16(value);
-        for (auto &value : angles)
-            value = B_LITTLE16(value);
-        engineSet19941230Tables(sine, angles);
-    }
-    return valid;
-}
-
-bool loadLookups()
-{
-    auto const file = kopen4load("LOOKUP.DAT", 0);
-    if (file == buildvfs_kfd_invalid)
-        return false;
-
-    uint8_t count;
-    bool valid = !kread_and_test(file, &count, sizeof(count)) &&
-                 kfilelength(file) == 1 + count * 257;
-    for (int i = 0; valid && i < count; ++i)
-    {
-        uint8_t paletteIndex;
-        char remap[256];
-        valid = !kread_and_test(file, &paletteIndex, sizeof(paletteIndex)) &&
-                paletteIndex > 0 &&
-                !kread_and_test(file, remap, sizeof(remap));
-        if (valid)
-            paletteMakeLookupTable(paletteIndex, remap, 0, 0, 0, 0);
-    }
-    kclose(file);
-    return valid;
 }
 
 bool ready;
@@ -178,7 +134,7 @@ int runFrontend(int argc, const char *const *argv)
         if (!strcmp(arg, "--help"))
         {
             printf("%s [--data DIR] [--userdir DIR] [--setup|--no-setup] "
-                   "[--classic|--polymost] [--original-water] [--fullscreen|--windowed] [--exec FILE] [--debug]\n",
+                   "[--classic|--polymost] [--original-water] [--fullscreen|--windowed] [--exec FILE] [-map FILE] [--debug]\n",
                    AppTechnicalName);
             printf("  --demo FILE --screenshot-at CURSOR FILE.ppm [--resolution WxH]\n");
             return 0;
@@ -190,7 +146,8 @@ int runFrontend(int argc, const char *const *argv)
             smokeDir = argv[i];
             continue;
         }
-        if (!strcmp(arg, "--data") || !strcmp(arg, "--assets") || !strcmp(arg, "--userdir") || !strcmp(arg, "--exec"))
+        if (!strcmp(arg, "--data") || !strcmp(arg, "--assets") || !strcmp(arg, "--userdir") ||
+            !strcmp(arg, "--exec") || !strcmp(arg, "-map"))
         {
             if (++i == argc)
             {
@@ -201,6 +158,8 @@ int runFrontend(int argc, const char *const *argv)
                 userdirOverride = argv[i];
             else if (!strcmp(arg, "--exec"))
                 startupScript = argv[i];
+            else if (!strcmp(arg, "-map"))
+                userMapFile = argv[i];
             else
                 assetsOverride = argv[i];
         }
@@ -212,6 +171,8 @@ int runFrontend(int argc, const char *const *argv)
             fullscreenOverride = !strcmp(arg, "--fullscreen");
         else if (!strcmp(arg, "--debug"))
             debugOverride = true; // the original /d switch
+        else if (!strcmp(arg, "-noinstancechecking"))
+            continue; // Passed by Mapster32's playtest launcher.
         else if (!strcmp(arg, "--setup") || !strcmp(arg, "--no-setup"))
             launcherOverride = !strcmp(arg, "--setup");
         else
@@ -337,6 +298,8 @@ int runFrontend(int argc, const char *const *argv)
                 Bstrncpyz(screenshot_dir, smokeDir, sizeof(screenshot_dir));
                 ld_enable_smoke_test();
             }
+            if (userMapFile)
+                ld_game_start(0, 0, 1);
             if (startupScript && executeConfig(startupScript))
                 LOG_F(ERROR, "Could not execute %s", startupScript);
             else

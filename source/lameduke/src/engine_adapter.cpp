@@ -232,12 +232,25 @@ int loadMapForView(const char *name, vec3_t *pos, int16_t *angle, int16_t *sect)
     return result;
 }
 
+extern const char *userMapFile;
+
 int loadboard(const char *name, int32_t *x, int32_t *y, int32_t *z, int16_t *ang, int16_t *sect)
 {
+    auto const previousSearchMode = pathsearchmode;
+    bool const useUserMap = userMapFile && !Bstrcmp(name, "L1.MAP");
+    if (useUserMap)
+    {
+        name = userMapFile;
+        pathsearchmode = 1;
+    }
     vec3_t pos{};
     int const result = engineLoadBoardV5V6(name, 0, &pos, ang, sect);
-    if (result != 0 || numsectors > LD_MAXSECTORS || numwalls > LD_MAXWALLS || !readV5Sidecars(name))
+    bool const loaded = result == 0 && numsectors <= LD_MAXSECTORS && numwalls <= LD_MAXWALLS && readV5Sidecars(name);
+    pathsearchmode = previousSearchMode;
+    if (!loaded)
         return -1;
+    if (useUserMap)
+        LOG_F(INFO, "Loaded user map %s", name);
 #ifdef YAX_ENABLE
     // The v5/v6 loader does not initialize TROR links. Moving sectors call
     // shared dragpoint(), which follows those links even on flat boards.

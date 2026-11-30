@@ -48,7 +48,6 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "sounds_mapster32.h"
 #include "fx_man.h"
 
-#include "macros.h"
 #include "lz4.h"
 #include "colmatch.h"
 #include "palette.h"
@@ -61,6 +60,14 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 // Workaround for namespace pollution in <sys/stat.h> introduced in MinGW 4.8.
 #ifdef stat
 # undef stat
+#endif
+
+#ifdef USE_OPENGL
+buildvfs_kfd RT_InitGRP(const char *)
+{
+    LOG_F(ERROR, "RRMapster32 does not support loading Nintendo 64 ROMs.");
+    return buildvfs_kfd_invalid;
+}
 #endif
 
 const char* AppProperName = "Mapster32";
@@ -101,7 +108,7 @@ sound_t g_sounds[MAXSOUNDS];
 static int16_t g_definedsndnum[MAXSOUNDS];  // maps parse order index to g_sounds index
 static int16_t g_sndnum[MAXSOUNDS];  // maps current order index to g_sounds index
 int32_t g_numsounds = 0;
-static int32_t mousecol, bstatus;
+static int32_t bstatus;
 
 static int32_t corruptchecktimer;
 static int32_t curcorruptthing=-1;
@@ -245,21 +252,21 @@ static void copy_prlight_colors(_prlight *mylightptr, int32_t i)
 
 static void addprlight_common1(_prlight *mylightptr, int32_t i)
 {
-    mylightptr->sector = SECT(i);
+    mylightptr->sector = sprite[i].sectnum;
     Bmemcpy(mylightptr, &sprite[i], sizeof(vec3_t));
-    mylightptr->range = SHT(i);
+    mylightptr->range = sprite[i].hitag;
     copy_prlight_colors(mylightptr, i);
-    mylightptr->angle = SA(i);
-    mylightptr->horiz = SH(i);
+    mylightptr->angle = sprite[i].ang;
+    mylightptr->horiz = sprite[i].extra;
     mylightptr->minshade = sprite[i].xoffset;
     mylightptr->maxshade = sprite[i].yoffset;
 
     // overridden for spot lights
     mylightptr->radius = mylightptr->faderadius = mylightptr->tilenum = 0;
 
-    if (CS(i) & 2)
+    if (sprite[i].cstat & 2)
     {
-        if (CS(i) & 512)
+        if (sprite[i].cstat & 512)
             mylightptr->priority = PR_LIGHT_PRIO_LOW;
         else
             mylightptr->priority = PR_LIGHT_PRIO_HIGH;
@@ -267,7 +274,7 @@ static void addprlight_common1(_prlight *mylightptr, int32_t i)
     else
         mylightptr->priority = PR_LIGHT_PRIO_MAX;
 
-    mylightptr->publicflags.negative = !!(CS(i) & 128);
+    mylightptr->publicflags.negative = !!(sprite[i].cstat & 128);
 
     spritelightid[i] = polymer_addlight(mylightptr);
     if (spritelightid[i] >= 0)
@@ -1541,7 +1548,7 @@ static void IntegratedHelp(void)
 
                                 highlighthp = i;
                                 highlightline = j;
-                                lasthighlighttime = totalclock;
+                                lasthighlighttime = (int32_t) totalclock;
                                 goto ENDFOR1;
                             }
                         }
@@ -1642,9 +1649,9 @@ ENDFOR1:
 //            drawgradient();
 
             videoBeginDrawing();
-            printext16(9, ydim2d-overridepm16y+9, editorcolors[4], -1, "Help Mode", 0);
-            printext16(8, ydim2d-overridepm16y+8, editorcolors[12], -1, "Help Mode", 0);
-            printext16(8 + 9*8 + 2*8, ydim2d-overridepm16y+8, editorcolors[15], -1, "(S:search)", 0);
+            printext16(9, ydim-overridepm16y+9, editorcolors[4], -1, "Help Mode", 0);
+            printext16(8, ydim-overridepm16y+8, editorcolors[12], -1, "Help Mode", 0);
+            printext16(8 + 9*8 + 2*8, ydim-overridepm16y+8, editorcolors[15], -1, "(S:search)", 0);
             videoEndDrawing();
 
             if (curhp < helppage[0]->numlines)
@@ -1660,7 +1667,7 @@ ENDFOR1:
                 Bmemcpy(disptext[i], helppage[curhp]->line[j], 80);
                 printext16(8, ydim-overridepm16y+28+i*9, editorcolors[10],
                            (j==highlightline && curhp==highlighthp
-                            && totalclock-lasthighlighttime<120*5) ?
+                            && (int32_t) totalclock-lasthighlighttime<120*5) ?
                            editorcolors[1] : -1,
                            disptext[i], 0);
             }
@@ -1839,9 +1846,9 @@ static void SoundDisplay(void)
 //            drawgradient();
 
             videoBeginDrawing();
-            printext16(9, ydim2d-overridepm16y+9, editorcolors[4], -1, "Sound Index", 0);
-            printext16(8, ydim2d-overridepm16y+8, editorcolors[12], -1, "Sound Index", 0);
-            printext16(8 + 11*8 + 2*8, ydim2d-overridepm16y+8, editorcolors[15], -1, "(SPACE:play, S:sort)", 0);
+            printext16(9, ydim-overridepm16y+9, editorcolors[4], -1, "Sound Index", 0);
+            printext16(8, ydim-overridepm16y+8, editorcolors[12], -1, "Sound Index", 0);
+            printext16(8 + 11*8 + 2*8, ydim-overridepm16y+8, editorcolors[15], -1, "(SPACE:play, S:sort)", 0);
             videoEndDrawing();
 
             if (PRESSED_KEYSC(G))    // goto specified sound#
@@ -2217,7 +2224,7 @@ static void ExtSE40Draw(int32_t spnum,int32_t x,int32_t y,int32_t z,int16_t a,in
     }
 
     drawrooms(x+offx,y+offy,z+offz,a,h,sprite[floor2].sectnum);
-    ExtAnalyzeSprites(0,0,0,0);
+    ExtAnalyzeSprites(0,0,0,0,0);
     renderDrawMasks();
     M32_ResetFakeRORTiles();
 
@@ -2243,7 +2250,7 @@ static void ExtSE40Draw(int32_t spnum,int32_t x,int32_t y,int32_t z,int16_t a,in
 
         // Now re-draw
         drawrooms(x+offx,y+offy,z+offz,a,h,sprite[floor2].sectnum);
-        ExtAnalyzeSprites(0,0,0,0);
+        ExtAnalyzeSprites(0,0,0,0,0);
         renderDrawMasks();
         M32_ResetFakeRORTiles();
     }
@@ -2337,69 +2344,7 @@ static inline void SpriteName(int16_t spritenum, char *lo2)
 }// end SpriteName
 
 
-static void m32_showmouse(void)
-{
-    int32_t i, col;
 
-    mousecol = M32_THROB;
-
-    if (whitecol > editorcolors[0])
-        col = whitecol - mousecol;
-    else col = whitecol + mousecol;
-
-#ifdef USE_OPENGL
-    if (videoGetRenderMode() >= REND_POLYMOST)
-    {
-        renderDisableFog();
-        glDisable(GL_TEXTURE_2D);
-        polymost_useColorOnly(true);
-    }
-#endif
-
-    int const lores = !!(xdim <= 640);
-
-    for (i = (3 - lores); i <= (7 >> lores); i++)
-    {
-        plotpixel(searchx+i,searchy,col);
-        plotpixel(searchx-i,searchy,col);
-        plotpixel(searchx,searchy-i,col);
-        plotpixel(searchx,searchy+i,col);
-    }
-
-    for (i=1; i<=(2 >> lores); i++)
-    {
-        plotpixel(searchx+i,searchy,whitecol);
-        plotpixel(searchx-i,searchy,whitecol);
-        plotpixel(searchx,searchy-i,whitecol);
-        plotpixel(searchx,searchy+i,whitecol);
-    }
-
-    i = (8 >> lores);
-
-    plotpixel(searchx+i,searchy,editorcolors[0]);
-    plotpixel(searchx-i,searchy,editorcolors[0]);
-    plotpixel(searchx,searchy-i,editorcolors[0]);
-    plotpixel(searchx,searchy+i,editorcolors[0]);
-
-    if (!lores)
-    {
-        for (i=1; i<=4; i++)
-        {
-            plotpixel(searchx+i,searchy,whitecol);
-            plotpixel(searchx-i,searchy,whitecol);
-            plotpixel(searchx,searchy-i,whitecol);
-            plotpixel(searchx,searchy+i,whitecol);
-        }
-    }
-
-#ifdef USE_OPENGL
-    if (videoGetRenderMode() >= REND_POLYMOST)
-    {
-        renderEnableFog();
-        polymost_useColorOnly(false);
-    }
-#endif
-}
 
 int32_t AskIfSure(const char *text)
 {
@@ -2751,7 +2696,7 @@ static int32_t m32gettile(int32_t idInitialTile)
         }
 
         // These two lines are so obvious I don't need to comment them ...;-)
-        synctics = totalclock-lockclock;
+        synctics = (int32_t) totalclock-lockclock;
         lockclock += synctics;
 
         // Zoom in / out using numeric key pad's / and * keys
@@ -3342,7 +3287,7 @@ static int32_t OnSelectTile(int32_t tileNum)
         {
             if (s_TileGroups[i].szText != NULL)
             {
-                if ((j+2)*16 > ydimgame) break;
+                if ((j+2)*16 > ydim) break;
 
                 if (s_TileGroups[i].key1)
                 {
@@ -3679,7 +3624,7 @@ static char const *tileinfo_colorstr = "";
 
 static void tileinfo_doprint(int32_t x, int32_t y, char *buf, const char *label, int32_t value, int32_t value2, int32_t pos)
 {
-    int32_t small = (xdimgame<=640), i = ydimgame>>6;
+    int32_t small = (xdim<=640), i = ydim>>6;
 
     if (value2)
         Bsprintf(buf, "%s:%s%4d, %d", label, tileinfo_colorstr, value, value2);
@@ -3696,7 +3641,7 @@ static void drawtileinfo(const char *title,int32_t x,int32_t y,int32_t picnum,in
                          int32_t lotag,int32_t hitag,int32_t extra, int32_t blend, int32_t statnum, uint32_t flags)
 {
     char buf[64];
-    int32_t small = (xdimgame<=640);
+    int32_t small = (xdim<=640);
 
     if (tilesiz[picnum].x>0 && tilesiz[picnum].y>0)
     {
@@ -3705,7 +3650,7 @@ static void drawtileinfo(const char *title,int32_t x,int32_t y,int32_t picnum,in
         if (small)
             x1 /= 2;
 
-        x1 = (int32_t)(x1 * 320.0/xdimgame);
+        x1 = (int32_t)(x1 * 320.0/xdim);
         const double scalediv = max(tilesiz[picnum].x,tilesiz[picnum].y)/24.0;
         const int32_t scale = (int32_t)(65536.0/scalediv);
 
@@ -3716,8 +3661,8 @@ static void drawtileinfo(const char *title,int32_t x,int32_t y,int32_t picnum,in
         renderSetAspect(oviewingrange, oyxaspect);
     }
 
-    x = (int32_t)(x * xdimgame/320.0);
-    y = (int32_t)(y * ydimgame/200.0);
+    x = (int32_t)(x * xdim/320.0);
+    y = (int32_t)(y * ydim/200.0);
 
     videoBeginDrawing();
     printext256(x+2,y+2,0,-1,title,small);
@@ -3821,7 +3766,7 @@ static void getnumberptr256(const char *namestart, void *num, int32_t bytes, int
         ExtCheckKeys();
 
         Bsprintf(buffer,"%s%d",namestart,danum);
-        if (totalclock & 32) Bstrcat(buffer,"_ ");
+        if ((int32_t) totalclock & 32) Bstrcat(buffer,"_ ");
         printmessage256(0, 0, buffer);
         if (func != NULL)
         {
@@ -3858,7 +3803,7 @@ static void getnumberptr256(const char *namestart, void *num, int32_t bytes, int
 
     clearkeys();
 
-    lockclock = totalclock;  //Reset timing
+    lockclock = (int32_t) totalclock;  //Reset timing
 
     switch (bytes)
     {
@@ -4154,7 +4099,7 @@ ERROR_TOOMANYSPRITES:
 
     clearkeys();
 
-    lockclock = totalclock;  //Reset timing
+    lockclock = (int32_t) totalclock;  //Reset timing
 }
 
 static void mouseaction_movesprites(int32_t *sumxvect, int32_t *sumyvect, int32_t yangofs, int32_t mousexory)
@@ -4476,9 +4421,9 @@ static void Keys3d(void)
             }
         }
 
-        x = (int32_t)(WIND1X*(xdimgame/320.));
-        y = (int32_t)(WIND1Y*(ydimgame/200.));
-        y += (ydimgame>>6)*8;
+        x = (int32_t)(WIND1X*(xdim/320.));
+        y = (int32_t)(WIND1Y*(ydim/200.));
+        y += (ydim>>6)*8;
 
         if (getmessageleng && !m32_is2d3dmode())
         {
@@ -4490,9 +4435,9 @@ static void Keys3d(void)
         videoBeginDrawing();
         for (i=0; i<num; i++)
         {
-            printext256(x+2, y+2, 0, -1, lines[i], xdimgame<=640);
-            printext256(x, y, whitecol, -1, lines[i], xdimgame<=640);
-            y += ydimgame>>6;
+            printext256(x+2, y+2, 0, -1, lines[i], xdim<=640);
+            printext256(x, y, whitecol, -1, lines[i], xdim<=640);
+            y += ydim>>6;
         }
         videoEndDrawing();
     }
@@ -5570,13 +5515,13 @@ static void Keys3d(void)
 
         j = max((searchy+16)-(ydim-1), 0);
 
-        printext256(searchx+4+2-i, searchy+4+2-j, 0,-1,tempbuf,!(xdimgame > 640));
-        printext256(searchx+4-i,   searchy+4-j,   whitecol,-1,tempbuf,!(xdimgame > 640));
+        printext256(searchx+4+2-i, searchy+4+2-j, 0,-1,tempbuf,!(xdim > 640));
+        printext256(searchx+4-i,   searchy+4-j,   whitecol,-1,tempbuf,!(xdim > 640));
     }
 
     if (helpon==1)
     {
-        int32_t small = !(xdimgame > 640);
+        int32_t small = !(xdim > 640);
         for (i=0; i<MAXHELP3D; i++)
         {
             videoBeginDrawing();
@@ -5872,9 +5817,9 @@ static void Keys3d(void)
     {
         if (AIMING_AT_SPRITE)
         {
-            sprite[searchwall].cstat ^= CSTAT_SPRITE_NOSHADE;
+            sprite[searchwall].cstat ^= CSTAT_SPRITE_RESERVED2;
             message("Sprite %d spritenoshade bit: %s", searchwall,
-                    ONOFF(sprite[searchwall].cstat&CSTAT_SPRITE_NOSHADE));
+                    ONOFF(sprite[searchwall].cstat&CSTAT_SPRITE_RESERVED2));
         }
     }
 
@@ -6694,7 +6639,7 @@ static void Keys3d(void)
 
             static int16_t sectlist[MAXSECTORS];
             static uint8_t sectbitmap[MAXSECTORS>>3];
-            int32_t sectcnt, sectnum;
+            int16_t sectcnt, sectnum;
 
             i = searchsector;
             if (CEILINGFLOOR(i, stat)&1)
@@ -7244,9 +7189,9 @@ static void Keys2d(void)
           ocursectornum = tcursectornum;
         */
 
-        if (totalclock < lastpm16time + 120*2)
+        if ((int32_t) totalclock < lastpm16time + 120*2)
             _printmessage16("%s", lastpm16buf);
-        else if (counter >= 2 && totalclock >= 120*6)
+        else if (counter >= 2 && (int32_t) totalclock >= 120*6)
         {
             if (pointhighlight >= 16384)
             {
@@ -8011,7 +7956,7 @@ static void InitCustomColors(void)
         if (editorcolors[i] == 0)
         {
             edcol = (palette_t *)&vgapal16[4*i];
-            editorcolors[i] = getclosestcol_lim(edcol->b,edcol->g,edcol->r, 239);
+            editorcolors[i] = paletteGetClosestColorUpToIndex(edcol->b,edcol->g,edcol->r, 239);
         }
     }
 }
@@ -8888,7 +8833,7 @@ static int32_t osdcmd_vars_pk(osdfuncparm_t const * const parm)
             if (isdigit(parm->parms[0][0]))
             {
                 autocorruptcheck = clamp(atoi_safe(parm->parms[0]), 0, 3600);
-                corruptchecktimer = totalclock + 120*autocorruptcheck;
+                corruptchecktimer = (int32_t) totalclock + 120*autocorruptcheck;
             }
 
             return OSDCMD_OK;
@@ -9049,7 +8994,7 @@ static int32_t osdcmd_do(osdfuncparm_t const * const parm)
     C_Compile(tp, 0);
 
     if (parm->numparms >= 0)
-        DO_FREE_AND_NULL(tp)
+        DO_FREE_AND_NULL(tp);
 
     if (g_numCompilerErrors)
     {
@@ -9966,7 +9911,7 @@ int32_t ExtInit(void)
 {
     int32_t rv = 0;
 
-    OSD_SetParameters(0, 2, 0, 0, 4, 0, OSD_ERROR, OSDTEXT_RED, 0);
+    OSD_SetParameters(0, 2, 0, 0, 4, 0, OSD_ERROR, OSDTEXT_YELLOW, OSDTEXT_RED, 0);
 
     set_memerr_handler(&M32_HandleMemErr);
 
@@ -9996,7 +9941,7 @@ int32_t ExtInit(void)
     getmessagetimeoff = 0;
 
     Bsprintf(apptitle, "Mapster32 %s", s_buildRev);
-    autosavetimer = totalclock+120*autosave;
+    autosavetimer = (int32_t) totalclock+120*autosave;
 
     registerosdcommands();
 
@@ -10177,16 +10122,16 @@ void ExtPreCheckKeys(void) // just before drawrooms
                                     spritelightptr[i]->sector = sprite[i].sectnum;
                                     spritelightptr[i]->flags.invalidate = 1;
                                 }
-                                if (SHT(i) != spritelightptr[i]->range)
+                                if (sprite[i].hitag != spritelightptr[i]->range)
                                 {
-                                    spritelightptr[i]->range = SHT(i);
+                                    spritelightptr[i]->range = sprite[i].hitag;
                                     spritelightptr[i]->flags.invalidate = 1;
                                 }
                                 if (check_prlight_colors(i))
                                     copy_prlight_colors(spritelightptr[i], i);
-                                if ((int)!!(CS(i) & 128) != spritelightptr[i]->publicflags.negative)
+                                if ((int)!!(sprite[i].cstat & 128) != spritelightptr[i]->publicflags.negative)
                                 {
-                                    spritelightptr[i]->publicflags.negative = !!(CS(i) & 128);
+                                    spritelightptr[i]->publicflags.negative = !!(sprite[i].cstat & 128);
                                 }
                             }
                         }
@@ -10200,10 +10145,10 @@ void ExtPreCheckKeys(void) // just before drawrooms
 #pragma pack(push,1)
                                 _prlight mylight;
 #pragma pack(pop)
-                                mylight.radius = (256-(SS(i)+128))<<1;
+                                mylight.radius = (256-(sprite[i].shade+128))<<1;
                                 mylight.faderadius = (int16_t)(mylight.radius * 0.75f);
-                                mylight.tilenum = OW(i);
-                                mylight.publicflags.emitshadow = !(CS(i) & 64);
+                                mylight.tilenum = sprite[i].owner;
+                                mylight.publicflags.emitshadow = !(sprite[i].cstat & 64);
 
                                 addprlight_common1(&mylight, i);
                             }
@@ -10215,38 +10160,38 @@ void ExtPreCheckKeys(void) // just before drawrooms
                                     spritelightptr[i]->sector = sprite[i].sectnum;
                                     spritelightptr[i]->flags.invalidate = 1;
                                 }
-                                if (SHT(i) != spritelightptr[i]->range)
+                                if (sprite[i].hitag != spritelightptr[i]->range)
                                 {
-                                    spritelightptr[i]->range = SHT(i);
+                                    spritelightptr[i]->range = sprite[i].hitag;
                                     spritelightptr[i]->flags.invalidate = 1;
                                 }
                                 if (check_prlight_colors(i))
                                     copy_prlight_colors(spritelightptr[i], i);
-                                if (((256-(SS(i)+128))<<1) != spritelightptr[i]->radius)
+                                if (((256-(sprite[i].shade+128))<<1) != spritelightptr[i]->radius)
                                 {
-                                    spritelightptr[i]->radius = (256-(SS(i)+128))<<1;
+                                    spritelightptr[i]->radius = (256-(sprite[i].shade+128))<<1;
                                     spritelightptr[i]->faderadius = (int16_t)(spritelightptr[i]->radius * 0.75f);
                                     spritelightptr[i]->flags.invalidate = 1;
                                 }
-                                if (SA(i) != spritelightptr[i]->angle)
+                                if (sprite[i].ang != spritelightptr[i]->angle)
                                 {
-                                    spritelightptr[i]->angle = SA(i);
+                                    spritelightptr[i]->angle = sprite[i].ang;
                                     spritelightptr[i]->flags.invalidate = 1;
                                 }
-                                if (SH(i) != spritelightptr[i]->horiz)
+                                if (sprite[i].extra != spritelightptr[i]->horiz)
                                 {
-                                    spritelightptr[i]->horiz = SH(i);
+                                    spritelightptr[i]->horiz = sprite[i].extra;
                                     spritelightptr[i]->flags.invalidate = 1;
                                 }
-                                if ((int)!(CS(i) & 64) != spritelightptr[i]->publicflags.emitshadow)
+                                if ((int)!(sprite[i].cstat & 64) != spritelightptr[i]->publicflags.emitshadow)
                                 {
-                                    spritelightptr[i]->publicflags.emitshadow = !(CS(i) & 64);
+                                    spritelightptr[i]->publicflags.emitshadow = !(sprite[i].cstat & 64);
                                 }
-                                if ((int)!!(CS(i) & 128) != spritelightptr[i]->publicflags.negative)
+                                if ((int)!!(sprite[i].cstat & 128) != spritelightptr[i]->publicflags.negative)
                                 {
-                                    spritelightptr[i]->publicflags.negative = !!(CS(i) & 128);
+                                    spritelightptr[i]->publicflags.negative = !!(sprite[i].cstat & 128);
                                 }
-                                spritelightptr[i]->tilenum = OW(i);
+                                spritelightptr[i]->tilenum = sprite[i].owner;
                             }
                         }
                     }
@@ -10356,9 +10301,9 @@ void ExtPreCheckKeys(void) // just before drawrooms
 
                 if (graphicsmode == 2)
                 {
-                    if (frames==2) picnum+=((((4-(totalclock>>5)))&1)*5);
-                    if (frames==4) picnum+=((((4-(totalclock>>5)))&3)*5);
-                    if (frames==5) picnum+=(((totalclock>>5)%5))*5;
+                    if (frames==2) picnum+=((((4-((int32_t) totalclock>>5)))&1)*5);
+                    if (frames==4) picnum+=((((4-((int32_t) totalclock>>5)))&3)*5);
+                    if (frames==5) picnum+=((((int32_t) totalclock>>5)%5))*5;
                 }
 
                 if (tilesiz[picnum].x == 0)
@@ -10432,7 +10377,7 @@ void ExtPreCheckKeys(void) // just before drawrooms
     videoEndDrawing();  //}}}
 }
 
-void ExtAnalyzeSprites(int32_t ourx, int32_t oury, int32_t oura, int32_t smoothr)
+void ExtAnalyzeSprites(int32_t ourx, int32_t oury, int32_t, int32_t oura, int32_t smoothr)
 {
     int32_t i, k;
     tspriteptr_t tspr;
@@ -10490,7 +10435,7 @@ void ExtAnalyzeSprites(int32_t ourx, int32_t oury, int32_t oura, int32_t smoothr
                 tspr->pal = fpal;
 
             // 2nd and 3rd rule minus "actor condition"
-            if (!wallaligned && (tspr->cstat&CSTAT_SPRITE_NOSHADE)==0)
+            if (!wallaligned && (tspr->cstat&CSTAT_SPRITE_RESERVED2)==0)
             {
                 if (sector[tspr->sectnum].ceilingstat&1)
                     sh = sector[tspr->sectnum].ceilingshade;
@@ -10592,9 +10537,9 @@ void ExtAnalyzeSprites(int32_t ourx, int32_t oury, int32_t oura, int32_t smoothr
                     }
                 }
 
-                if (frames==2) tspr->picnum += (((4-(totalclock>>5)))&1)*5;
-                if (frames==4) tspr->picnum += (((4-(totalclock>>5)))&3)*5;
-                if (frames==5) tspr->picnum += ((totalclock>>5)%5)*5;
+                if (frames==2) tspr->picnum += (((4-((int32_t) totalclock>>5)))&1)*5;
+                if (frames==4) tspr->picnum += (((4-((int32_t) totalclock>>5)))&3)*5;
+                if (frames==5) tspr->picnum += (((int32_t) totalclock>>5)%5)*5;
 
                 if (tilesiz[tspr->picnum].x == 0)
                     tspr->picnum -= 5;       //Hack, for actors
@@ -10607,8 +10552,8 @@ void ExtAnalyzeSprites(int32_t ourx, int32_t oury, int32_t oura, int32_t smoothr
     }
 }
 
-#define MESSAGEX 3 // (xdimgame>>1)
-#define MESSAGEY 3 // ((i/charsperline)<<3)+(ydimgame-(ydimgame>>3))-(((getmessageleng-1)/charsperline)<<3)
+#define MESSAGEX 3 // (xdim>>1)
+#define MESSAGEY 3 // ((i/charsperline)<<3)+(ydim-(ydim>>3))-(((getmessageleng-1)/charsperline)<<3)
 
 static void Keys2d3d(void)
 {
@@ -10636,18 +10581,15 @@ static void Keys2d3d(void)
     {
         keystatus[KEYSC_F10]=0;
 
-        if (!m32_2d3d_resolutions_match())
-            message("2d and 3d mode resolutions don't match!");
-
-        else if (!in3dmode())
+        if (!in3dmode())
         {
             if (eitherSHIFT)
             {
                 // shrinking the size while in a corner pulls the PIP into that corner
-                if (m32_2d3d.x + XSIZE_2D3D >= xdim2d - 5)
+                if (m32_2d3d.x + XSIZE_2D3D >= xdim - 5)
                     m32_2d3d.x = 0xffff;
 
-                if (m32_2d3d.y + YSIZE_2D3D >= ydim2d - 5 - STATUS2DSIZ2)
+                if (m32_2d3d.y + YSIZE_2D3D >= ydim - 5 - STATUS2DSIZ2)
                     m32_2d3d.y = 0xffff;
 
                 if (++m32_2d3dsize > 5)
@@ -10711,7 +10653,7 @@ static void Keys2d3d(void)
                         {
                             message("Board saved to %s", levelname);
                             asksave = 0;
-                            lastsave=totalclock;
+                            lastsave=(int32_t) totalclock;
                         }
                     }
                 }
@@ -10721,12 +10663,12 @@ static void Keys2d3d(void)
         }
         if (keystatus[KEYSC_L]) // L
         {
-            if (totalclock < (lastsave + 120*10) || !AskIfSure("Are you sure you want to load the last saved map?"))
+            if ((int32_t) totalclock < (lastsave + 120*10) || !AskIfSure("Are you sure you want to load the last saved map?"))
             {
                 int32_t sposx=pos.x,sposy=pos.y,sposz=pos.z,sang=ang;
                 const char *f = GetSaveBoardFilename(levelname);
 
-                lastsave=totalclock;
+                lastsave=(int32_t) totalclock;
                 //  			  sectorhighlightstat = -1;
                 //  			  newnumwalls = -1;
                 //  			  joinsector[0] = -1;
@@ -10754,7 +10696,7 @@ static void Keys2d3d(void)
     {
         if (!in3dmode())
             printmessage16("%s", getmessage);
-        if (totalclock > getmessagetimeoff)
+        if ((int32_t) totalclock > getmessagetimeoff)
             getmessageleng = 0;
     }
 
@@ -10833,7 +10775,7 @@ void ExtCheckKeys(void)
     }
 
     lastbstatus = bstatus;
-    mouseReadButtons(&bstatus);
+    bstatus = mouseReadButtons();
 
     Keys2d3d();
 
@@ -10860,11 +10802,11 @@ void ExtCheckKeys(void)
     {
         Keys2d();
 
-        if (autocorruptcheck>0 && totalclock > corruptchecktimer)
+        if (autocorruptcheck>0 && (int32_t) totalclock > corruptchecktimer)
         {
             if (CheckMapCorruption(3, 0)>=3)
                 printmessage16("Corruption detected. See OSD for details.");
-            corruptchecktimer = totalclock + 120*autocorruptcheck;
+            corruptchecktimer = (int32_t) totalclock + 120*autocorruptcheck;
         }
     }
 
@@ -10895,7 +10837,7 @@ void ExtCheckKeys(void)
     else if (asksave == 3)
         asksave++;
 
-    if (totalclock > autosavetimer && autosave)
+    if ((int32_t) totalclock > autosavetimer && autosave)
     {
         if (asksave == 4)
         {
@@ -10912,7 +10854,7 @@ void ExtCheckKeys(void)
 
             asksave++;
         }
-        autosavetimer = totalclock+120*autosave;
+        autosavetimer = (int32_t) totalclock+120*autosave;
     }
 
     if (PRESSED_KEYSC(F12))   //F12
@@ -10929,10 +10871,7 @@ void ExtCheckKeys(void)
 
 ////
 
-void faketimerhandler(void)
-{
-    timerUpdate();
-}
+void faketimerhandler(void) {}
 
 void SetGamePalette(int32_t palid)
 {
@@ -11015,7 +10954,7 @@ static void handlemed(int32_t dohex, const char *disp_membername, const char *ed
     if (med_editval)
     {
         // If editing a hex value and either SHIFT is pressed then toggle a specific bit
-        if (SHIFTS_IS_PRESSED && dohex)
+        if (eitherSHIFT && dohex)
         {
             // Get highest bit in maximum value
             int32_t max_bit = 0;

@@ -706,6 +706,8 @@ endif
 duke3d_game_proper := EDuke32
 duke3d_editor_proper := Mapster32
 
+duke3d_gamecommon_objs := common.cpp grpscan.cpp
+
 duke3d_common_editor_objs := \
     m32common.cpp \
     m32def.cpp \
@@ -945,8 +947,6 @@ rr_rsrc := $(rr_root)/rsrc
 rr_obj := $(obj)/$(rr)
 
 rr_cflags := -I$(rr_src)
-
-common_editor_deps := rr_common_editor engine_editor
 
 rr_game_deps := audiolib mact
 rr_editor_deps := audiolib
@@ -1248,10 +1248,17 @@ lameduke_rsrc := $(lameduke_root)/rsrc
 lameduke_obj := $(obj)/$(lameduke)
 
 lameduke_game := lameduke32
+lameduke_editor := lamemapster32
+lameduke_editor_proper := LameMapster32
+lameduke_editor_deps := audiolib duke3d_gamecommon
+lameduke_editor_nobundle := 1
 lameduke_game_proper := LameDuke
 lameduke_game_deps := audiolib mact
 lameduke_game_nobundle := 1
 lameduke_cflags := -DLAMEDUKE_NATIVE=1 -fwrapv -Wno-write-strings -Wno-unused-variable -Wno-unknown-pragmas
+
+lameduke_editor_objs := astub.cpp content.cpp editor_content.cpp grpscan.cpp sounds_mapster32.cpp
+$(lameduke_obj)/astub.$o $(lameduke_obj)/sounds_mapster32.$o: lameduke_cflags += -I$(duke3d_src)
 
 lameduke_game_objs := \
     actor_metadata.cpp \
@@ -1261,6 +1268,7 @@ lameduke_game_objs := \
     canonical.cpp \
     con_metadata.cpp \
     con_ref.cpp \
+    content.cpp \
     config.cpp \
     demo.cpp \
     engine_adapter.cpp \
@@ -1292,9 +1300,10 @@ lameduke_game_objs := \
 ifeq ($(PLATFORM),WINDOWS)
     lameduke_game_ldflags := -Wl,--subsystem,console
     lameduke_game_rsrc_objs := gameres.rc game_icon.c
+    lameduke_editor_rsrc_objs := buildres.rc build_icon.c
     lameduke_game_objs += startwin.game.cpp
 endif
-ifneq (,$(filter lameduke $(lameduke_game)$(EXESUFFIX),$(MAKECMDGOALS)))
+ifneq (,$(filter lameduke $(lameduke_game)$(EXESUFFIX) $(lameduke_editor) $(lameduke_editor)$(EXESUFFIX),$(MAKECMDGOALS)))
     ifneq ($(PLATFORM)/$(RENDERTYPE)/$(SDL_TARGET),WINDOWS/SDL/2)
         $(error LameDuke currently requires Windows and SDL2)
     endif
@@ -1470,6 +1479,11 @@ all: \
     rr \
     exhumed \
 
+ifneq (,$(EXESUFFIX))
+.PHONY: $(lameduke_editor)
+$(lameduke_editor): $(lameduke_editor_output_dir)$(lameduke_editor)$(EXESUFFIX)
+endif
+
 start:
 	$(BUILD_STARTED)
 
@@ -1519,6 +1533,7 @@ endif
 endef
 
 $(foreach i,$(games),$(foreach j,$(roles),$(eval $(call BUILDRULE,$i,$j))))
+$(foreach i,duke3d rr lameduke,$(eval $(call BUILDRULE,$i,editor)))
 ifeq (1,$(LAMEDUKE_REFERENCE_BUILD))
     $(eval $(call BUILDRULE,ldreference,game))
 endif
@@ -1628,6 +1643,7 @@ $(foreach i,$(components),$(eval $(call OBJECTRULES,$i)))
 ### Other special cases
 
 ifeq ($(PLATFORM),WINDOWS)
+$(lameduke_obj)/buildres.$o: $(lameduke_rsrc)/manifest.build.xml $(engine_inc)/startwin.editor.h $(lameduke_rsrc)/game.bmp $(lameduke_rsrc)/build_icon.ico
 $(lameduke_obj)/gameres.$o: $(lameduke_rsrc)/manifest.game.xml $(lameduke_src)/startwin.game.h $(lameduke_rsrc)/game.bmp $(lameduke_rsrc)/game_icon.ico
 endif
 
