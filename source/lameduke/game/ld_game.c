@@ -160,6 +160,12 @@ void ld_game_timer_tick(void)
     keytimerstuff();
 }
 
+/* A restored session resumes pacing from its restored logical clocks. */
+void ld_game_restart_live_clock(void)
+{
+    live_clock_started = 0;
+}
+
 /* Keep simulation and the stateful renderer paired at the later ports' 30 Hz. */
 int ld_game_live_frame(void)
 {

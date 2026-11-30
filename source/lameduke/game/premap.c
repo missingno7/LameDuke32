@@ -186,7 +186,6 @@ extern struct animwalltype animwall[256];
 /* Declarations used by the functions in 1:04cd0-0ba30. */
 extern char warp_on;
 extern char output_path[];
-extern char savegame_filename[], saveboard_filename[], saveboard_missing[];
 extern char help_banner[], help_usage[], help_help[], help_level[], help_volume[];
 extern char help_skill[], help_quotes[], help_debug[], help_record[], help_output[];
 extern char help_encode[], unknown_parameter[], unknown_parameter2[];

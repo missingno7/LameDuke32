@@ -77,15 +77,6 @@ const int32_t *ld_actor_script_span(unsigned row, unsigned cell, uint32_t words)
 
 unsigned ld_actor_unresolved_count(void) { return unresolved_count; }
 
-void ld_actor_legacy_read_result(int bytes_read)
-{
-    if (bytes_read <= 0) return;
-    if ((unsigned)bytes_read > sizeof(hittype)) ld_fatal("legacy actor read exceeds its buffer");
-    unsigned cells = ((unsigned)bytes_read+sizeof(int32_t)-1)/sizeof(int32_t);
-    ld_con_value unknown = {LD_ACTOR_UNCLASSIFIED, 0};
-    for (unsigned i=0; i<cells; ++i) cell_types[i] = unknown;
-}
-
 void ld_actor_export_cell(unsigned row, unsigned cell, ld_con_value *type, int32_t *bits)
 {
     if (row >= LD_ACTOR_ROWS || cell >= LD_ACTOR_CELLS)

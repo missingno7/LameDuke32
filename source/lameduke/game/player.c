@@ -206,7 +206,7 @@ void shoot(short i, short atwith, unsigned char impact)
             old_sz = sz;
             sz -= 2048;
             j = EGS(sect, sx, sy, old_sz, 0, 46, -16, 0, 0, sa, 32, 0, i, 4);
-            const long *actor_header = ld_con_actor_header(CLUB);
+            const int32_t *actor_header = ld_con_actor_header(CLUB);
             if (actor_header)
                 sprite[i].extra = actor_header[0];
             break;

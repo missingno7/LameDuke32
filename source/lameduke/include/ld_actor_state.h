@@ -32,7 +32,6 @@ int32_t ld_actor_from_script(int32_t *destination, uint32_t word_index);
  * emits a diagnostic, and the count includes subsequent unresolved reads. */
 const int32_t *ld_actor_script_span(unsigned row, unsigned cell, uint32_t words);
 unsigned ld_actor_unresolved_count(void);
-void ld_actor_legacy_read_result(int bytes_read);
 /* Native save boundary. Export returns the stored bits and provenance.
  * Import accepts scalar/expression tags with zero payload and reference tags
  * with an in-buffer index and matching projected bits. It returns zero for

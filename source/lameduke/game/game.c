@@ -197,9 +197,6 @@ extern struct animwalltype animwall[256];
 /* Declarations used by the functions in 1:04cd0-0ba30. */
 char warp_on;
 extern char output_path[];
-char savegame_filename[] = "SAVE___0.SAV";
-char saveboard_filename[] = "SAVE_000.SAV";
-#define saveboard_missing "Board not found."
 #define help_banner "\n *  Here's a little command line help..."
 #define help_usage "    %s [flags...]\n"
 #define help_help "\t/?        This help message.\n"
@@ -2334,9 +2331,12 @@ void loadplayer(char spot)
 {
     extern int ld_savegame_read(unsigned slot);
     extern const char *ld_savegame_error(void);
+    extern void ld_game_restart_live_clock(void);
 
     if (!ld_savegame_read((unsigned char)spot))
         fprintf(stderr, "%s\n", ld_savegame_error());
+    else
+        ld_game_restart_live_clock(); /* resume pacing from the restored clocks */
 }
 
 /* Open and load demo which_demo. Later Duke: opendemoread(). */
