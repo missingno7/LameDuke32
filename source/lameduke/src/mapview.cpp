@@ -14,7 +14,7 @@
 
 namespace
 {
-constexpr char kConfig[] = "lameduke32.cfg";
+constexpr char kConfig[] = "lameduke32-viewer.cfg";
 constexpr int kTimerRate = 120;
 
 struct VideoMode
@@ -108,23 +108,33 @@ int consoleQuit(osdcmdptr_t)
     return OSDCMD_OK;
 }
 
+int restartViewerVideo(osdcmdptr_t)
+{
+    if (in3dmode())
+    {
+        videoResetMode();
+        setMode(currentMode());
+    }
+    return OSDCMD_OK;
+}
+
 void registerConsole()
 {
     OSD_SetVersion("LameDuke", 0, 0);
     OSD_CaptureKey(sc_Tilde);
     OSD_RegisterFunction("vidmode", "vidmode <width> <height> [8|32] [fullscreen 0|1]", consoleVideoMode);
-    OSD_RegisterFunction("restartvid", "restartvid: reapply the current video mode", osdcmd_restartvid);
+    OSD_RegisterFunction("restartvid", "restartvid: reapply the current video mode", restartViewerVideo);
     OSD_RegisterFunction("screenshot", "screenshot: save a PNG after drawing the scene", consoleScreenshot);
-    OSD_RegisterFunction("quit", "quit: close the viewer", consoleQuit);
+    OSD_RegisterFunction("quit", "quit: close LameDuke", consoleQuit);
     baselayer_osdcmd_vidmode_func = consoleVideoMode;
 }
 
-void saveConfig()
+void saveConfig(const char *path = kConfig)
 {
-    auto file = buildvfs_fopen_write(kConfig);
+    auto file = buildvfs_fopen_write(path);
     if (!file)
     {
-        LOG_F(WARNING, "Could not write %s", kConfig);
+        LOG_F(WARNING, "Could not write %s", path);
         return;
     }
     auto const mode = currentMode();
@@ -268,16 +278,6 @@ bool captureMap(const char *name, const Camera &camera)
 }
 }  // namespace
 
-int osdcmd_restartvid(osdcmdptr_t)
-{
-    if (in3dmode())
-    {
-        videoResetMode();
-        setMode(currentMode());
-    }
-    return OSDCMD_OK;
-}
-
 int lameduke::runMapViewer(int argc, char const *const *argv)
 {
     const char *assets = ".";
@@ -289,7 +289,9 @@ int lameduke::runMapViewer(int argc, char const *const *argv)
     for (int i = 1; i < argc; ++i)
     {
         std::string const arg = argv[i];
-        if (arg == "--assets" && i + 1 < argc)
+        if (arg == "--map-view")
+            continue;
+        if ((arg == "--assets" || arg == "--data") && i + 1 < argc)
             assets = argv[++i];
         else if (arg == "--capture" && i + 1 < argc)
             captureDir = argv[++i];

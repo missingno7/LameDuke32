@@ -1693,176 +1693,6 @@ void wait_for_players(void)
     keystatus[1] = 0;
 }
 
-/* Program entry: initialise, run demos and the game loop, save scores and exit. */
-#if !defined(LAMEDUKE_NATIVE)
-static void legacy_live_ui(short view)
-{
-    if (ps[myconnectindex].gm & MODE_TYPE) {
-        short p;
-        short write_index; /* COMPILER_STEERED: scope the packet index to typing mode. */
-
-        if (strget(10, 140, next_text_shade(), 79)) {
-            short k;
-
-            tempbuf[0] = 4;
-            write_index = 1;
-            for (p = 0; p < typemessageleng; p++)
-                tempbuf[write_index++] = typemessage[p];
-            for (k = connecthead; k >= 0; k = connectpoint2[k])
-                if (k != myconnectindex)
-                    sendpacket(k, (unsigned char *)tempbuf, p);
-            ps[myconnectindex].gm ^= MODE_TYPE;
-        }
-    }
-    if (ud.gamepaused && ps[screenpeek].dimensionmode == 3)
-        draw_pause_sign();
-    if ((ps[myconnectindex].gm & MODE_GAME) &&
-        (((ps[myconnectindex].gm & MODE_MENU) == 0 && numplayers < 2) ||
-         ((ps[myconnectindex].gm & MODE_MENU) && numplayers >= 2))) {
-        if (totalclock < 360 && numplayers > 1 && ud.debug) {
-            if (myconnectindex == connecthead) {
-                gametext(120, 48, main_master, 0);
-            } else {
-                gametext(130, 48, main_slave, 0);
-            }
-        }
-        ld_view_player_hud(view);
-    }
-}
-
-void main(int argc, char **argv)
-{
-    unsigned char which;
-    short status;
-    short i, k;
-    short p, offset;
-    unsigned char shade;
-    short x, y;
-
-    setvmode(3);
-    puts(main_banner);
-    puts(main_loading_stats);
-    read_userdefs();
-    puts(main_init_cache);
-    init_bootleg_cache();
-    puts(main_checking);
-    if (check_file_id()) {
-        puts(main_no_good);
-        ld_unlink(argv[0]);
-        return;
-    }
-    checkcommandline(argc, argv);
-    loadefs();
-    puts(main_init_engine);
-    initmenus();
-    initengine();
-    /* PIT and vector setup follows Ken's buil0723 GAME.C inittimer (1995, lines 4128-4133). */
-    outp(0x43, 54);
-    outp(0x40, 9942 & 255);
-    outp(0x40, 9942 >> 8);
-    oldtimerhandler = _dos_getvect(8);
-    _disable();
-    _dos_setvect(8, timerhandler);
-    _enable();
-    puts(main_multiplayer);
-    initmultiplayers(option[4], option[5]);
-    puts(main_loading_art);
-    loadpics(main_tiles_file);
-    puts(main_init_remaps);
-    initlava();
-    genspriteremaps();
-    if (option[1]) {
-        puts(main_init_fx);
-        status = FX_SetupCard(sound_device_map[option[1]], &fx_device);
-        if (status)
-            gameexit(FX_ErrorString(status));
-        puts(main_reading_sounds);
-        loadsounds();
-        status = FX_Init(sound_device_map[option[1]], 4, 2, 16, 11000);
-        if (status)
-            gameexit(FX_ErrorString(status));
-        FX_SetCallBack(TestCallBack);
-        FX_SetVolume(ud.sound_volume);
-    }
-    if (option[2]) {
-        puts(main_init_music);
-        status = MUSIC_Init(sound_device_map[option[1]], 0);
-        if (status)
-            gameexit(MUSIC_ErrorString(status));
-        MUSIC_SetVolume(ud.music_volume);
-    }
-    if (option[4]) {
-        puts(main_locating);
-        wait_for_players();
-    }
-    setgamemode();
-    if (warp_on) {
-        newgame(ps[0].volume, ps[0].level, ps[0].skill);
-        enterlevel(MODE_GAME);
-    }
-
-attract:
-    if (warp_on == 0)
-        playback();
-    else
-        warp_on = 0;
-
-play:
-    while ((ps[myconnectindex].gm & MODE_END) == 0) {
-        nonsharedkeys();
-        i = screenpeek;
-        ld_view_set_ui(legacy_live_ui);
-        ld_view_logical_frame(i);
-        int presented = ld_view_present_requested(i);
-        if ((ps[myconnectindex].gm & MODE_GAME) &&
-            (((ps[myconnectindex].gm & MODE_MENU) == 0 && numplayers < 2) ||
-             ((ps[myconnectindex].gm & MODE_MENU) && numplayers >= 2))) {
-            if (numplayers < 2) {
-                getinput(0);
-                domovethings();
-            } else
-                sync();
-            if (ps[myconnectindex].gm & MODE_EOL) {
-                ps[myconnectindex].level++;
-                enterlevel(MODE_GAME);
-                continue;
-            }
-        }
-        if (ps[myconnectindex].gm & MODE_MENU) {
-            ps[myconnectindex].gm &= ~MODE_TYPE;
-            menus();
-            if (ps[myconnectindex].gm & MODE_DEMO)
-                goto attract;
-        }
-        ld_view_finish_page(presented || (ps[myconnectindex].gm & MODE_MENU));
-        pan3dsound();
-    }
-    if (ud.debug == 0 && (ps[myconnectindex].gm & MODE_DEMO) == 0) {
-        p = newscore();
-        if (p >= 0) {
-            while (getscorename(p) == 0) {
-                nextpage();
-                i = screenpeek;
-                ld_view_logical_frame(i);
-                ld_view_present_requested(i);
-                displayhighscores();
-            }
-            memcpy(score_names[p], typemessage, 31);
-        }
-        do {
-            i = screenpeek;
-            ld_view_logical_frame(i);
-            ld_view_present_requested(i);
-            displayhighscores();
-            nextpage();
-        } while (keystatus[1] == 0 && keystatus[0x39] == 0 && keystatus[0x1c] == 0);
-    }
-    closedemowrite();
-    write_userdefs();
-    gameexit(main_game_over);
-}
-#endif
-
 /* Status bar and inventory panel for player snum (3D view only). */
 void displaystatus(short snum)
 {
@@ -2373,6 +2203,8 @@ void read_userdefs(void)
     int fp;
 
     recstat = 0;
+    if (!ld_headless)
+        return;
     fp = ld_open(userdefs_filename, O_RDWR | O_BINARY, S_IREAD);
     if (fp == -1) {
         ud.mouse_sensitivity = 128;
@@ -2395,6 +2227,8 @@ void write_userdefs(void)
 {
     int fp;
 
+    if (!ld_headless)
+        return;
     /* Both text and binary flag bits are present in the original call. */
     fp = ld_open(userdefs_filename, O_WRONLY | O_CREAT | O_TRUNC | O_TEXT | O_BINARY, 0xb0);
     write(fp, &ud, sizeof(ud));

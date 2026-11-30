@@ -34,6 +34,8 @@ void ld_fx_stop_all_sounds(void);
 int ld_fx_sound_active(int handle);
 int ld_fx_voice_available(int priority);
 
+int ld_music_device_active();
+void ld_restart_level_music();
 int ld_music_init(int card, int address);
 int ld_music_shutdown(void);
 char *ld_music_error_string(int error);

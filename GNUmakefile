@@ -1249,7 +1249,7 @@ lameduke_obj := $(obj)/$(lameduke)
 
 lameduke_game := lameduke32
 lameduke_game_proper := LameDuke
-lameduke_game_deps := mact
+lameduke_game_deps := audiolib mact
 lameduke_game_nobundle := 1
 lameduke_cflags := -DLAMEDUKE_NATIVE=1 -fwrapv -Wno-write-strings -Wno-unused-variable -Wno-unknown-pragmas
 
@@ -1257,35 +1257,41 @@ lameduke_game_objs := \
     actor_metadata.cpp \
     actor_state.cpp \
     actors.cpp \
+    audio_device.cpp \
     canonical.cpp \
     con_metadata.cpp \
     con_ref.cpp \
+    config.cpp \
     demo.cpp \
     engine_adapter.cpp \
     game.cpp \
     gamedef.cpp \
     global.cpp \
     init.cpp \
+    input.cpp \
     lameduke.cpp \
     ld_game.cpp \
     ld_random.cpp \
-    logical_view.cpp \
     mapview.cpp \
     menues.cpp \
     net.cpp \
+    osdcmds.cpp \
     paths.cpp \
     player.cpp \
     premap.cpp \
     render_effects.cpp \
+    savegame.cpp \
     sector.cpp \
     sounds.cpp \
     text_ref.cpp \
     v5_io.cpp \
+    view.cpp \
     world_ref.cpp
 
 ifeq ($(PLATFORM),WINDOWS)
     lameduke_game_ldflags := -Wl,--subsystem,console
     lameduke_game_rsrc_objs := gameres.rc
+    lameduke_game_objs += startwin.game.cpp
 endif
 ifneq (,$(filter lameduke $(lameduke_game)$(EXESUFFIX),$(MAKECMDGOALS)))
     ifneq ($(PLATFORM)/$(RENDERTYPE)/$(SDL_TARGET),WINDOWS/SDL/2)
@@ -1621,7 +1627,7 @@ $(foreach i,$(components),$(eval $(call OBJECTRULES,$i)))
 ### Other special cases
 
 ifeq ($(PLATFORM),WINDOWS)
-$(lameduke_obj)/gameres.$o: $(lameduke_rsrc)/manifest.game.xml
+$(lameduke_obj)/gameres.$o: $(lameduke_rsrc)/manifest.game.xml $(lameduke_rsrc)/startwin.h
 endif
 
 # Comment out the following rule to debug a-c.o

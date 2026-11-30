@@ -7,7 +7,6 @@ extern struct player_struct ps[17];
 
 extern short screenpeek, myconnectindex;
 extern short  pskyoff[], pskybits;
-extern volatile unsigned char keystatus[256];
 
 /* Build's original inline helper from the June 1994 PRAGMAS.H. */
 

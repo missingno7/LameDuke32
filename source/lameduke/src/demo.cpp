@@ -13,6 +13,40 @@ bool canonicalOpen(const char *path, uint32_t count);
 bool canonicalStep(uint32_t cursor, const uint8_t input[8]);
 bool canonicalClose();
 
+unsigned ld_load_attract_demo(unsigned slot)
+{
+    extern signed char recsyncvel[], recsyncsvel[], recsyncangvel[];
+    extern unsigned char recsynctics[];
+    extern uint32_t recsyncbits[];
+
+    char name[16];
+    Bsnprintf(name, sizeof(name), "MYDEMO_%u.DMO", slot);
+    auto *file = ld_fopen(name, "rb");
+    if (!file)
+        return 0;
+
+    uint8_t header[7];
+    unsigned count = 0;
+    if (fread(header, 1, sizeof(header), file) == sizeof(header))
+        count = uint32_t(ld_v5_read_i32(header + 3));
+    bool const valid = count >= 2 && count <= 16384 &&
+        header[0] < 4 && header[1] < 9 && header[2] < 4 &&
+        fread(recsyncvel, 1, count, file) == count &&
+        fread(recsyncsvel, 1, count, file) == count &&
+        fread(recsyncangvel, 1, count, file) == count &&
+        fread(recsynctics, 1, count, file) == count &&
+        fread(recsyncbits, sizeof(*recsyncbits), count, file) == count &&
+        fgetc(file) == EOF && !ferror(file);
+    fclose(file);
+    if (!valid)
+        return 0;
+
+    for (unsigned i = 0; i < count; ++i)
+        recsyncbits[i] = B_LITTLE32(recsyncbits[i]);
+    ld_game_start_demo(header[0], header[1], header[2], count);
+    return count;
+}
+
 static bool initializeHeadlessFrontend(const char *assets, const char *userdir)
 {
     SDL_SetHintWithPriority(SDL_HINT_VIDEODRIVER, "dummy", SDL_HINT_OVERRIDE);

@@ -1,4 +1,5 @@
 #include "game_engine.h"
+#include "input.h"
 
 namespace lameduke
 {
@@ -9,6 +10,7 @@ namespace lameduke
 #include "menues.h"
 #include "ld_render_effects.h"
 #include "ld_savegame.h"
+#include "ld_game.h"
 
 extern struct menu menu_main, menu_pause, menu_episode, menu_skill;
 extern struct menu menu_load, menu_save, menu_instructions, menu_options;
@@ -22,6 +24,8 @@ extern void MUSIC_SetVolume(int32_t volume);
 #endif
 extern short menu_x, menu_y, menu_mouse, menu_drag, transition_zoom;
 extern short menu_zoom;
+void ld_game_warp(uint8_t episode, uint8_t level);
+int ld_episode_levels(uint8_t episode);
 
 int32_t lavanumdrops, lavanumframes;
 unsigned char lavabakpic[130 * 130];
@@ -132,7 +136,7 @@ void draw_menu_slider(short x, short y, short *value, short shade)
 
         if (menu_y > y - 2 && menu_y < y + 14)
         {
-            if (keystatus[0x4b])
+            if (ld_menu_take_key(MenuKey::Left))
             {
                 menu_x -= 8;
                 if (menu_x < x)
@@ -140,7 +144,7 @@ void draw_menu_slider(short x, short y, short *value, short shade)
                 else
                     *value = -32 + menu_x;
             }
-            if (keystatus[0x4d])
+            if (ld_menu_take_key(MenuKey::Right))
             {
                 menu_x += 8;
                 if (menu_x > x + 256)
@@ -214,62 +218,28 @@ int32_t menutext(int32_t x, int32_t y, const unsigned char *t, unsigned char s,
     return x;
 }
 
-#define PRESSED_UP    (keystatus[0x48] | keystatus[0xc8])
-#define PRESSED_DOWN  (keystatus[0x50] | keystatus[0xd0])
-#define MOVED_CURSOR  (keystatus[0x48] | keystatus[0x50] |                      \
-                       keystatus[0xc8] | keystatus[0xd0])
-
-/* The descriptor flags use the original bitwise OR tests. */
-
 int32_t lavadropsizlookup[16];
 unsigned char lavainc[128];
 
-/* Read menu keys/mouse for page m: -1 quit (Q), -2 back (Esc), n>0 line picked, 0 nothing. */
+/* -1 quits, -2 returns, positive values select a line. */
 int32_t probe(struct menu m)
 {
-        {
-            if (m.flags | 4)
-            {
-                if (keystatus[0x10] || menu_mouse == 2)
-                {
-                    keystatus[0x10] = 0;
-                    return -1;
-                }
-                if (keystatus[0x01] || menu_mouse == 2)
-                {
-                    keystatus[0x01] = 0;
-                    return -2;
-                }
-            }
-            if (m.flags | 2)
-            {
-                if (keystatus[0x1c] || keystatus[0x39] || menu_mouse == 1)
-                {
-                    keystatus[0x1c] = 0;
-                    keystatus[0x39] = 0;
-                    return ((int32_t)menu_y - m.y) / 16 + 1;
-                }
-            }
-            if (m.flags | 1)
-            {
-                if (PRESSED_UP) menu_y -= 16;
-                if (PRESSED_DOWN) menu_y += 16;
-                if (MOVED_CURSOR)
-                {
-                    int page_y;
-                    keystatus[0x48] = 0;
-                    keystatus[0x50] = 0;
-                    keystatus[0xc8] = 0;
-                    keystatus[0xd0] = 0;
-                    menu_x = m.x;
-                    /* COMPILER_STEERED: the upper bound reads a staged copy of m.y. */
-                    page_y = m.y;
-                    if (menu_y < page_y + 8) menu_y = m.y + (m.lines << 4) - 8;
-                    if (menu_y > m.y + (m.lines << 4) - 8) menu_y = m.y + 8;
-                }
-            }
-            return 0;
-        }
+    if (ld_menu_take_key(MenuKey::Quit) || menu_mouse == 2)
+        return -1;
+    if (ld_menu_take_key(MenuKey::Back))
+        return -2;
+    if (ld_menu_take_key(MenuKey::Accept) || menu_mouse == 1)
+        return ((int32_t)menu_y - m.y) / 16 + 1;
+
+    bool const up = ld_menu_take_key(MenuKey::Up);
+    bool const down = ld_menu_take_key(MenuKey::Down);
+    if ((up || down) && m.lines)
+    {
+        menu_x = m.x;
+        int const line = clamp((menu_y - m.y) / 16, 0, m.lines - 1);
+        menu_y = m.y + ((line + m.lines + int(down) - int(up)) % m.lines) * 16 + 8;
+    }
+    return 0;
 }
 
 /* Draw a menu page (spinning title, items) and return its probe result. */
@@ -284,9 +254,6 @@ int32_t draw_and_probe(struct menu m, unsigned char shade)
 
 int32_t lavadropsiz[16];
 
-/* Run the current menu page for one frame (pages 0,1,2,10,20,30,40,50,60,100).
-   Each page ends with its own update_menu_cursor(614) call: the oracle keeps identical choice bodies of
-   different pages apart (no cross-jumping), which one shared call after the switch does not reproduce. */
 static void draw_slot_error(void)
 {
     unsigned char text[72];
@@ -297,6 +264,8 @@ static void draw_slot_error(void)
 void menus(void)
 {
     static int slot_error;
+    static uint8_t selectedEpisode;
+    static int warpEpisode, warpLevel;
     int32_t choice;
 
     if (current_menu == 0 && (ps[myconnectindex].gm & MODE_GAME))
@@ -313,6 +282,11 @@ init_cursor:
         menu_x = 160;
         menu_y = 100;
         menu_zoom = 0;
+        if ((current_menu & 127) == 70)
+        {
+            warpEpisode = ps[0].volume;
+            warpLevel = ps[0].level;
+        }
     }
 
     switch (current_menu & 127)
@@ -332,7 +306,7 @@ init_cursor:
         case 6: ps[myconnectindex].gm = MODE_DEMO | MODE_GAME; break;
         case 7: current_menu = 60; break;
         }
-        update_menu_cursor(614);
+        ld_menu_update_cursor(614);
         break;
 
     case 1:
@@ -340,12 +314,12 @@ init_cursor:
         switch (choice)
         {
         case -2: case -1: case 5: current_menu = 0; break;
-        case 1: ps[0].volume = 0; current_menu = 2; break;
-        case 2: ps[0].volume = 1; current_menu = 2; break;
-        case 3: ps[0].volume = 2; current_menu = 2; break;
-        case 4: ps[0].volume = 3; current_menu = 2; break;
+        case 1: selectedEpisode = 0; current_menu = 2; break;
+        case 2: selectedEpisode = 1; current_menu = 2; break;
+        case 3: selectedEpisode = 2; current_menu = 2; break;
+        case 4: selectedEpisode = 3; current_menu = 2; break;
         }
-        update_menu_cursor(614);
+        ld_menu_update_cursor(614);
         break;
 
     case 2:
@@ -353,28 +327,11 @@ init_cursor:
         switch (choice)
         {
         case -2: case -1: case 5: current_menu = 1; break;
-        case 1:
-            ps[0].skill = 0;
-            newgame(ps[0].volume, 0, 0);
-            enterlevel(MODE_GAME);
-            break;
-        case 2:
-            ps[0].skill = 1;
-            newgame(ps[0].volume, 0, 1);
-            enterlevel(MODE_GAME);
-            break;
-        case 3:
-            ps[0].skill = 2;
-            newgame(ps[0].volume, 0, 2);
-            enterlevel(MODE_GAME);
-            break;
-        case 4:
-            ps[0].skill = 3;
-            newgame(ps[0].volume, 0, 3);
-            enterlevel(MODE_GAME);
+        case 1: case 2: case 3: case 4:
+            ld_game_start(selectedEpisode, 0, choice - 1);
             break;
         }
-        update_menu_cursor(614);
+        ld_menu_update_cursor(614);
         break;
 
     case 10:
@@ -387,7 +344,7 @@ init_cursor:
         }
         if (slot_error)
             draw_slot_error();
-        update_menu_cursor(614);
+        ld_menu_update_cursor(614);
         break;
 
     case 20:
@@ -400,7 +357,7 @@ init_cursor:
         {
         case -2: case -1: case 1: current_menu = 0; break;
         }
-        update_menu_cursor(614);
+        ld_menu_update_cursor(614);
         break;
 
     case 30:
@@ -414,7 +371,7 @@ init_cursor:
         {
         case -2: case -1: case 5: current_menu = 0; break;
         }
-        update_menu_cursor(614);
+        ld_menu_update_cursor(614);
         break;
 
     case 40:
@@ -423,7 +380,7 @@ init_cursor:
         {
         case -2: case -1: case 1: current_menu = 0; break;
         }
-        update_menu_cursor(614);
+        ld_menu_update_cursor(614);
         break;
 
     case 50:
@@ -438,7 +395,7 @@ init_cursor:
         }
         if (slot_error)
             draw_slot_error();
-        update_menu_cursor(614);
+        ld_menu_update_cursor(614);
         break;
 
     case 60:
@@ -449,6 +406,30 @@ init_cursor:
         default: displayhighscores(); break;
         }
         return;
+
+    case 70:
+    {
+        if (ld_menu_take_key(MenuKey::Back))
+        {
+            ps[myconnectindex].gm &= ~MODE_MENU;
+            break;
+        }
+        bool const previous = ld_menu_take_key(MenuKey::PageDown);
+        bool const next = ld_menu_take_key(MenuKey::PageUp);
+        warpEpisode = (warpEpisode + 4 + int(next) - int(previous)) & 3;
+        int const count = ld_episode_levels(warpEpisode);
+        bool const up = ld_menu_take_key(MenuKey::Up);
+        bool const down = ld_menu_take_key(MenuKey::Down);
+        warpLevel = (warpLevel + count + int(up) - int(down)) % count;
+        gametext(112, 50, textBytes("Warp Mode"), 0);
+        gametext(100, 69, textBytes("Episode"), 0);
+        gametext(100, 88, textBytes("Level"), 0);
+        gamenumber(210, 68, warpEpisode + 1, 0);
+        gamenumber(210, 87, warpLevel + 1, 0);
+        if (ld_menu_take_key(MenuKey::Accept))
+            ld_game_warp(warpEpisode, warpLevel);
+        break;
+    }
 
     case 100:
         choice = draw_and_probe(menu_pause, 4);
@@ -466,7 +447,7 @@ init_cursor:
         case 5: current_menu = 30; break;
         case 6: ps[myconnectindex].gm = MODE_DEMO; break;
         }
-        update_menu_cursor(614);
+        ld_menu_update_cursor(614);
         break;
 
     default:
