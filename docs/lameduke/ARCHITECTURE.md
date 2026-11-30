@@ -53,6 +53,10 @@ program counter now store nullable script IDs. State calls save a return
 index. Branches consume the existing compiler provenance and reject a scalar
 operand even if its bits match a script address. Raw validation still projects
 the original addresses for comparison.
+Compiler write positions and branch fixups use the same checked IDs.
+Label scratch stores fixed-width scalars or script IDs and emits address
+words only at the current bytecode boundary. It retains the historical cache
+allocation size and order.
 Actor scratch stores/copies/updates now maintain explicit identity too, with
 known references checked during raw validation and untyped legacy restores
 marked unclassified. The existing record values, allocator and simulation

@@ -27,6 +27,7 @@ def verify_images(user):
         baseline = json.loads((user / f"baseline-{name}.json").read_text())
         assert current["semantic_version"] == baseline["semantic_version"] == 1
         assert current["base"] != baseline["base"], "reference comparison requires distinct process addresses"
+        assert current["cursor"] == baseline["cursor"] == current["words"][0][2], (name, "emission cursor changed")
         assert len(current["words"]) == len(baseline["words"]) == 6144
         expression_slots = []
         references = scalars = 0

@@ -21,45 +21,74 @@ extern short numsectors;
  * and discarded scratch words intact. Only actual stores replace their type. */
 static ld_con_metadata con_metadata;
 static const ld_con_value con_scalar = {LD_CON_SCALAR, 0};
+static int32_t *label_payloads;
 
-static uint32_t con_index(const long *word, int allow_end)
+static uint32_t emission_index(ld_con_ref ref, unsigned words)
 {
-    uintptr_t base = (uintptr_t)script, address = (uintptr_t)word;
-    uintptr_t bytes = address-base;
-    if (address < base || bytes % sizeof(*script) ||
-        bytes/sizeof(*script) >= LD_CON_SCRIPT_WORDS+(unsigned)allow_end)
+    if (!ld_con_ref_fits(ref, words))
         ld_fatal("CON word/reference is outside the script buffer");
-    return (uint32_t)(bytes/sizeof(*script));
+    return ref - 1;
 }
-static ld_con_value con_reference(const long *target)
+
+static ld_con_value con_reference(ld_con_ref target)
 {
-    ld_con_value value = {LD_CON_SCRIPT_REFERENCE, con_index(target, 1)};
+    ld_con_value value = {LD_CON_SCRIPT_REFERENCE, emission_index(target, 0)};
     return value;
 }
-static ld_con_value con_word_type(const long *word)
+
+static long con_emitted_word(ld_con_ref word)
 {
-    return con_metadata.words[con_index(word, 0)];
+    return script[emission_index(word, 1)];
 }
-static void con_store(long *word, long value, ld_con_value type)
+
+static ld_con_value con_word_type(ld_con_ref word)
 {
-    uint32_t index = con_index(word, 0);
+    return con_metadata.words[emission_index(word, 1)];
+}
+
+static void con_store(ld_con_ref word, long value, ld_con_value type)
+{
+    uint32_t index = emission_index(word, 1);
     con_metadata.words[index] = type;
-    *word = value;
+    script[index] = value;
 }
-static void con_copy(long *word, const long *source)
+
+static void con_copy(ld_con_ref word, ld_con_ref source)
 {
-    con_store(word, *source, con_word_type(source));
+    con_store(word, con_emitted_word(source), con_word_type(source));
 }
+
+/* The incumbent bytecode still carries x86 reference bits. Materialize them
+ * at emission only. The compiler never uses them as write destinations. */
+static long con_reference_bits(ld_con_ref target)
+{
+    return (long)(uintptr_t)(script + emission_index(target, 0));
+}
+
+static void con_store_reference(ld_con_ref word, ld_con_ref target)
+{
+    con_store(word, con_reference_bits(target), con_reference(target));
+}
+
 static void con_label(long index, long value, ld_con_value type)
 {
     if ((unsigned long)index >= LD_CON_LABELS) ld_fatal("too many CON labels");
     con_metadata.labels[index] = type;
-    labelcode[index] = value;
+    label_payloads[index] = type.kind == LD_CON_SCRIPT_REFERENCE ? (int32_t)(type.value + 1) : value;
 }
-static void con_label_word(long *word, long index)
+
+static long con_label_bits(long index)
 {
     if ((unsigned long)index >= LD_CON_LABELS) ld_fatal("invalid CON label index");
-    con_store(word, labelcode[index], con_metadata.labels[index]);
+    if (con_metadata.labels[index].kind == LD_CON_SCRIPT_REFERENCE)
+        return con_reference_bits((ld_con_ref)label_payloads[index]);
+    return label_payloads[index];
+}
+
+static void con_label_word(ld_con_ref word, long index)
+{
+    long bits = con_label_bits(index);
+    con_store(word, bits, con_metadata.labels[index]);
 }
 const ld_con_metadata *ld_con_compiled_metadata(void) { return &con_metadata; }
 int ld_con_observe_script_word(uint32_t index, ld_con_value *out)
@@ -184,7 +213,7 @@ long keyword(void)
     return -1;
 }
 
-/* Translate the next word: emit keyword number (or label value) at scriptptr and return it; -1 on EOF or undefined symbol. */
+/* Translate the next word: emit keyword number (or label value) at ld_con_emission and return it; -1 on EOF or undefined symbol. */
 long transword(void)
 {
     long l, i;
@@ -207,18 +236,18 @@ long transword(void)
 
     for (i = 0; i < NUMKEYWORDS; i++)
         if (strcmp(tempbuf, keyw[i]) == 0) {
-            con_store(scriptptr, i, con_scalar);
+            con_store(ld_con_emission, i, con_scalar);
             textptr += l;
-            scriptptr++;
+            ld_con_emission++;
             return i;
         }
 
     for (i = 0; i < labelcnt; i++)
         if (strcmp(tempbuf, label + (i << 6)) == 0) {
-            con_label_word(scriptptr, i);
+            con_label_word(ld_con_emission, i);
             textptr += l;
-            scriptptr++;
-            return labelcode[i];
+            ld_con_emission++;
+            return con_label_bits(i);
         }
 
     textptr += l;
@@ -250,7 +279,7 @@ void transnum(void)
 
     for (i = 0; i < labelcnt; i++)
         if (strcmp(tempbuf, label + (i << 6)) == 0) {
-            con_label_word(scriptptr++, i);
+            con_label_word(ld_con_emission++, i);
             textptr += l;
             return;
         }
@@ -262,8 +291,8 @@ void transnum(void)
         return;
     }
 
-    con_store(scriptptr, atoi(textptr), con_scalar);
-    scriptptr++;
+    con_store(ld_con_emission, atoi(textptr), con_scalar);
+    ld_con_emission++;
     textptr += l;
 }
 
@@ -276,7 +305,8 @@ void transnum(void)
 char parsecommand(void)
 {
     /* Compiler-steered: preserve the local allocation around the filename loops. */
-    long i, k, j, *tempscrptr;
+    long i, k, j;
+    ld_con_ref fixup;
     ld_con_value flags_type;
     char *origtptr, temp_ifelse_check;
     short tw, temp_line_number;
@@ -290,7 +320,7 @@ char parsecommand(void)
     tw = (short)transword();
     switch (tw) {
     case CON_BLOCKCOMMENT:
-        scriptptr--;
+        ld_con_emission--;
         do {
             textptr++;
             j = line_number;
@@ -308,8 +338,8 @@ char parsecommand(void)
     case CON_STATE:
         if (!ld_con_compiling_actor && !parsing_state) {
             getlabel();
-            scriptptr--;
-            con_label(labelcnt, (long)scriptptr, con_reference(scriptptr));
+            ld_con_emission--;
+            con_label(labelcnt, 0, con_reference(ld_con_emission));
             labelcnt++;
             parsing_state = 1;
             return 0;
@@ -317,7 +347,7 @@ char parsecommand(void)
         getlabel();
         for (i = 0; i < labelcnt; i++) {
             if (!strcmp(label + (i << 6), CURRENT_LABEL)) {
-                con_label_word(scriptptr, i);
+                con_label_word(ld_con_emission, i);
                 break;
             }
         }
@@ -325,14 +355,14 @@ char parsecommand(void)
             printf("  * ERROR!(L%ld) State '%s' not found.\n", (long)line_number, CURRENT_LABEL);
             error++;
         }
-        scriptptr++;
+        ld_con_emission++;
         return 0;
 
     case CON_SOUND:
         getlabel();
         for (i = 0; i < 38; i++) {
             if (!strcmp(sound_names[i], CURRENT_LABEL)) {
-                con_store(scriptptr++, i, con_scalar);
+                con_store(ld_con_emission++, i, con_scalar);
                 return 0;
             }
         }
@@ -363,13 +393,13 @@ char parsecommand(void)
         }
         transnum();
         if (i == labelcnt)
-            con_label(labelcnt++, scriptptr[-1], con_word_type(scriptptr-1));
-        scriptptr -= 2;
+            con_label(labelcnt++, con_emitted_word(ld_con_emission - 1), con_word_type(ld_con_emission - 1));
+        ld_con_emission -= 2;
         return 0;
 
     case CON_END:
-        scriptptr--;
-        con_store(scriptptr, (-2147483647L - 1), con_scalar);
+        ld_con_emission--;
+        con_store(ld_con_emission, (-2147483647L - 1), con_scalar);
         return 1;
 
     case CON_MOVE:
@@ -379,14 +409,14 @@ char parsecommand(void)
             flags_type = con_scalar;
             while (keyword() == -1) {
                 transnum();
-                scriptptr--;
-                flags_type = ld_con_or(flags_type, (uint32_t)i, con_word_type(scriptptr), (uint32_t)*scriptptr);
-                i |= *scriptptr;
+                ld_con_emission--;
+                flags_type = ld_con_or(flags_type, (uint32_t)i, con_word_type(ld_con_emission), (uint32_t)con_emitted_word(ld_con_emission));
+                i |= con_emitted_word(ld_con_emission);
             }
-            con_store(scriptptr++, i, flags_type);
+            con_store(ld_con_emission++, i, flags_type);
             break;
         }
-        scriptptr--;
+        ld_con_emission--;
         getlabel();
         for (i = 0; i < labelcnt; i++) {
             if (!strcmp(CURRENT_LABEL, label + (i << 6))) {
@@ -397,20 +427,20 @@ char parsecommand(void)
             }
         }
         if (i == labelcnt)
-            con_label(labelcnt++, (long)scriptptr, con_reference(scriptptr));
+            con_label(labelcnt++, 0, con_reference(ld_con_emission));
         for (i = 0; i < 2; i++) {
             if (keyword() >= 0)
                 break;
             transnum();
         }
         for (k = i; k < 2; k++)
-            con_store(scriptptr++, 0, con_scalar);
+            con_store(ld_con_emission++, 0, con_scalar);
         return 0;
 
     case CON_MUSIC:
-        scriptptr--;
+        ld_con_emission--;
         transnum();
-        k = *--scriptptr - 1;
+        k = con_emitted_word(--ld_con_emission) - 1;
         /* Compiler-steered: test the final filename index before advancing it. */
         if (k >= 0) {
             for (j = 0; ; j++) {
@@ -459,7 +489,7 @@ char parsecommand(void)
         return 0;
 
     case CON_INCLUDE:
-        scriptptr--;
+        ld_con_emission--;
         while (!isaltok(*textptr)) {
             if (*textptr == '\n')
                 line_number++;
@@ -499,7 +529,7 @@ char parsecommand(void)
             transnum();
             return 0;
         }
-        scriptptr--;
+        ld_con_emission--;
         getlabel();
         for (i = 0; i < labelcnt; i++) {
             if (!strcmp(CURRENT_LABEL, label + (i << 6))) {
@@ -510,14 +540,14 @@ char parsecommand(void)
             }
         }
         if (i == labelcnt)
-            con_label(labelcnt++, (long)scriptptr, con_reference(scriptptr));
+            con_label(labelcnt++, 0, con_reference(ld_con_emission));
         for (i = 0; i < 5; i++) {
             if (keyword() >= 0)
                 break;
             transnum();
         }
         for (k = i; k < 5; k++)
-            con_store(scriptptr++, 0, con_scalar);
+            con_store(ld_con_emission++, 0, con_scalar);
         return 0;
 
     case CON_ACTOR:
@@ -529,18 +559,18 @@ char parsecommand(void)
             printf("  * ERROR!(L%ld) Found 'actor' within 'actor'.\n", (long)line_number);
             error++;
         }
-        scriptptr--;
-        ld_con_compiling_actor = con_index(scriptptr, 0) + 1;
+        ld_con_emission--;
+        ld_con_compiling_actor = ld_con_emission;
         brace_depth = 0;
         transnum();
-        scriptptr--;
-        if ((unsigned long)*scriptptr >= LD_CON_ACTOR_TILES)
+        ld_con_emission--;
+        if ((unsigned long)con_emitted_word(ld_con_emission) >= LD_CON_ACTOR_TILES)
             ld_fatal("CON actor tile is outside the tile table");
         if (!ld_con_ref_fits(ld_con_compiling_actor, 4))
             ld_fatal("CON actor header is outside the script buffer");
-        ld_con_actor_roots[*scriptptr] = ld_con_compiling_actor;
+        ld_con_actor_roots[con_emitted_word(ld_con_emission)] = ld_con_compiling_actor;
         for (j = 0; j < 4; j++)
-            con_store(script + (ld_con_compiling_actor - 1) + j, 0, con_scalar);
+            con_store(ld_con_compiling_actor + j, 0, con_scalar);
         for (i = 0; i < 4; i++) {
             if (i == 3) {
                 /* Compiler-steered: reuse i for the move flags in the final actor slot. */
@@ -548,20 +578,20 @@ char parsecommand(void)
                 flags_type = con_scalar;
                 while (keyword() == -1) {
                     transnum();
-                    scriptptr--;
-                    flags_type = ld_con_or(flags_type, (uint32_t)i, con_word_type(scriptptr), (uint32_t)*scriptptr);
-                    i |= *scriptptr;
+                    ld_con_emission--;
+                    flags_type = ld_con_or(flags_type, (uint32_t)i, con_word_type(ld_con_emission), (uint32_t)con_emitted_word(ld_con_emission));
+                    i |= con_emitted_word(ld_con_emission);
                 }
-                con_store(scriptptr, i, flags_type);
-                scriptptr++;
+                con_store(ld_con_emission, i, flags_type);
+                ld_con_emission++;
                 break;
             }
             if (keyword() >= 0) {
-                scriptptr += 4 - i;
+                ld_con_emission += 4 - i;
                 break;
             }
             transnum();
-            con_copy(script + (ld_con_compiling_actor - 1) + i, scriptptr-1);
+            con_copy(ld_con_compiling_actor + i, ld_con_emission-1);
         }
         checking_ifelse = 0;
         return 0;
@@ -579,12 +609,12 @@ char parsecommand(void)
     case CON_ELSE:
         if (checking_ifelse) {
             checking_ifelse--;
-            tempscrptr = scriptptr;
-            scriptptr++;
+            fixup = ld_con_emission;
+            ld_con_emission++;
             parsecommand();
-            con_store(tempscrptr, (long)scriptptr, con_reference(scriptptr));
+            con_store_reference(fixup, ld_con_emission);
         } else {
-            scriptptr--;
+            ld_con_emission--;
             warning++;
             printf("  * WARNING.(L%ld) Found 'else' with no 'if', ignored.\n", (long)line_number);
         }
@@ -603,14 +633,14 @@ char parsecommand(void)
             flags_type = con_scalar;
             while (keyword() == -1) {
                 transnum();
-                scriptptr--;
-                flags_type = ld_con_or(flags_type, (uint32_t)j, con_word_type(scriptptr), (uint32_t)*scriptptr);
-                j |= *scriptptr;
+                ld_con_emission--;
+                flags_type = ld_con_or(flags_type, (uint32_t)j, con_word_type(ld_con_emission), (uint32_t)con_emitted_word(ld_con_emission));
+                j |= con_emitted_word(ld_con_emission);
             }
-            con_store(scriptptr++, j, flags_type);
+            con_store(ld_con_emission++, j, flags_type);
         }
-        tempscrptr = scriptptr;
-        scriptptr++;
+        fixup = ld_con_emission;
+        ld_con_emission++;
         {
             long nextword;
             do {
@@ -620,7 +650,7 @@ char parsecommand(void)
             } while (nextword == CON_LINECOMMENT || nextword == CON_BLOCKCOMMENT);
         }
         parsecommand();
-        con_store(tempscrptr, (long)scriptptr, con_reference(scriptptr));
+        con_store_reference(fixup, ld_con_emission);
         checking_ifelse++;
         return 0;
 
@@ -635,7 +665,7 @@ char parsecommand(void)
         return 1;
 
     case CON_LINECOMMENT:
-        scriptptr--;
+        ld_con_emission--;
         while (*textptr != '\n')
             textptr++;
         line_number++;
@@ -685,8 +715,8 @@ void loadefs(void)
         fs = filelength(fp);
         textptr = bootleg_cache_alloc(fs);
         label = bootleg_cache_alloc(MAXLABELS * LABELSIZE);
-        labelcode = bootleg_cache_alloc(MAXLABELS * sizeof(long));
-        if (!labelcode || !label) {
+        label_payloads = bootleg_cache_alloc(MAXLABELS * sizeof(*label_payloads));
+        if (!label_payloads || !label) {
             puts("  * ERROR! Not enough memory.");
             exit(0);
         }
@@ -698,13 +728,13 @@ void loadefs(void)
         memset(ld_con_actor_roots, 0, sizeof(ld_con_actor_roots));
         memset(con_metadata.labels, 0, sizeof(con_metadata.labels));
         labelcnt = 0;
-        scriptptr = script + 1;
+        ld_con_emission = 2; /* Begin at word 1. Word 0 holds the final cursor. */
         warning = 0;
         error = 0;
         line_number = 1;
         total_lines = 0;
         passone();
-        con_store(script, (long)scriptptr, con_reference(scriptptr));
+        con_store_reference(1, ld_con_emission);
         con_check_metadata();
 
         printf("  * Found %ld warning(s) and %ld error(s).\n", (long)warning, (long)error);
@@ -719,7 +749,7 @@ void loadefs(void)
         if (error)
             exit(0);
         printf("    Total Lines:%ld.\n", (long)(total_lines += line_number));
-        printf("    Code Size:%ld bytes.\n", (scriptptr - script) * (long)sizeof(long) - (long)sizeof(long));
+        printf("    Code Size:%ld bytes.\n", ((long)emission_index(ld_con_emission, 0) - 1) * (long)sizeof(long));
     }
 }
 

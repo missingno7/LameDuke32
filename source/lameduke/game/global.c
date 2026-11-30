@@ -142,7 +142,7 @@ void passone(void);
 /* symbol page 6 */
 long recsyncbits[16384];
 unsigned char recsynctics[16384];
-long *scriptptr;
+ld_con_ref ld_con_emission;
 long reccnt;
 int32_t animatecnt;
 unsigned long syncbits[17];
@@ -188,7 +188,6 @@ void animatecamsprite(short p);
 ld_con_ref ld_con_actor_roots[LD_CON_ACTOR_TILES];
 char output_path[80];
 ld_con_ref ld_con_compiling_actor;
-long *labelcode;
 short screenpeek;
 short user_quote_time;
 short hudpulse;

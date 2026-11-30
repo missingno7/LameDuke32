@@ -15,6 +15,19 @@ evidence of that executable.
 
 ## Findings requiring reconstruction review
 
+### R10 — nearest-wall scratch can be uninitialized for an empty sector
+
+In reconstructed `src/game/premap.c`, `spawn` initializes `clostest` only
+inside the nearest-wall loop for a lotag-20 sector effector. If the sector
+has no wall entries, the loop never assigns it, but the next statement stores
+it into `hittype[i][1]`. The second empty loop also leaves it untouched
+before the write to `hittype[i][2]`. This was confirmed by inspection after
+an optimized build reported the local may be uninitialized.
+
+This path requires malformed sector geometry. DOS provenance and reachability
+with original maps have not been established. It is separate from the CON
+cursor change.
+
 ### R9 — unchecked CON actor tile and instruction address
 
 In the reconstructed `src/game/gamedef.c`, the `CON_ACTOR` case uses its parsed

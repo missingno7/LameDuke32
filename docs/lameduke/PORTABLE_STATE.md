@@ -218,12 +218,19 @@ stops with a specific diagnostic. An out-of-range runtime tile has no actor
 definition. The opcode sequence, numeric operands, and action/move value
 copies retain their historical semantics.
 
-LDV0001 projects the original `actorscrptr`, `insptr` and `parsing_actor`
-pointer words at observation time. The compiler's write cursor, the pointer
-bits in reference-valued bytecode words and the raw actor cells still need
-migration. Branch validation currently checks those bytecode bits against
-their provenance. Remove the address consistency check once bytecode stores
-the IDs directly.
+The compiler write cursor and saved branch fixup positions now use the same
+nullable IDs. Reading or writing a word requires a one-word span. Constructing
+the final reference can use the empty span at the end. Label references use
+IDs in a four-byte scratch table, alongside the existing label provenance.
+When a label or branch enters the current bytecode, the compiler turns its ID
+back into the old reference word. The cache allocation order and size, emitted
+scalars and reference targets, alias identity, and unused tail are preserved.
+
+LDV0001 projects the original `actorscrptr`, `insptr`, `parsing_actor` and
+`scriptptr` pointer words at observation time. The reference-valued bytecode
+words and raw actor cells still need migration. Branch validation checks the
+bytecode bits against their provenance. Remove that address consistency check
+and the compiler's address projection once bytecode stores IDs directly.
 
 Migrate bytecode values and actor action/move cells together. The constructor
 copies, action/move opcodes, identity comparisons, renderer and actor motion
@@ -232,6 +239,25 @@ must agree on the value representation. Current dereferences in
 while many sector effects use the same cells as numbers. Audit the operand
 roles before changing either side. Keep scalar values independent of
 reference identity and report address expressions at the consuming operand.
+
+An instrumented replay audit covered the bytecode reads through
+`instruction_word` and 274 direct actor-cell reads in the five gameplay
+units. All 83 recordings completed with the same schedules as the regular
+optimized build. The only observed reference-valued reads were the action
+and move presence checks, dereferences and comparisons listed below.
+
+| Reads consuming references | Representation required at cutover |
+|---|---|
+| `CON_IFACTION`, `CON_IFMOVE` | Compare typed actor and script identities. Keep scalar zero distinct from any real script word. |
+| `move_actor`, `execute`, `animatesprites` | Resolve known references against the script array with the span needed by each action or move consumer. Keep the existing null behavior. |
+| Branches and state calls | The interpreter already resolves these from compiler provenance through a cursor ID. |
+| Numeric opcode and sector-effect operands | The corpus observed no reference-valued reads at these sites. Custom content and stale save cells outside the corpus still require explicit policies. |
+
+The audit hooks ran in a test-only executable and returned the original
+values. The probe script is `obj/lameduke/audit_con_roles.py`. The raw logs,
+generated sources and schedules are retained under
+`obj/lameduke/con-role-audit/`. Replay coverage alone cannot prove that
+unrecorded maps or arbitrary CON scripts avoid unsupported mixed roles.
 
 ### Remaining state/reference work
 
@@ -247,7 +273,7 @@ Do not turn it into save relocation or widen it to arbitrary words.
 | `labelcode`, compiler text/cache pointers | Compiler scratch, freed/popped after `loadefs`; not a live-world save schema. Compilation must produce the reference metadata needed after that storage disappears. |
 | `hittype[][1]` and `[4]` | Action/move references for CON actors, but also sector numbers, counters, shades, coordinates and `msx` indices for other effects. Reused/free rows may retain old values. A current sprite type alone does not prove every retained cell's origin. Reference kind must follow assignments/copies and resets; scalar writes must clear that kind. Preserve numeric values even if equal to a valid process address. |
 | `actorscrptr`, `insptr`, `parsing_actor` | Implemented nullable script IDs with checked spans. Raw validation retains the legacy words. |
-| `scriptptr` | Compiler emission cursor. Migrate with the bytecode word storage and retain the observed final cursor and the one-past end value. |
+| `scriptptr` | Implemented as a checked compiler emission ID, including the final cursor and one-past end semantics. Raw validation projects the legacy word. |
 | Animation targets (formerly `animateptr`) | Implemented world kind, record index and field ID, with allocated-capacity and allowed-field checks. Runtime pointer storage is retired; inactive slots remain observed through validation-only legacy projection. Full canonical wire export remains pending. |
 | `ps[].music` | Implemented song ID identifying an exact music table row independently of its filename. Canonical saves will also need content identity. |
 | Chat source (formerly `user_quote`) | Implemented nullable typing-buffer source ID. The actual assignment site always selected the buffer start. Help quotes already use the separate player quote index. |

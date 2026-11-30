@@ -15,7 +15,7 @@ static void check(int condition, const char *message)
     if (!condition) { fprintf(stderr,"CON compiler: %s\n",message); exit(1); }
 }
 #ifdef LD_CON_TEST_BASELINE
-long *actorscrptr[MAXTILES], *parsing_actor, *insptr;
+long *actorscrptr[MAXTILES], *parsing_actor, *insptr, *scriptptr, *labelcode;
 
 /* New game objects refer to the metadata API, which the preceding compiler
  * did not provide. The compile-only oracle must never execute those consumers. */
@@ -78,8 +78,14 @@ static void snapshot(const char *name)
     snprintf(path,sizeof(path),"native-%s.json",name);
 #endif
     FILE *file=ld_fopen(path,"wb"); check(file!=NULL,"create image observation");
-    fprintf(file,"{\"semantic_version\":%d,\"base\":%lu,\"words\":[",
-            LD_CON_SEMANTIC_VERSION,(unsigned long)(uintptr_t)script);
+#ifdef LD_CON_TEST_BASELINE
+    unsigned long cursor = (unsigned long)(scriptptr - script);
+#else
+    check(ld_con_ref_fits(ld_con_emission, 0), "valid final emission cursor");
+    unsigned long cursor = ld_con_emission - 1;
+#endif
+    fprintf(file,"{\"semantic_version\":%d,\"base\":%lu,\"cursor\":%lu,\"words\":[",
+            LD_CON_SEMANTIC_VERSION,(unsigned long)(uintptr_t)script,cursor);
     for (uint32_t i=0; i<LD_CON_SCRIPT_WORDS; ++i) {
         fprintf(file,"%s[%lu",i?",":"",(unsigned long)(uint32_t)script[i]);
 #ifndef LD_CON_TEST_BASELINE
@@ -108,7 +114,10 @@ static void check_state_cursor(void)
 {
     write_text("game.con",
         "state INNER\n addscore 3\nends\n"
-        "state OUTER\n state INNER\n addscore 2\nends\n"
+        /* INNER starts at word 1, so its reference ID and COUNT both
+         * have payload 2. The alias must keep the distinction. */
+        "define COUNT 2\ndefine ALIAS INNER\n"
+        "state OUTER\n state ALIAS\n addscore COUNT\nends\n"
         "actor 1000\n ifskill 2 { state OUTER } else addscore 9\n"
         " addscore 1\nenda\nend\n\n\n");
     loadefs();

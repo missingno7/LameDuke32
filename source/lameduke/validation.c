@@ -61,7 +61,7 @@ static int refresh_text_view(void)
 /* Legacy observation only; no production animation target uses this buffer. */
 static uint32_t animation_pointer_words[LD_ANIMATION_CAPACITY];
 static uint32_t con_actor_words[LD_CON_ACTOR_TILES];
-static uint32_t con_instruction_word, con_compiling_actor_word;
+static uint32_t con_instruction_word, con_compiling_actor_word, con_emission_word;
 
 static int project_con_ref(ld_con_ref ref, unsigned span, uint32_t *word)
 {
@@ -86,10 +86,11 @@ static int refresh_con_view(void)
             return 0;
         }
     }
-    if (!project_con_ref(ld_con_instruction, 0, &con_instruction_word) ||
+    if (!project_con_ref(ld_con_emission, 0, &con_emission_word) ||
+        !project_con_ref(ld_con_instruction, 0, &con_instruction_word) ||
         !project_con_ref(ld_con_compiling_actor, 4, &con_compiling_actor_word)) {
-        fprintf(stderr, "cannot project CON cursors (instruction %u, actor %u)\n",
-                (unsigned)ld_con_instruction, (unsigned)ld_con_compiling_actor);
+        fprintf(stderr, "cannot project CON cursors (emission %u, instruction %u, actor %u)\n",
+                (unsigned)ld_con_emission, (unsigned)ld_con_instruction, (unsigned)ld_con_compiling_actor);
         return 0;
     }
     return 1;
@@ -108,7 +109,7 @@ static int refresh_animation_view(void)
  * extents independent of the individual source declarations. */
 #define LDV_EXTERN(name) extern uint8_t name[]
 LDV_EXTERN(sprite); LDV_EXTERN(sector); LDV_EXTERN(wall);
-LDV_EXTERN(hittype); LDV_EXTERN(scriptptr); LDV_EXTERN(killit_flag); LDV_EXTERN(animwall);
+LDV_EXTERN(hittype); LDV_EXTERN(killit_flag); LDV_EXTERN(animwall);
 LDV_EXTERN(numanimwalls);
 LDV_EXTERN(msx); LDV_EXTERN(msy);
 LDV_EXTERN(tempwallptr); LDV_EXTERN(level_tick_state); LDV_EXTERN(randomseed); LDV_EXTERN(randomstash);
@@ -139,8 +140,9 @@ int ldv_register_game_state(void)
     R(hittype,20u*4096u);
     if (!refresh_con_view() ||
         !ldv_register_extent("actorscrptr", con_actor_words, sizeof(con_actor_words))) return 0;
-    R(script,4u*6144u); R(scriptptr,4);
-    if (!ldv_register_extent("insptr", &con_instruction_word, sizeof(con_instruction_word)) ||
+    R(script,4u*6144u);
+    if (!ldv_register_extent("scriptptr", &con_emission_word, sizeof(con_emission_word)) ||
+        !ldv_register_extent("insptr", &con_instruction_word, sizeof(con_instruction_word)) ||
         !ldv_register_extent("parsing_actor", &con_compiling_actor_word, sizeof(con_compiling_actor_word))) return 0;
     R(killit_flag,1); R(animwall,6u*256u); R(numanimwalls,2);
     R(animatesect,2u*512u);

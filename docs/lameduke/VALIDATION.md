@@ -3,6 +3,52 @@
 This is a measured checkpoint for the historical game/renderer baseline.
 Shared NBlood/Rednukem service integration is progressing incrementally.
 
+## CON compiler cursor and label migration
+
+The compiler writes and patches bytecode by checked script ID. Label scratch
+holds 32-bit payloads and uses IDs for reference-valued aliases. It still
+emits the incumbent bytecode representation. The compiler cursor's LDV0001
+extent contains the same historical pointer word.
+
+The compiler oracle compares every emitted word, actor root and final cursor
+for the original and custom scripts in debug and release. The fixture also
+checks nested states, a label alias and a scalar that equals a reference ID.
+The capacity controls, actor constructor and interpreter tests, all 29 maps,
+and the original attract/menu flow pass.
+
+The separate operand audit build instrumented the bytecode reads and 274
+actor-cell value reads. All 83 recordings matched the preceding native
+schedule. Reference-valued reads were observed in the action and move
+presence checks, dereferences and comparisons. The instrumented corpus
+did not observe references consumed as numeric operands. Its raw logs,
+commands and source copies are in `obj/lameduke/con-role-audit/receipt.json`
+and the adjacent files.
+
+Debug and release each match the preceding native build in **83/83
+recordings**, including auxiliary state and exact schedules. The comparison
+uses existing pointer normalization with no cosmetic mask. Shipped DOS
+comparisons retain 1 strict match and 7 cosmetic-only results. Additional
+DOS results retain 52 strict matches, 18 cosmetic-only results and the
+same 5 documented original undefined-behavior deviations.
+
+Raw results are under
+`obj/lameduke/validation/{shipped,additional,baseline-cross}-con-emission-{debug,release}/`.
+`obj/lameduke/con-emission-controls.json` verifies build hashes, trace extent
+order and widths, and the absence of projection errors. The release symbol
+table confirms the old `scriptptr` and `labelcode` globals are absent.
+
+Test receipts under `obj/lameduke/` are
+`con-metadata/check-2dhp77o8/receipt.json` and
+`actor-state/check-i07zhdmn/receipt.json`. The map sweep is
+`validation/maps-con-emission-release/map-sweep.json`.
+Build receipts are `build-con-emission-{debug,release}.json` with 66 linked
+objects per profile. Archived executable hashes are:
+
+- `lameduke32-con-emission-debug.exe`
+  `dd5b4f9268fcd083747e6325d5d330cdd7edd62524d05612bf485f14449481f3`
+- `lameduke32-con-emission-release.exe`
+  `fe1b18ef2b11ce17a0b11af09d7bd651933b973972e959e7350ffad5fc864940`
+
 ## CON actor roots and interpreter cursor migration
 
 Actor roots, the compiler's active actor and the interpreter cursor now

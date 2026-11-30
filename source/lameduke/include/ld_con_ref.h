@@ -16,7 +16,7 @@ static inline int ld_con_ref_fits(ld_con_ref ref, uint32_t words)
 
 extern long script[LD_CON_SCRIPT_WORDS];
 extern ld_con_ref ld_con_actor_roots[LD_CON_ACTOR_TILES];
-extern ld_con_ref ld_con_compiling_actor, ld_con_instruction;
+extern ld_con_ref ld_con_compiling_actor, ld_con_instruction, ld_con_emission;
 
 /* A transient view for historical consumers of the four-word actor header. */
 const long *ld_con_actor_header(unsigned tile);

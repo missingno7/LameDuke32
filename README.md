@@ -75,9 +75,10 @@ and fixups, with original emitted values and gameplay unchanged. Actor-cell
 stores, copies and updates now retain that identity too. Animation targets now
 use stable world-record/field identities. Song selection and chat quotes also
 use stable identities, removing their process addresses from live state.
-CON actor definitions and interpreter cursors use checked script indices.
-The bytecode words and actor cells still need portable storage before full
-canonical snapshot export and x64 gameplay.
+CON actor definitions, compiler cursors and interpreter cursors use checked
+script indices. The compiler also stores label references as IDs. The emitted
+bytecode words and actor cells still need portable storage before full canonical
+snapshot export and x64 gameplay.
 The recorded corpus does not cover every renderer path: an original reflective
 water invalid read is documented as R6 in the reconstruction feedback and remains
 deferred to the renderer audit.
