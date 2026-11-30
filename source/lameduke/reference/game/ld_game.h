@@ -17,5 +17,7 @@ int ld_game_live_frame(void);
 void ld_game_begin_attract(void);
 int ld_game_attract_active(void);
 int ld_game_attract_frame(void);
+extern volatile int ld_live_script_enabled;
+void ld_live_script_advance(unsigned ticks);
 
 #endif

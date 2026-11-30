@@ -140,8 +140,13 @@ def probe(request):
         emit(26, True)  # W
         if not port:
             pump()
-        site = ("lameduke::(anonymous namespace)::drawWarpFrame()" if port else "game.c:1638")
-        modal = gdb.Breakpoint(site)
+        class ReferenceWarpFrame(gdb.Breakpoint):
+            def stop(self):
+                caller = gdb.newest_frame().older()
+                return caller is not None and caller.name() == "nonsharedkeys"
+
+        modal = (gdb.Breakpoint("lameduke::(anonymous namespace)::drawWarpFrame()") if port
+                 else ReferenceWarpFrame("ld_view_present_requested"))
         gdb.execute("continue")
         emit(26, False)
         emit(scan, True)

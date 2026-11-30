@@ -38,11 +38,26 @@ extern uint32_t recsyncbits[];
 extern char score_names[12][33];
 unsigned ld_load_attract_demo(unsigned slot);
 
+// Set only by the native validation driver. This clock is independent of
+// time spent in the debugger, the window system, or the renderer.
+volatile int ld_live_script_enabled;
+uint32_t ld_live_script_time;
+
+__attribute__((noinline)) void ld_live_script_input()
+{
+    handleevents();
+}
+
 namespace
 {
 bool levelRequested;
 bool levelFromMenu;
 bool smokeTest;
+
+uint32_t liveNow()
+{
+    return ld_live_script_enabled ? ld_live_script_time : timer120();
+}
 }
 
 static char ld_tiles_file[] = "tiles000.art";
@@ -377,12 +392,17 @@ int lameduke_run_game()
     bool startAttract = !(player.gm & MODE_GAME);
     bool warping = false;
     bool acceptInput = true, wasMenu = false;
-    uint32_t deadline = timer120();
+    uint32_t deadline = liveNow();
     uint32_t liveClock = deadline;
     unsigned frame = 0;
     int result = 0;
     mouseLockToWindow(1);
     ld_input_start();
+    if (ld_live_script_enabled)
+    {
+        timerSetCallback(nullptr);
+        keySetCallback(nullptr);
+    }
 
     auto doneEntering = [&] {
         if (levelFromMenu)
@@ -392,12 +412,13 @@ int lameduke_run_game()
             nextpage();
             levelFromMenu = false;
         }
-        liveClock = deadline = timer120();
+        liveClock = deadline = liveNow();
     };
     auto bonusFrame = [&] {
         if (!ld_bonus_frame(appactive && !consoleOpen() && ld_input_keyboard_confirm()))
         {
             ld_finish_enterlevel(MODE_GAME);
+            recstat = 0;
             doneEntering();
         }
     };
@@ -405,17 +426,20 @@ int lameduke_run_game()
         levelRequested = false;
         startAttract = false;
         demoCount = 0;
-        recstat = 0;
         ld_input_set_movement(false);
         enterlevel(MODE_GAME);
         if (ld_bonus_active())
             bonusFrame();
         else
+        {
+            recstat = 0;
             doneEntering();
+        }
     };
 
     while (!quitevent && !(player.gm & MODE_END))
     {
+        bool const firstDemoFrame = startAttract && !levelRequested;
         if (startAttract && !levelRequested)
         {
             ld_input_set_movement(false);
@@ -434,13 +458,20 @@ int lameduke_run_game()
             }
             startAttract = false;
             demoCursor = 0;
-            deadline = timer120();
+            deadline = liveNow();
         }
 
         bool const menu = (player.gm & MODE_MENU) != 0;
         bool const bonus = ld_bonus_active();
         bool const live = !demoCount && (player.gm & MODE_GAME) && !menu && !bonus && !warping;
-        uint32_t const beforeEvents = timer120();
+        if (ld_live_script_enabled)
+        {
+            unsigned const ticks = demoCount ? (firstDemoFrame ? 0 : max(1, lockclock - totalclock + 1))
+                                             : LD_LIVE_TICS;
+            ld_live_script_time += ticks;
+            ld_input_script_ticks(ticks);
+        }
+        uint32_t const beforeEvents = liveNow();
         if (!live)
             liveClock = beforeEvents;
         bool const due = bonus || warping || levelRequested ||
@@ -448,7 +479,10 @@ int lameduke_run_game()
                                : int32_t(beforeEvents - deadline) >= 0);
         if (smokeTest && due)
             smokeInput(frame);
-        handleevents();
+        if (ld_live_script_enabled)
+            ld_live_script_input();
+        else
+            handleevents();
         OSD_DispatchQueued();
         S_Poll();
         if (quitevent)
@@ -477,7 +511,7 @@ int lameduke_run_game()
             idle_waitevent_timeout(1);
             continue;
         }
-        uint32_t const now = timer120();
+        uint32_t const now = liveNow();
         deadline = demo ? now + 1 : now + LD_LIVE_TICS;
         if (focused && !bonus)
         {
@@ -538,7 +572,7 @@ int lameduke_run_game()
                     ::keySetState(key, 0);
                 if (!cancel)
                     beginEntry();
-                liveClock = deadline = timer120();
+                liveClock = deadline = liveNow();
             }
             else
                 drawWarpFrame();
@@ -569,8 +603,10 @@ int lameduke_run_game()
         ld_view_set_ui(demo ? ld_view_demo_hud : liveHud);
         ld_view_logical_frame(view);
         bool const presented = ld_view_present_requested(view);
-        if (demo && focused && !menu && ld_input_take_action(gamefunc_Menu))
+        if (demo && focused && ld_input_take_action(gamefunc_Menu))
         {
+            // The attract loop opens the main page before dispatching its menu.
+            ::keySetState(sc_Escape, 0);
             current_menu = 0;
             player.gm |= MODE_MENU;
         }
@@ -589,15 +625,15 @@ int lameduke_run_game()
             // turn and resume from this cursor on the next pass.
             do
             {
-                uint32_t const moveClock = timer120();
+                uint32_t const moveClock = liveNow();
                 liveClock += LD_LIVE_TICS;
                 synctics = LD_LIVE_TICS;
                 domovethings();
                 timerUpdateClock();
                 if ((player.gm & (MODE_MENU | MODE_EOL | MODE_END)) || !(player.gm & MODE_GAME) ||
-                    timer120() - moveClock >= LD_LIVE_TICS)
+                    liveNow() - moveClock >= LD_LIVE_TICS)
                     break;
-            } while (timer120() - liveClock >= LD_LIVE_TICS);
+            } while (liveNow() - liveClock >= LD_LIVE_TICS);
 
             if (player.gm & MODE_EOL)
             {
@@ -616,7 +652,7 @@ int lameduke_run_game()
                 wasMenu = true;
             }
             ld_view_draw_menus();
-            liveClock = timer120();
+            liveClock = liveNow();
             if (levelRequested)
             {
                 beginEntry();

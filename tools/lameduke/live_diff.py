@@ -378,7 +378,7 @@ def run_native(scenario, assets, trial, exe, backend, gdb):
     return receipt
 
 
-def compare(scenario, results):
+def compare(scenario, results, backends):
     checks = {}
     for phase in scenario["phases"]:
         name = phase["name"]
@@ -395,9 +395,31 @@ def compare(scenario, results):
                 by_backend = {which: row[field] for which, row in values.items()}
                 if len(set(by_backend.values())) > 1:
                     differences[field] = by_backend
-        checks[name] = {"status": "incomplete" if len(available) != 3 else (
-            "different" if differences else "equal"), "when": phase.get("when", {}),
-            "snapshots": snapshots, "differences": differences}
+        native_differences = {}
+        if all(which in available for which in BACKENDS[1:]):
+            reference, port = (available[which] for which in BACKENDS[1:])
+            ref_player, port_player = (bytes.fromhex(capture["player_record"]) for capture in (reference, port))
+            if ref_player != port_player:
+                native_differences["player"] = {
+                    f"{offset:#04x}": [left, right]
+                    for offset, (left, right) in enumerate(zip(ref_player, port_player)) if left != right
+                }
+            for key, value in reference["world"]["extents"].items():
+                candidate = port["world"]["extents"][key]
+                if value != candidate:
+                    native_differences[f"world.{key}"] = [value, candidate]
+            for key in ("clock", "lockclock", "recstat", "script_tick"):
+                left, right = (capture["context"][key] for capture in (reference, port))
+                if left != right:
+                    native_differences[key] = [left, right]
+            if reference["fields"]["ud.debug"] != port["fields"]["ud.debug"]:
+                native_differences["ud.debug"] = [reference["fields"]["ud.debug"], port["fields"]["ud.debug"]]
+            if reference["injected"] != port["injected"]:
+                native_differences["input_timeline"] = True
+        complete = set(backends).issubset(available) and all(which in available for which in BACKENDS[1:])
+        checks[name] = {"status": "incomplete" if not complete else ("different" if native_differences else "equal"),
+                        "when": phase.get("when", {}), "snapshots": snapshots,
+                        "native_differences": native_differences, "milestone_differences": differences}
         if restored_from := phase.get("restored_from"):
             restores = checks[name]["restore_differences"] = {}
             for which, capture in available.items():
@@ -408,9 +430,9 @@ def compare(scenario, results):
                         for field, value in capture["fields"].items()
                         if field != "gm" and saved["fields"][field] != value
                     }
-            if len(restores) != 3:
+            if not set(backends).issubset(restores):
                 checks[name]["status"] = "incomplete"
-            elif any(restores.values()):
+            elif any(restores.get(which) for which in BACKENDS[1:]):
                 checks[name]["status"] = "different"
     return checks
 
@@ -445,7 +467,7 @@ def main(argv=None):
     if exes and not gdb:
         parser.error("a Python-enabled MinGW GDB is required for native runs")
     output.mkdir(parents=True, exist_ok=True)
-    report = {"format": "LameDuke live differential v1", "status": "running",
+    report = {"format": "LameDuke live differential v2", "status": "running",
               "binaries": {name: {"path": str(path), "sha256": digest(path.read_bytes())}
                            for name, path in exes.items()}, "scenarios": {}}
     for path in paths:
@@ -465,7 +487,7 @@ def main(argv=None):
                     results[backend] = run_native(scenario, assets, trial, exes[backend], backend, gdb)
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
                 errors[backend] = str(error)
-        checks = compare(scenario, results)
+        checks = compare(scenario, results, backends)
         counts = {status: sum(check["status"] == status for check in checks.values())
                   for status in ("equal", "different", "incomplete")}
         report["scenarios"][path.stem] = {"source": str(path.resolve()), "assets": identities,

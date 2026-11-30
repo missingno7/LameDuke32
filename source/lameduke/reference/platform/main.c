@@ -402,7 +402,8 @@ int main(int argc, char **argv)
     } else {
         uint64_t live_frequency = timerGetPerformanceFrequency();
         uint64_t live_origin = timerGetPerformanceCounter(), live_end;
-        ld_timer_start_live();
+        if (!ld_live_script_enabled)
+            ld_timer_start_live();
         while (!ld_quit_requested() && !(ps[0].gm & MODE_END) && frames < limit) {
             int attract = ld_game_attract_active();
             diagnostic_cursor = frames;

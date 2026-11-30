@@ -20,6 +20,7 @@ extern bool ld_input_classic_keys;
 void ld_input_clear();
 void ld_input_start();
 void ld_input_stop();
+void ld_input_script_ticks(unsigned ticks);
 void ld_input_set_movement(bool active);
 void ld_input_register_key_defaults();
 void ld_input_poll();

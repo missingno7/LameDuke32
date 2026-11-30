@@ -1424,6 +1424,44 @@ The debug executable SHA-256 is
 `1c5d8ed578bf8e250e3f15692c5bccf3d7fbd9124f98e33300bcc7c81e4187e5`; release
 is `5ae73638dae85fbbaa6ef7ffea749b683777ff594100d28fba1493d74ed8edca`.
 
+## Checkpoint 3 + accuracy layers
+
+The shared-engine module was checked against the rebuilt native reference
+using the eight shipped demos and 75 unique additional recordings. The
+recorded-command stages required byte-identical replay schedules.
+
+| Layer | Result |
+|---|---|
+| Canonical state | Debug 83/83 and release 83/83. |
+| Classic presentation | Release 83/83, exact ordered LDP0002 at 320×200. |
+| Polymost presentation | Release 83/83, exact sprite and surface appearance by ID within each view pass and exact ordered overlays. |
+| Live play | Seven scenarios, 69/69 tick-exact native checkpoints, and 69/69 DOS milestones reached. The focused live checks matched 15/15, including 57 held-fire updates, and verified 37 consecutive catch-up updates after a 1.2-second stall. The Classic and Polymost frontend smokes both passed. |
+| Classic framebuffer | Release 83/83 across 44,459 frames, plus debug 8/8 shipped demos. The scratch build with camera HUD sprite 278 omitted failed on nine frames. |
+
+The native live driver supplies deterministic SDL input at the simulation
+boundary. Its gate compares the full local player record and the common v5
+world projection at each checkpoint. DOS retains its variable-tic pace and
+provides a milestone column. Aligning the attract draw boundary resolved
+the reported flip-bit discrepancy for sprite 17, tile 1536. The first
+intermission now retains recording state 2 through the transition from
+attract and clears it when the live level starts. Escape in attract opens the
+main menu before the current page can process it, matching the reference's
+update order.
+
+Framebuffer calibration recovers the six-bit palette DAC values, measures
+the changed-pixel fraction and the largest high-contrast connected region,
+and retains reviewed exceptions by recording, frame and rectangle. The
+missing-sprite control produced a new region of 183 pixels at demo 0 frame
+766, where the baseline's largest region had three pixels. The per-recording
+summary metrics still passed, demonstrating the need for the per-frame
+region check. [Framebuffer baseline](FB_BASELINE.json)
+
+The Classic mouse check moved yaw from 792 to 800 and pitch from 94 to 100.
+Polymost produced the same movement. The first Polymost smoke stalled in
+WinMM MIDI during level entry. Its passing rerun used a private profile with
+music disabled. Build, test and failure receipts are under
+`obj/lameduke/verify-*`.
+
 ## Live timing
 
 Live play now has a sound-independent 120 Hz clock and four-tic updates

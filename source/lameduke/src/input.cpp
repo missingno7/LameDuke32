@@ -218,6 +218,12 @@ void ld_input_stop()
     movementActive = false;
 }
 
+void ld_input_script_ticks(unsigned ticks)
+{
+    while (ticks--)
+        liveTimerTick();
+}
+
 void ld_input_set_movement(bool active)
 {
     movementActive = active;
@@ -264,7 +270,7 @@ void ld_input_sample(short player)
 {
     if (player < 16)
         synctics = LD_LIVE_TICS;
-    if (ld_input_take_action(gamefunc_Mouse_Aiming))
+    if (!ud.mouseaiming && ld_input_take_action(gamefunc_Mouse_Aiming))
         aimmode ^= 1;
     if (ps[myconnectindex].gm & MODE_MENU)
     {
@@ -288,7 +294,7 @@ void ld_input_sample(short player)
     // retaining any user changes to its master or per-axis sensitivity.
     constexpr float defaultGain = DEFAULTMOUSEUNIT * DEFAULTMOUSESENSITIVITY * DEFAULTMOUSESENSITIVITY;
     int const scale = ud.mouse_sensitivity + 129;
-    bool const aiming = aimmode && recstat == 0;
+    bool const aiming = (ud.mouseaiming ? BUTTON(gamefunc_Mouse_Aiming) : aimmode) && recstat == 0;
     angvel = commandByte(angvel + ((Blrintf(mouseX / defaultGain) * scale) >> 7));
     if (!aiming)
         vel = commandByte(vel - ((Blrintf(mouseY / defaultGain) * scale) >> 7));

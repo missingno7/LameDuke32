@@ -61,7 +61,11 @@ int ld_game_attract_frame(void)
     if (!attract_active)
         return 0;
 
-    if (attract_waiting_for_tic) {
+    if (ld_live_script_enabled) {
+        /* Drive the same one-draw-per-recorded-step schedule in both builds. */
+        ld_live_script_advance(attract_waiting_for_tic ? (unsigned)(lockclock + 1 - totalclock) : 0);
+        attract_waiting_for_tic = 0;
+    } else if (attract_waiting_for_tic) {
         ld_pump_events();
         if (totalclock <= lockclock)
             return 0;

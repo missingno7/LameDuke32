@@ -23,6 +23,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "game_engine.h"
 #include "config.h"
 #include "fx_man.h"
+#include "input.h"
 #include "osdcmds.h"
 #include "view.h"
 
@@ -397,6 +398,10 @@ void registerosdcommands(void)
     {
         { "in_joystick","enables input from the joystick if it is present",(void *)&gSetup.usejoystick, CVAR_BOOL|CVAR_FUNCPTR|CVAR_NOSAVE, 0, 1 },
         { "in_mouse","enables input from the mouse if it is present",(void *)&gSetup.usemouse, CVAR_BOOL|CVAR_FUNCPTR|CVAR_NOSAVE, 0, 1 },
+        { "in_aimmode", "0:toggle, 1:hold to aim", (void *)&ud.mouseaiming, CVAR_BOOL, 0, 1 },
+        { "in_mousebias", "weight movement toward the dominant mouse axis", (void *)&MouseBias, CVAR_INT, 0, 32 },
+        { "in_mouseflip", "invert vertical mouse movement", (void *)&ud.mouseflip, CVAR_BOOL, 0, 1 },
+        { "in_mousemode", "toggles vertical mouse view", (void *)&aimmode, CVAR_BOOL, 0, 1 },
         { "mus_enabled", "enables/disables music", (void *)&gSetup.music, CVAR_BOOL|CVAR_NOSAVE, 0, 1 },
         { "mus_volume", "controls music volume", (void *)&gSetup.musicVolume, CVAR_INT|CVAR_FUNCPTR|CVAR_NOSAVE, 0, 255 },
         { "snd_enabled", "enables/disables sound effects", (void *)&gSetup.effects, CVAR_BOOL|CVAR_NOSAVE, 0, 1 },

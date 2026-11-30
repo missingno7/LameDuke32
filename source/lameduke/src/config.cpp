@@ -151,7 +151,7 @@ static const char oldkeydefaults[NUMGAMEFUNCTIONS * 2][kMaxGameFuncLen] =
     "F12", "", // Screenshot
     "Escape", "", // Menu
     "`", "", // Show_Console
-    "", "", // Mouse_Aiming
+    "F7", "", // Mouse_Aiming
 };
 
 // Reference game.c reads only these five configured slots. The remaining
@@ -377,6 +377,11 @@ static void CONFIG_SetDefaults()
     gSetup.mouseSensitivity = 128;
     gSetup.visibility = 13;
     gSetup.brightness = 1;
+
+    ud.mouseaiming = 0;
+    aimmode = 1;
+    ud.mouseflip = 1;
+    MouseBias = 0;
 
     CONFIG_SetDefaultKeys(keydefaults);
     memset(MouseFunctions, -1, sizeof(MouseFunctions));

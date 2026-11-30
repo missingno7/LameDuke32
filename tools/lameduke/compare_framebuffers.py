@@ -2,16 +2,20 @@
 from __future__ import annotations
 
 import argparse
+import base64
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+import hashlib
 import json
 from pathlib import Path
 import subprocess
 import tempfile
+import zlib
 
 import numpy as np
 from PIL import Image
+from scipy import ndimage
 
 from replay_schedule import read as read_schedule
 from replay_shared import add_recording_options, recording_cases, replay_command
@@ -25,6 +29,17 @@ FRAME_SIZE = 1 + PALETTE_SIZE + WIDTH * HEIGHT
 OVERLAY_SIZE = WIDTH * HEIGHT // 8
 CLASSES = ("unclassified", "hud-overlay", "sprites", "walls-floors", "sky", "palette-only")
 PALETTE = CLASSES.index("palette-only")
+DOCS = ROOT / "docs/lameduke"
+BASELINE = DOCS / "FB_BASELINE.json"
+ALLOWLIST = DOCS / "FB_ALLOWLIST.proposed.json"
+HIGH_CONTRAST = 64
+LARGE_REGION = 64
+REGION_TOLERANCE = 24
+FRACTION_TOLERANCE = 0.002
+CELL = 16
+CELLS_X, CELLS_Y = WIDTH // CELL, (HEIGHT + CELL - 1) // CELL
+CELL_BYTES = (CELLS_X * CELLS_Y + 7) // 8
+PERCENTILES = ("p50", "p99", "max")
 
 
 @dataclass(frozen=True)
@@ -135,7 +150,7 @@ def explained_pixels(diff, labels, frame, rules):
             if 0 < count <= rule.max_pixels:
                 allowed[rule.area] |= pixels
                 reasons.append(rule.reason)
-    return int(np.count_nonzero(allowed)), reasons
+    return allowed, reasons
 
 
 def triptych(path, ref, port, diff, same_index):
@@ -146,7 +161,43 @@ def triptych(path, ref, port, diff, same_index):
     Image.fromarray(np.concatenate((ref, port, rgb_diff), axis=1)).save(path)
 
 
-def compare(reference, module, output, regions, rules, png_count):
+def components(mask):
+    labels, _ = ndimage.label(mask)
+    sizes = np.bincount(labels.ravel())
+    sizes[0] = 0
+    return int(sizes.max()), sizes[labels] >= LARGE_REGION
+
+
+def footprint(mask):
+    cells = np.zeros((CELLS_Y, CELLS_X), dtype=bool)
+    y, x = np.nonzero(mask)
+    cells[y // CELL, x // CELL] = True
+    return np.packbits(cells).tobytes()
+
+
+def unpack_footprint(data):
+    cells = np.unpackbits(np.frombuffer(data, dtype=np.uint8), count=CELLS_X * CELLS_Y)
+    return cells.reshape(CELLS_Y, CELLS_X).repeat(CELL, 0).repeat(CELL, 1)[:HEIGHT].astype(bool)
+
+
+def summarize(values):
+    if not values:
+        return []
+    return [round(float(value), 8) for value in np.percentile(values, (50, 99, 100), method="higher")]
+
+
+def encode_witnesses(witnesses):
+    return base64.b64encode(zlib.compress(b"".join(witnesses), 9)).decode("ascii")
+
+
+def decode_witnesses(baseline):
+    raw = zlib.decompress(base64.b64decode(baseline["witnesses"], validate=True))
+    if len(raw) != baseline["frames"] * (2 + CELL_BYTES):
+        raise ValueError("invalid baseline witness length")
+    return raw
+
+
+def compare(reference, module, output, regions, rules, png_count, baseline=None, calibrate=False):
     schedules = [read_schedule(path / "schedule.tsv") for path in (reference, module)]
     ref_rows, mod_rows = schedules
     mod_keys = dict(zip(frame_keys(mod_rows), mod_rows))
@@ -155,6 +206,8 @@ def compare(reference, module, output, regions, rules, png_count):
     first = first_unexplained = None
     palette_mismatches = changed_frames = unexplained_frames = planar_frames = 0
     previous_palette_pair = None
+    witnesses, regressions = [], []
+    expected = decode_witnesses(baseline) if baseline else None
     with (reference / "frames.fb").open("rb") as ref, (module / "frames.fb").open("rb") as mod:
         verify_stream(ref, len(ref_rows), reference=True)
         verify_stream(mod, len(mod_rows))
@@ -168,45 +221,83 @@ def compare(reference, module, output, regions, rules, png_count):
             ref_pal, ref_idx, planar, overlay = read_frame(ref, frame, reference=True)
             mod_pal, mod_idx, _, _ = read_frame(mod, other["frame"])
             planar_frames += planar
+            # Recover DAC codes whether the exporter scales by 255/63 or shifts.
+            ref_pal = ref_pal >> 2
+            mod_pal = mod_pal >> 2
             palette_pair = (ref_pal.tobytes(), mod_pal.tobytes())
             if palette_pair != previous_palette_pair:
-                same_color = np.all(ref_pal[:, None, :] == mod_pal[None, :, :], axis=2)
+                contrast = np.abs(ref_pal[:, None, :].astype(np.int16) - mod_pal[None, :, :]).max(axis=2)
                 same_palette = palette_pair[0] == palette_pair[1]
                 previous_palette_pair = palette_pair
-            diff = ~same_color[ref_idx, mod_idx]
+            contrast_pixels = contrast[ref_idx, mod_idx]
+            same_index = ref_idx == mod_idx
+            # The planar automap uses its own VGA palette. Its indices belong
+            # to a different color space from the module's game-palette map.
+            changed = contrast_pixels != 0 if planar else ~same_index
+            diff = changed | (contrast_pixels != 0)
             count = int(np.count_nonzero(diff))
             entry = {**row, "module_frame": other["frame"], "pixels": count}
             frames.append(entry)
             if planar:
                 entry["reference_planar"] = True
             palette_mismatches += not same_palette
+            allowed = np.zeros_like(diff)
+            if count:
+                labels = classify(diff, same_index & (contrast_pixels != 0), frame, regions, bool(planar), overlay)
+                allowed, reasons = explained_pixels(diff, labels, frame, rules)
+                if reasons:
+                    entry["reviewed_reasons"] = reasons
+            high = (contrast_pixels >= HIGH_CONTRAST // 4) & ~allowed
+            largest, large_mask = components(high) if np.any(high) else (0, high)
+            fraction = np.count_nonzero(changed & ~allowed) / (WIDTH * HEIGHT)
+            entry.update(changed_fraction=fraction, largest_high_contrast=largest)
+            if calibrate:
+                witnesses.append(largest.to_bytes(2, "little") + footprint(large_mask))
+            if expected and frame <= baseline["frames"] and largest >= LARGE_REGION:
+                start = (frame - 1) * (2 + CELL_BYTES)
+                old_largest = int.from_bytes(expected[start:start + 2], "little")
+                old_footprint = unpack_footprint(expected[start + 2:start + 2 + CELL_BYTES])
+                new_largest, _ = components(high & ~old_footprint)
+                if new_largest >= LARGE_REGION or largest > old_largest + REGION_TOLERANCE:
+                    regressions.append({"frame": frame, "largest": largest, "baseline": old_largest,
+                                        "outside_baseline": new_largest})
             if not count:
                 continue
             changed_frames += 1
-            same_index = ref_idx == mod_idx
-            labels = classify(diff, same_index, frame, regions, bool(planar), overlay)
             counts = {CLASSES[i]: int(value) for i, value in
                       enumerate(np.bincount(labels[diff], minlength=len(CLASSES))) if value}
             totals.update(counts)
-            explained, reasons = explained_pixels(diff, labels, frame, rules)
+            explained = int(np.count_nonzero(allowed))
             ys, xs = np.nonzero(diff)
             entry.update(regions=counts, palette_changed=not same_palette,
                          index_pixels=int(np.count_nonzero(diff & ~same_index)),
                          bounds=[int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1],
                          unexplained=count - explained)
-            if reasons:
-                entry["reviewed_reasons"] = reasons
             if first is None:
                 first = entry
             if count > explained:
                 unexplained_frames += 1
                 if first_unexplained is None:
                     first_unexplained = entry
-            if changed_frames <= png_count:
-                triptych(output / f"frame-{frame:05d}.png", ref_pal[ref_idx], mod_pal[mod_idx], diff, same_index)
+            if (changed_frames <= png_count or
+                (regressions and regressions[-1]["frame"] == frame and len(regressions) <= png_count)):
+                triptych(output / f"frame-{frame:05d}.png", ref_pal[ref_idx] << 2, mod_pal[mod_idx] << 2,
+                         diff, same_index)
     schedule_equal = ref_rows == mod_rows
+    metrics = {name: summarize([entry[name] for entry in frames if name in entry])
+               for name in ("changed_fraction", "largest_high_contrast")}
+    metric_regressions = {}
+    if baseline:
+        for name, tolerance in (("changed_fraction", FRACTION_TOLERANCE),
+                                ("largest_high_contrast", REGION_TOLERANCE)):
+            for percentile, observed, previous in zip(PERCENTILES, metrics[name], baseline[name]):
+                if observed > previous + tolerance:
+                    metric_regressions[f"{name}.{percentile}"] = {"observed": observed, "baseline": previous}
+    complete = bool(frames) and (baseline is None or len(frames) == baseline["frames"])
     return {
-        "status": "pass" if schedule_equal and not unexplained_frames else "fail",
+        "status": "pass" if complete and schedule_equal and not (regressions or metric_regressions) else "fail",
+        "metrics": metrics, "metric_regressions": metric_regressions, "region_regressions": regressions,
+        **({"witnesses": encode_witnesses(witnesses)} if calibrate else {}),
         "first_difference": first, "first_unexplained": first_unexplained,
         "reference_frames": len(ref_rows), "module_frames": len(mod_rows),
         "differing_frames": changed_frames, "unexplained_frames": unexplained_frames,
@@ -241,7 +332,10 @@ def main():
     parser.add_argument("--oracle", type=Path, default=ROOT / "lameduke32-reference.exe")
     parser.add_argument("--assets", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True, help="empty or new output directory")
-    parser.add_argument("--allowlist", type=Path, default=ROOT / "docs/lameduke/FB_ALLOWLIST.json")
+    parser.add_argument("--allowlist", type=Path, default=ALLOWLIST)
+    baseline_options = parser.add_mutually_exclusive_group()
+    baseline_options.add_argument("--baseline", type=Path, default=BASELINE)
+    baseline_options.add_argument("--write-baseline", type=Path, help="calibrate from all 83 complete recordings")
     parser.add_argument("--regions", type=Path, help="reference screen rectangles with reviewed layer labels")
     parser.add_argument("--diff-pngs", type=int, default=3, help="first N differing frames per recording")
     parser.add_argument("--jobs", type=int, default=3)
@@ -254,6 +348,8 @@ def main():
         parser.error("jobs, timeout and steps must be positive, and diff-pngs must be nonnegative")
     if args.all and not args.capture_root:
         parser.error("--all requires --capture-root")
+    if args.write_baseline and (not args.all or args.steps):
+        parser.error("--write-baseline requires --all and complete recordings")
     port, oracle, assets, output = (getattr(args, key).resolve()
                                     for key in ("port", "oracle", "assets", "output"))
     capture_root = args.capture_root.resolve() if args.capture_root else None
@@ -268,8 +364,18 @@ def main():
         parser.error("--output must be new or empty")
     try:
         cases = recording_cases(parser, args, assets, capture_root)
-        regions = read_regions(args.regions) if args.regions else []
         rules = read_regions(args.allowlist, allowlist=True)
+        # A reviewed rectangle provides its own otherwise-unavailable world layer.
+        regions = read_regions(args.regions) if args.regions else [rule for rule in rules if rule.category < PALETTE]
+        baseline = None
+        if not (args.write_baseline or args.steps):
+            manifest = json.loads(args.baseline.read_text(encoding="utf-8"))
+            if manifest["version"] != 1 or manifest["percentiles"] != list(PERCENTILES):
+                raise ValueError("unsupported framebuffer baseline format")
+            baseline = manifest["recordings"]
+            missing = {case[0] for case in cases} - baseline.keys()
+            if missing:
+                raise ValueError(f"baseline missing recordings: {', '.join(sorted(missing))}")
     except (OSError, ValueError, KeyError) as error:
         parser.error(str(error))
     output.mkdir(parents=True, exist_ok=True)
@@ -285,8 +391,9 @@ def main():
                     capture(exe, assets, work, case, is_module, args.timeout, args.steps)
                 result = compare(reference, module, result_dir,
                                  [item for item in regions if item.recording == name],
-                                 [item for item in rules if item.recording == name], args.diff_pngs)
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
+                                 [item for item in rules if item.recording == name], args.diff_pngs,
+                                 baseline[name] if baseline is not None else None, bool(args.write_baseline))
+        except (OSError, ValueError, KeyError, zlib.error, subprocess.SubprocessError) as error:
             result = {"status": "error", "error": str(error)}
         write_json(result_dir / "frames.json", result)
         first = result.get("first_difference")
@@ -297,8 +404,19 @@ def main():
 
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         results = dict(pool.map(run, cases))
+    if args.write_baseline and len(results) == 83 and all(row["status"] == "pass" for row in results.values()):
+        metadata = {"version": 1, "percentiles": PERCENTILES,
+                    "port_sha256": hashlib.sha256(port.read_bytes()).hexdigest(),
+                    "reference_sha256": hashlib.sha256(oracle.read_bytes()).hexdigest()}
+        header = json.dumps(metadata, separators=(",", ":"))
+        lines = [header[:-1] + ',"recordings":{']
+        for name, result in results.items():
+            row = {"frames": result["reference_frames"], **result["metrics"], "witnesses": result.pop("witnesses")}
+            lines.append(f'{json.dumps(name)}:{json.dumps(row, separators=(",", ":"))},')
+        lines[-1] = lines[-1].removesuffix(",")
+        args.write_baseline.write_text("\n".join((*lines, "}}", "")), encoding="utf-8")
     write_json(output / "results.json", results)
-    return int(any(result["status"] != "pass" for result in results.values()))
+    return int(any(result["status"] != "pass" for result in results.values()) or bool(args.write_baseline and len(results) != 83))
 
 
 if __name__ == "__main__":

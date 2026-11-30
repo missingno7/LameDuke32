@@ -11,8 +11,8 @@ The Python wrapper builds that target and retains the reference test commands.
 $env:PATH = 'C:\msys64\mingw64\bin;' + $env:PATH
 $makeOptions = @('SHELL=cmd.exe', 'HAVE_SH=0',
   'CC=C:/msys64/mingw64/bin/gcc.exe', 'CXX=C:/msys64/mingw64/bin/g++.exe')
-mingw32-make -j8 lameduke RELEASE=0 obj=obj/lameduke-module-debug @makeOptions
-Copy-Item .\lameduke32.exe .\obj\lameduke-module-debug\lameduke32.exe
+New-Item -ItemType Directory -Force obj/lameduke-module-debug
+mingw32-make -j8 lameduke RELEASE=0 obj=obj/lameduke-module-debug lameduke_game_output_dir=obj/lameduke-module-debug/ @makeOptions
 mingw32-make -j8 lameduke RELEASE=1 obj=obj/lameduke-module-release @makeOptions
 python -B tools\build_lameduke.py --cc C:/msys64/mingw64/bin/gcc.exe --release
 ```
@@ -66,7 +66,8 @@ and the archived reference as `--oracle`.
 
 ### Classic framebuffers
 
-With NumPy and Pillow installed, add `--framebuffer-check` to the module
+With NumPy, Pillow and SciPy installed in the Python that runs the runner,
+add `--framebuffer-check` to the module
 checkpoint to compare all 83 release recordings and the eight shipped
 debug demos. Rebuild the reference for `--framebuffer-out`. If canonical
 validation uses an archived reference, supply the rebuilt executable with
@@ -81,14 +82,16 @@ python -B tools\lameduke\compare_framebuffers.py --all `
 ```
 
 Omit `--all` for the eight shipped demos or use `--demo N` to select one.
-The comparator aligns frames by input cursor and both game clocks, checks
-the entire schedule, then compares displayed RGB using each build's active
-palette. It reports per-frame pixel counts and screen bounds in
-`<recording>/frames.json`. `results.json` contains the first difference and
-summary for each recording. `--diff-pngs N` retains the first N differing
-frames per recording as reference, module and diff panels. Blue marks a
-color change at the same palette index and white marks a changed index
-with different RGB. The raw captures and replay overlays are temporary.
+The comparator aligns frames by input cursor and both game clocks and checks
+the entire schedule. It recovers six-bit DAC values from the exported palettes,
+then compares indices for the game palette and normalized RGB for the planar
+automap, which uses a separate palette. It measures the changed-pixel fraction
+and largest four-connected region with a channel difference of at least
+64 RGB levels. `<recording>/frames.json` carries per-frame metrics and diff
+bounds. `results.json` summarizes the recordings and reports the failing
+metric or frame. `--diff-pngs N` retains reference, module and diff triptychs
+for the first N differing frames and the first N frames with region
+regressions. Raw captures and replay overlays are temporary.
 
 The module accepts `--headless --demo FILE --classic --framebuffer-out FILE
 --schedule-out FILE`. It captures the shared Classic surface before any
@@ -107,14 +110,37 @@ Unattributed pixels are reported as `unclassified`. Each entry is an object
 with `recording`, `class`, `frames` (an inclusive pair of reference frame
 numbers), and `rect` (a half-open `[x1,y1,x2,y2]` rectangle).
 
-`docs/lameduke/FB_ALLOWLIST.json` starts empty. A reviewed rule uses those
+`docs/lameduke/FB_ALLOWLIST.proposed.json` holds the approved witnesses. A rule uses those
 same four fields plus a written `reason` and a per-frame `max_pixels`.
 Rules apply only to differing pixels in the recorded class, rectangle
 and frame range. Pass another file with `--allowlist`. The checkpoint
 equivalents are `--framebuffer-allowlist` and `--framebuffer-regions`.
-Exit status 0 requires aligned schedules and an explanation for every
-visible difference. Unexplained changes, schedule skew or capture failures
-return 1.
+
+`docs/lameduke/FB_BASELINE.json` records p50, p99 and max per recording.
+The gate allows an increase of 0.2 percentage points in changed pixels and
+24 pixels in connected-region area. It also checks each frame for a new
+high-contrast region of at least 64 pixels outside the baseline regions'
+16×16-cell footprints. This local check can detect a missing HUD or sprite
+even when the recording-level metrics pass. Use `--baseline FILE` to select
+another reviewed baseline. To calibrate a candidate, add
+`--write-baseline FILE` to a complete `--all` run and review the results.
+`--steps` runs a bounded capture diagnostic without a baseline comparison.
+
+### Interactive smoke and live checks
+
+```powershell
+./lameduke32.exe --data D:/Prog/lameduke_recon/assets --no-setup --windowed --classic --smoke obj/lameduke/smoke-classic
+./lameduke32.exe --data D:/Prog/lameduke_recon/assets --no-setup --windowed --polymost --smoke obj/lameduke/smoke-polymost
+python -B tools\lameduke\live_checks\check_live.py --port obj/lameduke-module-debug/lameduke32.exe `
+  --reference ./lameduke32-reference.exe --assets D:/Prog/lameduke_recon/assets `
+  --output obj/lameduke/live-checks
+```
+
+The smokes drive a fresh frontend profile through attract, menus, play,
+console, mouse view, save/load, settings and quit. The debugger checks
+match live command bytes, firing, intermission, warp and high scores,
+and verify the port's fixed-step catch-up after a stall.
+
 ## Live differential
 
 Build both native executables with debugger symbols. Run the independent
@@ -122,17 +148,18 @@ live stage on Windows with Python-enabled MinGW GDB and the reconstruction
 checkout that supplies the pinned DOSBox-X observer and original DOS image.
 
 ```powershell
-python -B tools\lameduke\live_diff.py --output obj/lameduke/live-diff
-python -B tools\lameduke\live_diff.py --scenario save-load --output obj/lameduke/live-save
+python -B tools\lameduke\live_diff.py --port obj/lameduke-module-debug/lameduke32.exe `
+  --reference ./lameduke32-reference.exe --output obj/lameduke/live-diff
 ```
 
 `--recon`, `--assets`, `--port`, `--reference` and `--gdb` override the
 installation paths. A repeatable `--backend` selects individual drivers for
 diagnosis. Add `--live-diff` to `run_checkpoint.py module` to run the stage
-with its debug executable and reference oracle after the two replay gates.
+with its debug executable and reference oracle after the replay gates.
 The module receipt then includes the live result. The standalone command
-returns 0 for equality, 1 for compared differences and 2 for incomplete
-coverage. Use a fresh output directory for each run.
+returns 0 for native equality and complete milestone coverage, 1 for a native
+difference and 2 for incomplete coverage. Use a fresh output directory for
+each run.
 
 Each JSON scenario in `live_scenarios/` has a version, settings, a DOS
 duration, and ordered phases. A phase names its checkpoint, the DOS emulated
@@ -156,18 +183,21 @@ asset copies. The death case removes the shipped `strength 999` directive.
 The DOS driver uses the prior level-start harness and rechecks LE relocation
 against the original instructions on each run. DOS input is scheduled by the
 emulator clock. The observer can take an execution-site dump beginning at
-`dos_arm_ms` using `dos_site` or take a timed dump at `dos_ms`. Native drivers
-queue SDL keyboard and mouse events ahead of the actual event pumps, using
-the normal attract, menu and live loops. GDB supplies a window-scoped SDL
-focus event when the automation desktop starts a window without focus.
-Native phases advance on observed state and native tick events use
-`totalclock`. DOS tick offsets are converted to emulated milliseconds.
-The comparison pairs game-state milestones. Input sampling boundaries and
-simulation call counts remain backend-specific. Clock values and injection
-timestamps remain in the receipts for diagnosing timing-sensitive differences.
+`dos_arm_ms` using `dos_site` or take a timed dump at `dos_ms`. DOS tick offsets
+are converted to emulated milliseconds. DOS remains a milestone comparison
+because it uses variable elapsed tics.
 
-`results.json` contains per-backend checkpoints, field differences, and
-the SHA-256 of the common LDC0001 v5 world projection. It uses active sector,
+GDB enables a validation-only clock in both native executables and queues
+SDL keyboard and mouse edges before each scripted input pump. Gameplay uses
+four-tic updates and schedules edges against `lockclock`. The attract driver
+steps through the recorded commands and draws once per update. Menus and
+intermissions use the same synthetic session clock, including input releases
+that span a mode change. GDB supplies an SDL focus event if necessary.
+
+`results.json` contains all three checkpoints, exact native comparison
+results and DOS milestone differences. The native gate compares the full
+176-byte local player record, clocks, input injection timeline and the
+common LDC0001 v5 world projection by SHA-256. It uses active sector,
 wall, extra, and indexed sprite records with sprite palettes. It retains
 separate hashes per extent. A world archive stores the four byte strings in
 that order with a little-endian 32-bit length before each. Trace-only fields

@@ -47,6 +47,23 @@ static char ld_tiles_file[] = "tiles000.art";
 static uint32_t live_clock;
 static int live_clock_started;
 
+volatile int ld_live_script_enabled;
+uint32_t ld_live_script_time;
+
+/* The validation driver queues SDL events at this input boundary. */
+__attribute__((noinline)) void ld_live_script_input(void)
+{
+    ld_pump_events();
+}
+
+void ld_live_script_advance(unsigned ticks)
+{
+    ld_live_script_time += ticks;
+    while (ticks--)
+        ld_game_timer_tick();
+    ld_live_script_input();
+}
+
 /* Losing native capture must not turn a held button into a menu selection.
  * Focused menus retain their original delayed button-release behavior. */
 void ld_game_reset_mouse(void)
@@ -184,8 +201,11 @@ static void live_view_ui(short view)
 /* One logical view per four-tic live update, before input and simulation. */
 int ld_game_live_frame(void)
 {
-    ld_pump_events();
+    if (!ld_live_script_enabled)
+        ld_pump_events();
     if (!live_clock_started) { live_clock = (uint32_t)totalclock; live_clock_started = 1; }
+    if (ld_live_script_enabled)
+        ld_live_script_advance(LD_LIVE_TICS);
     if (!ld_live_clock_due((uint32_t)totalclock, &live_clock)) return 0;
     nonsharedkeys();
     short view = screenpeek;
@@ -203,6 +223,7 @@ int ld_game_live_frame(void)
         if (ps[myconnectindex].gm & MODE_EOL) {
             ps[myconnectindex].level++;
             enterlevel(MODE_GAME);
+            ld_game_restart_live_clock();
             return 1;
         }
     }

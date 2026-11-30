@@ -6,13 +6,12 @@ import os
 from pathlib import Path
 import struct
 import sys
-import time
 
 import gdb
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from live_diff import CLOCK_HZ, KEYS, canonical_world, matches, state_fields, time_offset, write_json
+from live_diff import CLOCK_HZ, KEYS, canonical_world, matches, state_fields, write_json
 
 
 WORLD_BUFFERS = (("sprite", 38 * 4096), ("sector", 37 * 1024), ("wall", 35 * 8192),
@@ -45,7 +44,7 @@ class ReturnObservation(gdb.FinishBreakpoint):
 
 
 def sdl_events(event):
-    """Return a timestamp offset and each SDL2 event in its 56-byte ABI."""
+    """Return each SDL2 event with its offset in logical 120 Hz tics."""
     data = bytearray(56)
     if "scan" in event:
         _, sdl_scan = KEYS[int(event["scan"], 16)]
@@ -65,7 +64,16 @@ def sdl_events(event):
     if "tap_ms" in event:
         release = {**event, "state": "up"}
         del release["tap_ms"]
-        yield event["tap_ms"], next(sdl_events(release))[1]
+        yield ms_ticks(event["tap_ms"]), next(sdl_events(release))[1]
+
+
+def ms_ticks(ms):
+    return (ms * CLOCK_HZ + 999) // 1000
+
+
+def phase_matches(phase, fields, context):
+    site = phase.get("native_site", "bonus" if phase.get("dos_site") == "dobonus" else "input")
+    return site == context["site"] and matches(phase.get("when", {}), fields, context)
 
 
 class Session:
@@ -142,33 +150,29 @@ def observe(request):
     response = Path(request["response"])
     result = {}
     hits = []
-    probes = [Observation("handleevents" if port else "ld_pump_events", "pump", hits),
-              Observation("lameduke::dobonus" if port else "dobonus", "bonus", hits)]
+    prefix = "lameduke::" if port else ""
+    probes = [Observation(prefix + "ld_live_script_input", "input", hits),
+              Observation(prefix + "dobonus", "bonus", hits)]
     if any(phase.get("native_site") == "resetplayer" for phase in phases):
         probes.append(Observation("resetplayer", "resetplayer", hits))
     session = Session(port)
     phase_index = 0
     anchor = None
     events = []
-    pressed_at = {}
-    last_edge = None
+    pending = []
     bonus = 0
-    wall_origin = None
-    deadline = None
     transient = {"gm": 0}
-    resume = "run"
     try:
+        gdb.execute(f"tbreak {prefix}ld_game_init")
+        gdb.execute("run")
+        gdb.execute(f"set variable {prefix}ld_live_script_enabled = 1")
         while phase_index < len(phases):
             hits.clear()
-            gdb.execute(resume)
-            resume = "continue"
+            gdb.execute("continue")
             if not hits:
                 raise RuntimeError("native live process stopped outside the observation hooks")
-            now = time.monotonic()
-            if wall_origin is None:
-                wall_origin = now
-                deadline = now + request["scenario"]["duration_ms"] / 1000 + 15
-            if now > deadline:
+            now = struct.unpack("<I", session.read("ld_live_script_time", 4))[0]
+            if now > ms_ticks(request["scenario"]["duration_ms"] + 10000):
                 raise RuntimeError(f"timed out waiting for {phases[phase_index]['name']}; last state {transient}")
 
             fields, context = state_fields(session.read)
@@ -178,58 +182,61 @@ def observe(request):
                 bonus = 1
             elif fields["gm"] == 4 and context["recstat"] == 0:
                 bonus = 0
-            context.update({"bonus": bonus, "site": hits[-1], "ms": round((now - wall_origin) * 1000, 3)})
+            context.update({"bonus": bonus, "site": hits[-1], "script_tick": now})
             transient = {**fields, **context}
+            if hits[-1] == "input":
+                for due, prior_name, ordinal, target, payload in list(pending):
+                    if now >= due:
+                        session.push(payload)
+                        result[prior_name]["injected"].append(injection(context, ordinal, target))
+                        pending.remove((due, prior_name, ordinal, target, payload))
             phase = phases[phase_index]
+            if (anchor is not None and hits[-1] != "input" and phase_index + 1 < len(phases)
+                    and phase_matches(phases[phase_index + 1], fields, context)):
+                # An update can enter intermission before its held input is
+                # released. Keep those edges on the scripted clock.
+                pending.extend((anchor[0] + target, phase["name"], ordinal, target, payload)
+                               for target, ordinal, _, payload in events)
+                phase_index += 1
+                phase = phases[phase_index]
+                anchor = None
             name = phase["name"]
             if anchor is None:
-                if (phase.get("native_site", hits[-1]) != hits[-1]
-                        or not matches(phase.get("when", {}), fields, context)):
+                if not phase_matches(phase, fields, context):
                     continue
                 if hits[-1] == "resetplayer":
                     ReturnObservation(hits)
-                anchor = (now, context["clock"])
+                anchor = (now, context["lockclock"], fields["gm"] == 4 and context["recstat"] == 0)
                 events = sorted(
-                    (time_offset(event) + delay, ordinal, event.get("ms"), event.get("ticks"), delay, payload)
+                    (event.get("ticks", ms_ticks(event.get("ms", 0))) + delay, ordinal, delay, payload)
                     for ordinal, event in enumerate(phase.get("events", []))
                     for delay, payload in sdl_events(event)
                 )
-                pressed_at.clear()
-                last_edge = None
+                player = struct.unpack("<h", session.read("myconnectindex", 2))[0]
                 result[name] = {"fields": fields, "context": context, "matched": True,
+                                "player_record": session.read("ps", 176, player * 176).hex(),
                                 "world": session.world(response.parent / f"{name}.world.gz"),
                                 "injected": []}
                 write_json(response, result)
-            if hits[-1] != "pump" and events:
+            if hits[-1] != "input" and events:
                 continue
-            wall_elapsed = now - anchor[0]
-            elapsed_ticks = (context["clock"] - anchor[1]) & 0xFFFFFFFF
+            elapsed_ticks = now - anchor[0]
+            if anchor[2] and fields["gm"] == 4 and context["lockclock"] >= anchor[1]:
+                elapsed_ticks = context["lockclock"] - anchor[1]
             delivered = 0
-            for target, ordinal, ms, ticks, delay, payload in events:
-                # When the host stalls, preserve separately scheduled edges.
-                # The game must get a chance to sample each held tap.
-                if last_edge and target != last_edge[0] and now - last_edge[1] < 4 / CLOCK_HZ:
-                    break
-                if delay and now - pressed_at[ordinal] < delay / 1000:
-                    break
-                if ms is not None:
-                    due = wall_elapsed * 1000 >= ms + delay
-                else:
-                    due = elapsed_ticks >= ticks + (delay * CLOCK_HZ + 999) // 1000
-                if not due:
+            for target, ordinal, _, payload in events:
+                if elapsed_ticks < target:
                     break
                 session.push(payload)
-                if not delay:
-                    pressed_at[ordinal] = now
-                last_edge = (target, now)
                 delivered += 1
-                result[name]["injected"].append({"ms": context["ms"], "clock": context["clock"],
-                                                  "lockclock": context["lockclock"],
-                                                  "target_ms": ms, "target_ticks": ticks, "delay_ms": delay,
-                                                  "synthetic_focus": session.synthetic_focus})
+                result[name]["injected"].append(injection(context, ordinal, target))
             del events[:delivered]
-            if (not events and wall_elapsed * 1000 >= phase.get("wait_ms", 0)
-                    and elapsed_ticks >= phase.get("wait_ticks", 0)):
+            wait = max(ms_ticks(phase.get("wait_ms", 0)), phase.get("wait_ticks", 0))
+            if elapsed_ticks >= wait and all(delay for _, _, delay, _ in events):
+                # The menu can enter the next mode on key-down. Observe that
+                # entry immediately, while still delivering the later release.
+                pending.extend((now + target - elapsed_ticks, name, ordinal, target, payload)
+                               for target, ordinal, _, payload in events)
                 phase_index += 1
                 anchor = None
                 write_json(response, result)
@@ -243,6 +250,12 @@ def observe(request):
             gdb.execute("kill")
         for probe in probes:
             probe.delete()
+
+
+def injection(context, ordinal, target):
+    return {name: context[name] for name in ("script_tick", "clock", "lockclock")} | {
+        "event": ordinal, "offset_ticks": target,
+    }
 
 
 gdb.execute("set pagination off")
