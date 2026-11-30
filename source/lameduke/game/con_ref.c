@@ -11,11 +11,9 @@ const int32_t *ld_con_actor_header(unsigned tile)
     return script + (ref - 1);
 }
 
-/* Contract seed: the projection still uses this process's script address.
- * The bytecode lane switches it to LD_CON_HISTORICAL_SCRIPT_BASE. */
 uint32_t ld_con_reference_base(void)
 {
-    return (uint32_t)(uintptr_t)script;
+    return LD_CON_HISTORICAL_SCRIPT_BASE;
 }
 
 uint32_t ld_con_reference_bits(uint32_t index)
