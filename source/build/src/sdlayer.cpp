@@ -778,7 +778,9 @@ void uninitsystem(void)
     SDL_GL_UnloadLibrary();
 # endif
 #endif
+#if SDL_MAJOR_VERSION >= 2
     sdl2QuitVideo();
+#endif
     SDL_Quit();
 }
 
