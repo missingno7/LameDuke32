@@ -148,12 +148,12 @@ short ld_render_effect_camera_horizon(short camera)
 short ld_render_effect_camera_screen(short screen, short player)
 {
     if (hittype[screen][0] >= 11) {
-        LD_ACTOR_SCALAR(hittype[screen][0]) = 0;
+        ld_actor_set_scalar(hittype[screen][0], 0);
         if (ps[player].newowner >= 0)
             sprite[screen].owner = ps[player].newowner;
         return sprite[screen].owner;
     }
-    LD_ACTOR_MODIFY(hittype[screen][0])++;
+    ld_actor_modified_slot(hittype[screen][0])++;
     return -1;
 }
 
@@ -360,8 +360,8 @@ static void animate_visible(short daang, const short *indices, int32_t count,
             draw.picnums[j] = 1165 + (counter & 1);
             counter = (counter + 1) & 3;
             if (apply) {
-                LD_ACTOR_MODIFY(hittype[i][0])++;
-                LD_ACTOR_MODIFY(hittype[i][0]) &= 3;
+                ld_actor_modified_slot(hittype[i][0])++;
+                ld_actor_modified_slot(hittype[i][0]) &= 3;
                 counter = hittype[i][0];
             }
             flags |= 12;

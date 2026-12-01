@@ -769,7 +769,7 @@ void move_actor(short i, short p, int32_t x)
         return;
 
     /* The cell tag resolves the full record. Its velocities are numbers. */
-    LD_ACTOR_MODIFY(hittype[i][ACTOR_MOVE_COUNT])++;
+    ld_actor_modified_slot(hittype[i][ACTOR_MOVE_COUNT])++;
     if (flags & ON_OWNER) {
         if (sprite[i].owner >= 0 && sprite[sprite[i].owner].statnum == STAT_ACTOR) {
             sprite[i].x = sprite[sprite[i].owner].x;
@@ -922,11 +922,11 @@ case CON_IFDEAD:
     break;
 
 case CON_ACTION:
-    LD_ACTOR_SCALAR(hittype[i][ACTOR_ACTION_COUNT]) = 0;
-    LD_ACTOR_SCALAR(hittype[i][ACTOR_ACTION_FRAME]) = 0;
+    ld_actor_set_scalar(hittype[i][ACTOR_ACTION_COUNT], 0);
+    ld_actor_set_scalar(hittype[i][ACTOR_ACTION_FRAME], 0);
     ld_con_instruction++;
     /* Preserve the operand's bits and tag. Actor reads resolve its span. */
-    LD_ACTOR_SCRIPT(hittype[i][ACTOR_ACTION_PTR],
+    ld_actor_from_script(hittype[i][ACTOR_ACTION_PTR],
                    instruction_index(0, "CON action operand is outside the script buffer"));
     ld_con_instruction++;
     break;
@@ -1054,10 +1054,10 @@ case CON_LBRACE:
     break;
 
 case CON_MOVE:
-    LD_ACTOR_SCALAR(hittype[i][ACTOR_MOVE_COUNT]) = 0;
+    ld_actor_set_scalar(hittype[i][ACTOR_MOVE_COUNT], 0);
     ld_con_instruction++;
     /* Copy provenance, including scalar zero. Move flags are numeric. */
-    LD_ACTOR_SCRIPT(hittype[i][ACTOR_MOVE_PTR],
+    ld_actor_from_script(hittype[i][ACTOR_MOVE_PTR],
                    instruction_index(0, "CON move operand is outside the script buffer"));
     ld_con_instruction++;
     sprite[i].hitag = next_instruction_number();
@@ -1090,7 +1090,7 @@ case CON_IFACTIONCOUNT:
 
 case CON_RESETACTIONCOUNT:
     ld_con_instruction++;
-    LD_ACTOR_SCALAR(hittype[i][ACTOR_ACTION_COUNT]) = 0;
+    ld_actor_set_scalar(hittype[i][ACTOR_ACTION_COUNT], 0);
     break;
 
 case CON_DEBRIS:
@@ -1148,7 +1148,7 @@ case CON_IFMOVECOUNT:
 
 case CON_RESETMOVECOUNT:
     ld_con_instruction++;
-    LD_ACTOR_SCALAR(hittype[i][ACTOR_MOVE_COUNT]) = 0;
+    ld_actor_set_scalar(hittype[i][ACTOR_MOVE_COUNT], 0);
     break;
 
 case CON_ADDINVENTORY:
@@ -1293,14 +1293,14 @@ void execute(short i, short p, int32_t x)
         sprite[i].lotag += synctics;
         if (sprite[i].lotag > action[4]) {
             int32_t step;
-            LD_ACTOR_MODIFY(hittype[i][ACTOR_ACTION_COUNT])++;
+            ld_actor_modified_slot(hittype[i][ACTOR_ACTION_COUNT])++;
             sprite[i].lotag = 0;
             step = action[3];
-            LD_ACTOR_MODIFY(hittype[i][ACTOR_ACTION_FRAME]) += step;
+            ld_actor_modified_slot(hittype[i][ACTOR_ACTION_FRAME]) += step;
         }
         if (klabs(hittype[i][ACTOR_ACTION_FRAME]) >=
             klabs(action[1] * action[3]))
-            LD_ACTOR_SCALAR(hittype[i][ACTOR_ACTION_FRAME]) = 0;
+            ld_actor_set_scalar(hittype[i][ACTOR_ACTION_FRAME], 0);
     }
 
     while (!parse(i, p, x))

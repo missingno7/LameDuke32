@@ -435,22 +435,22 @@ short EGS(short sect, int32_t x, int32_t y, int32_t z, unsigned char cstat, shor
     sprite[i].zvel = zvel;
     sprite[i].owner = owner;
     sprite[i].yvel = 0;
-    LD_ACTOR_SCALAR(hittype[i][3]) = 0;
-    LD_ACTOR_SCALAR(hittype[i][2]) = 0;
-    LD_ACTOR_SCALAR(hittype[i][0]) = 0;
+    ld_actor_set_scalar(hittype[i][3], 0);
+    ld_actor_set_scalar(hittype[i][2], 0);
+    ld_actor_set_scalar(hittype[i][0], 0);
     sprite[i].z = z;
     sprite[i].x = x;
     const int32_t *actor_header = ld_con_actor_header(picnum);
     if (actor_header) {
         uint32_t header_word = (uint32_t)(actor_header - script);
         sprite[i].extra = actor_header[0];
-        LD_ACTOR_SCRIPT(hittype[i][4], header_word + 1);
-        LD_ACTOR_SCRIPT(hittype[i][1], header_word + 2);
+        ld_actor_from_script(hittype[i][4], header_word + 1);
+        ld_actor_from_script(hittype[i][1], header_word + 2);
         if (picnum != 57)
             sprite[i].hitag = actor_header[3];
     } else {
-        LD_ACTOR_SCALAR(hittype[i][4]) = 0;
-        LD_ACTOR_SCALAR(hittype[i][1]) = 0;
+        ld_actor_set_scalar(hittype[i][4], 0);
+        ld_actor_set_scalar(hittype[i][1], 0);
     }
     return i;
 }
@@ -1383,7 +1383,7 @@ void movetransports(void)
                 j = headspritesect[sect];
                 while (j >= 0) {
                     if (hittype[i][1]) {
-                        LD_ACTOR_MODIFY(hittype[i][1])--;
+                        ld_actor_modified_slot(hittype[i][1])--;
                         break;
                     }
                     if (sprite[j].statnum != STAT_EFFECTOR && sprite[j].statnum != STAT_TRANSPORT &&
@@ -1396,8 +1396,8 @@ void movetransports(void)
                                 sprite[j].z = sprite[k].z;
                                 ld_view_reset_actor_position(j);
                                 setsprite(j, sprite[j].x, sprite[j].y, sprite[j].z);
-                                LD_ACTOR_SCALAR(hittype[k][1]) = 10;
-                                LD_ACTOR_SCALAR(hittype[i][1]) = 10;
+                                ld_actor_set_scalar(hittype[k][1], 10);
+                                ld_actor_set_scalar(hittype[i][1], 10);
                             }
                             k = nextspritestat[k];
                         }
@@ -1437,8 +1437,8 @@ void movetransports(void)
                                         ps[p].posz = sprite[m].z;
                                     else
                                         ps[p].posz = sector[sprite[m].sectnum].floorz - 0x2400;
-                                    LD_ACTOR_SCALAR(hittype[m][0]) = 20;
-                                    LD_ACTOR_SCALAR(hittype[i][0]) = 20;
+                                    ld_actor_set_scalar(hittype[m][0], 20);
+                                    ld_actor_set_scalar(hittype[i][0], 20);
                                 }
                                 if (sectlotag == 1) {
                                     if (ps[p].on_ground)
@@ -1446,16 +1446,16 @@ void movetransports(void)
                                     ps[p].posx += sprite[m].x - sprite[i].x;
                                     ps[p].posy += sprite[m].y - sprite[i].y;
                                     ps[p].posz = sprite[m].z - 0x600;
-                                    LD_ACTOR_SCALAR(hittype[m][0]) = 1;
-                                    LD_ACTOR_SCALAR(hittype[i][0]) = 1;
+                                    ld_actor_set_scalar(hittype[m][0], 1);
+                                    ld_actor_set_scalar(hittype[i][0], 1);
                                 }
                                 if (sectlotag == 2) {
                                     spritesound(10, ps[p].i);
                                     ps[p].posx += sprite[m].x - sprite[i].x;
                                     ps[p].posy += sprite[m].y - sprite[i].y;
                                     ps[p].posz = sector[sprite[m].sectnum].ceilingz + 0x600;
-                                    LD_ACTOR_SCALAR(hittype[m][0]) = 1;
-                                    LD_ACTOR_SCALAR(hittype[i][0]) = 1;
+                                    ld_actor_set_scalar(hittype[m][0], 1);
+                                    ld_actor_set_scalar(hittype[i][0], 1);
                                 }
                                 ps[p].cursectnum = sprite[m].sectnum;
                                 ld_view_reset_player(p);
@@ -1470,7 +1470,7 @@ void movetransports(void)
                         m = nextspritestat[m];
                     }
                     } else
-                        LD_ACTOR_MODIFY(hittype[i][0])--;
+                        ld_actor_modified_slot(hittype[i][0])--;
                 }
         nextplayer:
                 p = connectpoint2[p];
@@ -1601,30 +1601,30 @@ void moveeffectors(void)
                 }
             if (j >= 0) {
                 if (t[3] == 0)
-                    LD_ACTOR_SCALAR(t[3]) = (int32_t)klabs(sprite[i].x - sprite[j].x) +
-                                           (int32_t)klabs(sprite[i].y - sprite[j].y);
+                    ld_actor_set_scalar(t[3], (int32_t)klabs(sprite[i].x - sprite[j].x) +
+                        (int32_t)klabs(sprite[i].y - sprite[j].y));
                 sprite[i].xvel = t[3];
                 sprite[i].x = sprite[j].x;
                 sprite[i].y = sprite[j].y;
                 sprite[i].ang += l * q;
-                LD_ACTOR_MODIFY(t[2]) += (int32_t)l * (int32_t)q;
+                ld_actor_modified_slot(t[2]) += (int32_t)l * (int32_t)q;
             }
             ms(i);
             break;
         case 2:
             if (t[4] > 0 && t[0] == 0) {
                 if (sprite[i].hitag > t[4])
-                    LD_ACTOR_MODIFY(t[4])++;
+                    ld_actor_modified_slot(t[4])++;
                 else {
-                    LD_ACTOR_SCALAR(t[0]) = 1;
+                    ld_actor_set_scalar(t[0], 1);
                     sprite[i].xvel = 16;
                 }
             }
             if (t[0] > 0) {
-                LD_ACTOR_MODIFY(t[0])++;
+                ld_actor_modified_slot(t[0])++;
                 if (t[0] > 24) {
-                    LD_ACTOR_SCALAR(t[0]) = -1;
-                    LD_ACTOR_SCALAR(t[4]) = -1;
+                    ld_actor_set_scalar(t[0], -1);
+                    ld_actor_set_scalar(t[4], -1);
                     break;
                 }
                 sprite[i].xvel++;
@@ -1653,11 +1653,11 @@ void moveeffectors(void)
                 palette = sprite[i].owner;
                 sector[sect].ceilingpal = palette >> 8;
                 sector[sect].floorpal = palette;
-                LD_ACTOR_SCALAR(t[0]) = sprite[i].shade;
+                ld_actor_set_scalar(t[0], sprite[i].shade);
             } else {
                 sector[sect].ceilingpal = 0;
                 sector[sect].floorpal = 0;
-                LD_ACTOR_SCALAR(t[0]) = t[3];
+                ld_actor_set_scalar(t[0], t[3]);
             }
             sector[sect].floorshade = sector[sect].ceilingshade = t[0];
             endwall = sector[sect].wallptr + sector[sect].wallnum;
@@ -1670,14 +1670,14 @@ void moveeffectors(void)
             short endwall;
 
             if ((randomstash / (sprite[i].hitag + 1)) & 1) {
-                LD_ACTOR_SCALAR(t[1]) = sprite[i].shade;
-                LD_ACTOR_SCALAR(t[0]) = sprite[i].shade;
+                ld_actor_set_scalar(t[1], sprite[i].shade);
+                ld_actor_set_scalar(t[0], sprite[i].shade);
                 sector[sect].ceilingpal = sprite[i].owner >> 8;
                 sector[sect].floorpal = sprite[i].owner;
             } else {
-                LD_ACTOR_COPY(t[1], t[2]);
+                ld_actor_copy_cell(t[1], t[2]);
                 sector[sect].ceilingpal = 0;
-                LD_ACTOR_SCALAR(t[0]) = t[3];
+                ld_actor_set_scalar(t[0], t[3]);
                 sector[sect].floorpal = 0;
             }
             sector[sect].ceilingshade = sector[sect].floorshade = t[1];
@@ -1692,7 +1692,7 @@ void moveeffectors(void)
         case 5:
             p = findplayer(i, &x);
             if (sprite[i].owner == -1) {
-                LD_ACTOR_SCALAR(t[4]) = 0;
+                ld_actor_set_scalar(t[4], 0);
                 l = 0x7fffffff;
                 while (1) {
                     sprite[i].owner = LocateTheLocator(t[4], -1);
@@ -1702,7 +1702,7 @@ void moveeffectors(void)
                         q = sprite[i].owner;
                         l = klabs(sprite[ps[p].i].x - sprite[q].x) + klabs(sprite[ps[p].i].y - sprite[q].y);
                     }
-                    LD_ACTOR_MODIFY(t[4])++;
+                    ld_actor_modified_slot(t[4])++;
                 }
                 sprite[i].owner = q;
                 sprite[i].zvel = ksgn(sprite[q].z - sprite[i].z) << 4;
@@ -1721,14 +1721,14 @@ void moveeffectors(void)
             q = getincangle(sprite[i].ang, x, 3);
             sprite[i].ang += q;
             if ((krand() >> 8) >= 223) {
-                LD_ACTOR_MODIFY(t[2]) += (int32_t)q;
+                ld_actor_modified_slot(t[2]) += (int32_t)q;
                 sector[sect].ceilingshade = 127;
             } else {
-                LD_ACTOR_MODIFY(t[2]) += (int32_t)getincangle(t[2] + 512, getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y), 2);
+                ld_actor_modified_slot(t[2]) += (int32_t)getincangle(t[2] + 512, getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y), 2);
                 sector[sect].ceilingshade = 0;
             }
             if (ifhitbyweapon(i) >= 0) {
-                LD_ACTOR_MODIFY(t[3])++;
+                ld_actor_modified_slot(t[3])++;
                 ps[p].score += 10000;
                 if (t[3] == 5) {
                     sprite[i].zvel += 1024;
@@ -1743,7 +1743,7 @@ void moveeffectors(void)
             break;
         case 6:
             if (t[4] > 0) {
-                LD_ACTOR_MODIFY(t[4])--;
+                ld_actor_modified_slot(t[4])--;
                 if (t[4] >= 224)
                     sprite[i].xvel -= 8;
                 if (t[4] > 127 && t[4] < 224)
@@ -1751,7 +1751,7 @@ void moveeffectors(void)
                 if (t[4] < 128)
                     sprite[i].xvel += 8;
                 if (t[4] < 96) {
-                    LD_ACTOR_SCALAR(t[4]) = 0;
+                    ld_actor_set_scalar(t[4], 0);
                     sprite[i].xvel = 256;
                 }
             } else
@@ -1761,7 +1761,7 @@ void moveeffectors(void)
                 if (sprite[j].lotag == 14 && sprite[j].hitag == sprite[i].hitag && hittype[j][0] == t[0]) {
                     sprite[j].xvel = sprite[i].xvel;
                     x++;
-                    LD_ACTOR_COPY(hittype[j][4], t[4]);
+                    ld_actor_copy_cell(hittype[j][4], t[4]);
                 }
         case 14: {
             int32_t d;
@@ -1771,18 +1771,18 @@ void moveeffectors(void)
             d = klabs(sprite[sprite[i].owner].x - sprite[i].x) + klabs(sprite[sprite[i].owner].y - sprite[i].y);
             if (d < 1024) {
                 if (st == 6 && (sprite[sprite[i].owner].hitag & 1))
-                    LD_ACTOR_SCALAR(t[4]) = 256;
-                LD_ACTOR_MODIFY(t[3])++;
+                    ld_actor_set_scalar(t[4], 256);
+                ld_actor_modified_slot(t[3])++;
                 sprite[i].owner = LocateTheLocator(t[3], t[0]);
                 if (sprite[i].owner == -1) {
-                    LD_ACTOR_SCALAR(t[3]) = 0;
+                    ld_actor_set_scalar(t[3], 0);
                     sprite[i].owner = LocateTheLocator(0, t[0]);
                 }
             }
             if (sprite[i].xvel) {
                 x = getangle(sprite[sprite[i].owner].x - sprite[i].x, sprite[sprite[i].owner].y - sprite[i].y);
                 q = getincangle(sprite[i].ang, x, 3);
-                LD_ACTOR_MODIFY(t[2]) += (int32_t)q;
+                ld_actor_modified_slot(t[2]) += (int32_t)q;
                 sprite[i].ang += q;
                 if (sprite[i].xvel == 256 && sound_voices[32].num == 0) {
                     d = 1;
@@ -1855,23 +1855,23 @@ void moveeffectors(void)
         case 10:
             if ((sector[sect].lotag & 0x7fff) == 23) {
                 if (sector[sect].lotag & 0x8000) {
-                    LD_ACTOR_MODIFY(t[0])++;
+                    ld_actor_modified_slot(t[0])++;
                     if (t[0] > sprite[i].hitag) {
                         operatesectors(sect, i);
-                        LD_ACTOR_SCALAR(t[0]) = 0;
+                        ld_actor_set_scalar(t[0], 0);
                     }
                 }
             } else if (sector[sect].floorz > sector[sect].ceilingz) {
                 if (t[1] == 0) {
-                    LD_ACTOR_MODIFY(t[0])++;
+                    ld_actor_modified_slot(t[0])++;
                     if (t[0] > sprite[i].hitag) {
                         operatesectors(sect, i);
-                        LD_ACTOR_SCALAR(t[1]) = 1;
+                        ld_actor_set_scalar(t[1], 1);
                     }
                 }
             } else {
-                LD_ACTOR_SCALAR(t[0]) = 0;
-                LD_ACTOR_SCALAR(t[1]) = 0;
+                ld_actor_set_scalar(t[0], 0);
+                ld_actor_set_scalar(t[1], 0);
             }
             break;
         case 11:
@@ -1881,21 +1881,21 @@ void moveeffectors(void)
                 short last;
 
                 step = (sprite[i].yvel >> 3) * t[3];
-                LD_ACTOR_MODIFY(t[2]) += step;
-                LD_ACTOR_MODIFY(t[4]) += step;
+                ld_actor_modified_slot(t[2]) += step;
+                ld_actor_modified_slot(t[4]) += step;
                 ms(i);
                 j = (short)sector[sect].wallptr;
                 last = (short)(j + sector[sect].wallnum);
                 for (; j < last; j++)
                     for (p = connecthead; p >= 0; p = connectpoint2[p])
                         if (clipinsidebox({ps[p].posx, ps[p].posy}, j, 128) == 1) {
-                            LD_ACTOR_MODIFY(t[4]) -= step;
-                            LD_ACTOR_MODIFY(t[2]) -= step;
+                            ld_actor_modified_slot(t[4]) -= step;
+                            ld_actor_modified_slot(t[2]) -= step;
                             ms(i);
                         }
                 if (t[4] <= -511 || t[4] >= 512) {
-                    LD_ACTOR_SCALAR(t[4]) = 0;
-                    LD_ACTOR_MODIFY(t[2]) &= 0xffffff00;
+                    ld_actor_set_scalar(t[4], 0);
+                    ld_actor_modified_slot(t[2]) &= 0xffffff00;
                     ms(i);
                 }
             }
@@ -1911,7 +1911,7 @@ void moveeffectors(void)
                     wall[j].shade = t[1];
                 sector[sect].floorshade = t[1];
                 sector[sect].ceilingshade = t[2];
-                LD_ACTOR_SCALAR(t[0]) = 0;
+                ld_actor_set_scalar(t[0], 0);
             } else if (t[0] == 2) {
                 if (sector[sect].floorshade > sprite[i].shade) {
                     short startwall, endwall;
@@ -1923,7 +1923,7 @@ void moveeffectors(void)
                     for (j = startwall; j < endwall; j++)
                         wall[j].shade -= 2;
                 } else
-                    LD_ACTOR_SCALAR(t[0]) = 0;
+                    ld_actor_set_scalar(t[0], 0);
             }
             break;
         }
@@ -1935,7 +1935,7 @@ void moveeffectors(void)
                     if (sprite[j].picnum == 57 && sprite[j].shade == -32 && sprite[j].hitag == sprite[i].hitag) {
                         for (j = headspritestat[STAT_EFFECTOR]; j >= 0; j = nextspritestat[j])
                             if (sprite[j].lotag == 13 && sprite[j].hitag == sprite[i].hitag)
-                                LD_ACTOR_SCALAR(hittype[j][2]) = 1;
+                                ld_actor_set_scalar(hittype[j][2], 1);
                         break;
                     }
             } else {
@@ -1949,7 +1949,7 @@ void moveeffectors(void)
                     sector[sect].floorz += (t[1] - sector[sect].floorz) >> 1;
                 }
                 if (t[3] == 1) {
-                    LD_ACTOR_MODIFY(t[3])++;
+                    ld_actor_modified_slot(t[3])++;
                     sector[sect].ceilingstat ^= 1;
                     if (sprite[i].ang == 512) {
                         k = sector[sect].wallptr + sector[sect].wallnum;
@@ -1962,7 +1962,7 @@ void moveeffectors(void)
                         }
                     }
                 }
-                LD_ACTOR_MODIFY(t[2])++;
+                ld_actor_modified_slot(t[2])++;
                 if (t[2] > 7) {
                     if (t[3] != 2)
                         sector[sect].ceilingshade = 127;
@@ -2008,21 +2008,21 @@ void moveeffectors(void)
                     sprite[k].owner = i;
                     sprite[k].yvel = 0;
                     sprite[k].cstat = 0;
-                    LD_ACTOR_SCALAR(hittype[k][3]) = 0;
+                    ld_actor_set_scalar(hittype[k][3], 0);
                     sprite[k].shade = -8;
-                    LD_ACTOR_SCALAR(hittype[k][2]) = 0;
+                    ld_actor_set_scalar(hittype[k][2], 0);
                     const int32_t *actor = ld_con_actor_header(pic);
-                    LD_ACTOR_SCALAR(hittype[k][0]) = 0;
+                    ld_actor_set_scalar(hittype[k][0], 0);
                     if (actor != NULL) {
                         uint32_t header_word = (uint32_t)(actor - script);
                         sprite[k].extra = actor[0];
-                        LD_ACTOR_SCRIPT(hittype[k][4], header_word + 1);
-                        LD_ACTOR_SCRIPT(hittype[k][1], header_word + 2);
+                        ld_actor_from_script(hittype[k][4], header_word + 1);
+                        ld_actor_from_script(hittype[k][1], header_word + 2);
                         if (pic != 57)
                             sprite[k].hitag = actor[3];
                     } else {
-                        LD_ACTOR_SCALAR(hittype[k][4]) = 0;
-                        LD_ACTOR_SCALAR(hittype[k][1]) = 0;
+                        ld_actor_set_scalar(hittype[k][4], 0);
+                        ld_actor_set_scalar(hittype[k][1], 0);
                     }
                 }
             }
@@ -2033,21 +2033,21 @@ void moveeffectors(void)
                 sprite[i].xvel = 16;
                 if (t[4] == 1) {
                     if ((sprite[i].yvel >> 3) < t[3]) {
-                        LD_ACTOR_SCALAR(t[4]) = 0;
+                        ld_actor_set_scalar(t[4], 0);
                         break;
                     }
-                    LD_ACTOR_MODIFY(t[3])++;
+                    ld_actor_modified_slot(t[3])++;
                 }
                 if (t[4] == 2) {
-                    LD_ACTOR_MODIFY(t[3])--;
+                    ld_actor_modified_slot(t[3])--;
                     if (t[3] < 1)
-                        LD_ACTOR_SCALAR(t[4]) = 0;
+                        ld_actor_set_scalar(t[4], 0);
                 }
                 ms(i);
             }
             break;
         case 16:
-            LD_ACTOR_MODIFY(t[2]) += 32;
+            ld_actor_modified_slot(t[2]) += 32;
             if (sector[sect].floorz < sector[sect].ceilingz)
                 sprite[i].shade = 0;
             else if (sector[sect].ceilingz < t[3]) {
@@ -2088,7 +2088,7 @@ void moveeffectors(void)
                 }
                 if (t[1] == 0)
                     break;
-                LD_ACTOR_SCALAR(t[1]) = 0;
+                ld_actor_set_scalar(t[1], 0);
                 for (p = connecthead; p >= 0; p = connectpoint2[p])
                     if (ps[p].cursectnum == sect)
                         for (j = headspritestat[STAT_EFFECTOR]; j >= 0; j = nextspritestat[j])
@@ -2141,7 +2141,7 @@ void moveeffectors(void)
                 FTA(8);
                 for (l = headspritestat[STAT_EFFECTOR]; l >= 0; l = nextspritestat[l])
                     if ((sprite[l].lotag & 0x7fff) == 19 && sprite[l].hitag == sprite[i].hitag && hittype[l][0] == 0)
-                        LD_ACTOR_SCALAR(hittype[l][0]) = 1;
+                        ld_actor_set_scalar(hittype[l][0], 1);
             }
             break;
         case 20: {
@@ -2159,14 +2159,14 @@ void moveeffectors(void)
 
                 dx = (engineGetSineTable()[(sprite[i].ang + 512) & 2047] * sprite[i].xvel) >> 14;
                 dy = (engineGetSineTable()[sprite[i].ang & 2047] * sprite[i].xvel) >> 14;
-                LD_ACTOR_MODIFY(t[3]) += sprite[i].xvel;
+                ld_actor_modified_slot(t[3]) += sprite[i].xvel;
                 sprite[i].x += dx;
                 sprite[i].y += dy;
                 if (t[3] <= 0 || (t[3] >> 6) == (sprite[i].yvel >> 6)) {
                     sprite[i].x -= dx;
                     sprite[i].y -= dy;
                     setsprite(i, sprite[i].x, sprite[i].y, sprite[i].z);
-                    LD_ACTOR_SCALAR(t[0]) = 0;
+                    ld_actor_set_scalar(t[0], 0);
                     break;
                 }
                 for (j = headspritesect[sect]; j >= 0; j = nextspritesect[j])
@@ -2197,7 +2197,7 @@ void moveeffectors(void)
                 height = &sector[sect].floorz;
             if (t[0] == 1) {
                 sprite[i].xvel = ksgn(sprite[i].z - *height) * (sprite[i].yvel << 4);
-                LD_ACTOR_MODIFY(t[0])++;
+                ld_actor_modified_slot(t[0])++;
             }
             if (sector[sect].extra == 0) {
                 *height += sprite[i].xvel;
@@ -2214,7 +2214,7 @@ void moveeffectors(void)
                 if (getanimationgoal(ld_sector_ref(t[0], LD_WORLD_CEILING_Z)) >= 0)
                     sector[sect].ceilingz += synctics * sprite[i].yvel;
                 else
-                    LD_ACTOR_SCALAR(t[1]) = 0;
+                    ld_actor_set_scalar(t[1], 0);
             }
             break;
         case 23:
@@ -2235,7 +2235,7 @@ void moveeffectors(void)
                     l = msx[t[1] + (int32_t)x];
                     if (q < sector[l].floorz && (sector[l].lotag & 1)) {
                         q = sector[l].floorz;
-                        LD_ACTOR_SCALAR(t[2]) = (int32_t)l;
+                        ld_actor_set_scalar(t[2], (int32_t)l);
                     }
                 }
                 for (x = 0; x < t[0]; x++) {
@@ -2284,9 +2284,9 @@ void moveeffectors(void)
             break;
         case 25:
             if (sprite[i].ang)
-                LD_ACTOR_MODIFY(t[2]) += 64;
+                ld_actor_modified_slot(t[2]) += 64;
             if (ifhitsectors(i) >= 0) {
-                LD_ACTOR_MODIFY(t[3])++;
+                ld_actor_modified_slot(t[3])++;
                 if (t[3] == 4) {
                     deletesprite(i);
                     goto BOLT;
@@ -2352,27 +2352,27 @@ void moveeffectors(void)
             p = findplayer(i, &x);
             if (ps[p].health > 0) {
                 if (t[0] < 0) {
-                    LD_ACTOR_MODIFY(t[0])++;
+                    ld_actor_modified_slot(t[0])++;
                     ud.camerasprite = i;
                 } else if (recstat == 2 && ps[p].newowner == -1) {
                     if (cansee(sprite[i].x, sprite[i].y, sprite[i].z, sprite[i].sectnum, ps[p].posx, ps[p].posy, ps[p].posz, ps[p].cursectnum)) {
                         if (x < (unsigned)sprite[i].hitag) {
-                            LD_ACTOR_SCALAR(t[0]) = 999;
+                            ld_actor_set_scalar(t[0], 999);
                             ud.camerasprite = i;
                             sprite[i].ang = getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y);
                             sprite[i].yvel = 100 + ((sprite[i].z - ps[p].posz) / 257);
                         } else if (t[0] == 999) {
                             if (ud.camerasprite == i)
-                                LD_ACTOR_SCALAR(t[0]) = 0;
+                                ld_actor_set_scalar(t[0], 0);
                             else
-                                LD_ACTOR_SCALAR(t[0]) = -20;
+                                ld_actor_set_scalar(t[0], -20);
                             ud.camerasprite = i;
                         }
                     } else if (t[0] == 999) {
                         if (ud.camerasprite == i)
-                            LD_ACTOR_SCALAR(t[0]) = 0;
+                            ld_actor_set_scalar(t[0], 0);
                         else
-                            LD_ACTOR_SCALAR(t[0]) = -20;
+                            ld_actor_set_scalar(t[0], -20);
                         ud.camerasprite = i;
                     }
                 }
@@ -2393,7 +2393,7 @@ void moveeffectors(void)
             if (t[0] == 0)
                 lotsofglass(i, 15);
             if (t[0] < t[1])
-                LD_ACTOR_MODIFY(t[0])++;
+                ld_actor_modified_slot(t[0])++;
             else {
                 cstat = wall[t[2]].cstat;
                 wall[t[2]].cstat = cstat & (128 + 32 + 8 + 4 + 2);
@@ -2412,7 +2412,7 @@ void moveeffectors(void)
 
             wall[t[2]].overpicnum = 790 + frames[t[0]];
             wall[wall[t[2]].nextwall].overpicnum = 790 + frames[t[0] + 2];
-            LD_ACTOR_MODIFY(t[0])++;
+            ld_actor_modified_slot(t[0])++;
             if (t[0] > 9) {
                 deletesprite(i);
                 goto BOLT;

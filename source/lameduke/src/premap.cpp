@@ -68,22 +68,22 @@ void spawn(int32_t j, short pn)
     } else {
         i = pn;
         s = sprite[i].picnum;
-        LD_ACTOR_SCALAR(hittype[i][3]) = 0;
-        LD_ACTOR_SCALAR(hittype[i][2]) = 0;
-        LD_ACTOR_SCALAR(hittype[i][0]) = 0;
+        ld_actor_set_scalar(hittype[i][3], 0);
+        ld_actor_set_scalar(hittype[i][2], 0);
+        ld_actor_set_scalar(hittype[i][0], 0);
         if (s >= 265 && s <= 269)
             s = 265;
         const int32_t *actor_header = ld_con_actor_header(s);
         if (actor_header) {
             uint32_t header_word = (uint32_t)(actor_header - script);
             sprite[i].extra = actor_header[0];
-            LD_ACTOR_SCRIPT(hittype[i][4], header_word + 1);
-            LD_ACTOR_SCRIPT(hittype[i][1], header_word + 2);
+            ld_actor_from_script(hittype[i][4], header_word + 1);
+            ld_actor_from_script(hittype[i][1], header_word + 2);
             if (s != 57)
                 sprite[i].hitag = actor_header[3];
         } else {
-            LD_ACTOR_SCALAR(hittype[i][4]) = 0;
-            LD_ACTOR_SCALAR(hittype[i][1]) = 0;
+            ld_actor_set_scalar(hittype[i][4], 0);
+            ld_actor_set_scalar(hittype[i][1], 0);
         }
     }
     sect = sprite[i].sectnum;
@@ -100,7 +100,7 @@ void spawn(int32_t j, short pn)
                 short p = sprite[j].yvel;
 
                 a = (short)(ps[p].ang - (krand() & 0x3F));
-                LD_ACTOR_SCALAR(hittype[i][0]) = krand() & 1;
+                ld_actor_set_scalar(hittype[i][0], krand() & 1);
                 sprite[i].x = sprite[j].x + (engineGetSineTable()[(a + 512) & 2047] >> 6);
                 sprite[i].y = sprite[j].y + (engineGetSineTable()[a & 2047] >> 6);
                 sprite[i].z = sprite[j].z - 32 * ps[p].horiz + 4608;
@@ -188,7 +188,7 @@ void spawn(int32_t j, short pn)
         sprite[i].cstat |= 0x40;
         sprite[i].picnum += 2;
         sprite[i].z = sector[sect].ceilingz + 12288;
-        LD_ACTOR_SCALAR(hittype[i][4]) = (int32_t)tempwallptr;
+        ld_actor_set_scalar(hittype[i][4], (int32_t)tempwallptr);
         msx[tempwallptr] = sprite[i].x;
         msy[tempwallptr] = sprite[i].y;
         msx[tempwallptr + 2] = sprite[i].z;
@@ -201,7 +201,7 @@ void spawn(int32_t j, short pn)
                 sprite[s].x = sprite[i].x;
                 sprite[s].y = sprite[i].y;
                 sprite[s].z = sprite[i].z;
-                LD_ACTOR_SCALAR(hittype[i][1]) = sprite[s].sectnum;
+                ld_actor_set_scalar(hittype[i][1], sprite[s].sectnum);
                 sprite[s].shade = sprite[i].shade;
                 msy[tempwallptr + 2] = s;
                 setsprite(s, sprite[s].x, sprite[s].y, sprite[s].z);
@@ -221,13 +221,13 @@ void spawn(int32_t j, short pn)
     case 960:
         sprite[i].xrepeat = 16;
         sprite[i].yrepeat = 0;
-        LD_ACTOR_SCALAR(hittype[i][1]) = krand() & 0x1F;
+        ld_actor_set_scalar(hittype[i][1], krand() & 0x1F);
         sprite[i].z = sector[sect].ceilingz + 2048;
         changespritestat(i, STAT_ZOMBIEACTOR);
         break;
     case 962:
         sprite[i].z = sector[sect].ceilingz + 6144;
-        LD_ACTOR_SCALAR(hittype[i][0]) = 3;
+        ld_actor_set_scalar(hittype[i][0], 3);
         /* fall through */
     case 961:
         show2dsprite[i >> 3] |= 1 << (i & 7);
@@ -238,8 +238,8 @@ void spawn(int32_t j, short pn)
         changespritestat(i, STAT_ZOMBIEACTOR);
         break;
     case 305:
-        LD_ACTOR_SCALAR(hittype[i][0]) = sprite[i].xrepeat;
-        LD_ACTOR_SCALAR(hittype[i][1]) = sprite[i].yrepeat;
+        ld_actor_set_scalar(hittype[i][0], sprite[i].xrepeat);
+        ld_actor_set_scalar(hittype[i][1], sprite[i].yrepeat);
         /* fall through */
     case 32: case 51: case 216:
         sprite[i].xrepeat = sprite[i].yrepeat = 0;
@@ -288,7 +288,7 @@ void spawn(int32_t j, short pn)
     case 931:
         show2dsprite[i >> 3] |= 1 << (i & 7);
         sprite[i].xrepeat = sprite[i].yrepeat = 32;
-        LD_ACTOR_SCALAR(hittype[i][3]) = sector[sect].ceilingz;
+        ld_actor_set_scalar(hittype[i][3], sector[sect].ceilingz);
         sprite[i].z = hittype[i][3] + 10752;
         sprite[i].cstat |= 9;
         ps[0].max_actors_killed++;
@@ -297,7 +297,7 @@ void spawn(int32_t j, short pn)
     case 930:
         show2dsprite[i >> 3] |= 1 << (i & 7);
         sprite[i].xrepeat = sprite[i].yrepeat = 32;
-        LD_ACTOR_SCALAR(hittype[i][3]) = sector[sect].floorz;
+        ld_actor_set_scalar(hittype[i][3], sector[sect].floorz);
         sprite[i].z = hittype[i][3] + 3072;
         sprite[i].cstat |= 1;
         ps[0].max_actors_killed++;
@@ -331,12 +331,12 @@ void spawn(int32_t j, short pn)
                 sprite[i].xrepeat = sprite[i].yrepeat = 64;
             break;
         case 12:
-            LD_ACTOR_SCALAR(hittype[i][1]) = sector[sect].floorshade;
-            LD_ACTOR_SCALAR(hittype[i][2]) = sector[sect].ceilingshade;
+            ld_actor_set_scalar(hittype[i][1], sector[sect].floorshade);
+            ld_actor_set_scalar(hittype[i][2], sector[sect].ceilingshade);
             break;
         case 13:
-            LD_ACTOR_SCALAR(hittype[i][0]) = sector[sect].ceilingz;
-            LD_ACTOR_SCALAR(hittype[i][1]) = sector[sect].floorz;
+            ld_actor_set_scalar(hittype[i][0], sector[sect].ceilingz);
+            ld_actor_set_scalar(hittype[i][1], sector[sect].floorz);
             if (klabs(hittype[i][0] - sprite[i].z) < klabs(hittype[i][1] - sprite[i].z))
                 sprite[i].owner = 1;
             else
@@ -350,10 +350,10 @@ void spawn(int32_t j, short pn)
                 sector[sect].ceilingz = sector[sect].floorz = sprite[i].z;
             if (sector[sect].ceilingstat & 1) {
                 sector[sect].ceilingstat ^= 1;
-                LD_ACTOR_SCALAR(hittype[i][3]) = 1;
+                ld_actor_set_scalar(hittype[i][3], 1);
                 if (!sprite[i].owner && sprite[i].ang == 512) {
                     sector[sect].ceilingstat ^= 1;
-                    LD_ACTOR_SCALAR(hittype[i][3]) = 0;
+                    ld_actor_set_scalar(hittype[i][3], 0);
                 }
                 sector[sect].ceilingshade = sector[sect].floorshade;
                 if (sprite[i].ang == 512) {
@@ -372,11 +372,11 @@ void spawn(int32_t j, short pn)
             }
             break;
         case 17:
-            LD_ACTOR_SCALAR(hittype[i][2]) = sector[sect].floorz;
+            ld_actor_set_scalar(hittype[i][2], sector[sect].floorz);
             j = nextsectorneighborz(sect, sector[sect].floorz, -1, -1);
-            LD_ACTOR_SCALAR(hittype[i][3]) = sector[j].ceilingz;
+            ld_actor_set_scalar(hittype[i][3], sector[j].ceilingz);
             j = nextsectorneighborz(sect, sector[sect].ceilingz, 1, 1);
-            LD_ACTOR_SCALAR(hittype[i][4]) = sector[j].floorz;
+            ld_actor_set_scalar(hittype[i][4], sector[j].floorz);
             break;
         case 24:
             sprite[i].yvel <<= 1;
@@ -385,12 +385,12 @@ void spawn(int32_t j, short pn)
         case 23:
             sprite[i].xrepeat = sprite[i].yrepeat = 64;
             sprite[i].shade = 0;
-            LD_ACTOR_SCALAR(hittype[i][1]) = (int32_t)tempwallptr;
+            ld_actor_set_scalar(hittype[i][1], (int32_t)tempwallptr);
             for (s = 0; s < numsectors; s++)
                 if (sector[s].hitag == sprite[i].hitag) {
                     msx[tempwallptr] = s;
                     tempwallptr++;
-                    LD_ACTOR_MODIFY(hittype[i][0])++;
+                    ld_actor_modified_slot(hittype[i][0])++;
                 }
             break;
         case 20: {
@@ -410,7 +410,7 @@ void spawn(int32_t j, short pn)
                 }
             }
             q = 0x7fffffff;
-            LD_ACTOR_SCALAR(hittype[i][1]) = clostest;
+            ld_actor_set_scalar(hittype[i][1], clostest);
             for (s = startwall; s < endwall; s++) {
                 x = wall[s].x;
                 y = wall[s].y;
@@ -420,11 +420,11 @@ void spawn(int32_t j, short pn)
                     clostest = s;
                 }
             }
-            LD_ACTOR_SCALAR(hittype[i][2]) = clostest;
+            ld_actor_set_scalar(hittype[i][2], clostest);
         }
             break;
         case 3:
-            LD_ACTOR_SCALAR(hittype[i][3]) = sector[sect].floorshade;
+            ld_actor_set_scalar(hittype[i][3], sector[sect].floorshade);
             sector[sect].floorshade = sprite[i].shade;
             sector[sect].ceilingshade = sprite[i].shade;
             sprite[i].owner = sector[sect].ceilingpal << 8;
@@ -436,42 +436,42 @@ void spawn(int32_t j, short pn)
                     wall[s].shade = sprite[i].shade;
             break;
         case 4:
-            LD_ACTOR_SCALAR(hittype[i][2]) = sector[sect].floorshade;
+            ld_actor_set_scalar(hittype[i][2], sector[sect].floorshade);
             startwall = sector[sect].wallptr;
             endwall = startwall + sector[sect].wallnum;
             sprite[i].owner = sector[sect].ceilingpal << 8;
             sprite[i].owner |= sector[sect].floorpal;
             for (s = startwall; s < endwall; s++)
                 if (wall[s].shade > hittype[i][3])
-                    LD_ACTOR_SCALAR(hittype[i][3]) = wall[s].shade;
+                    ld_actor_set_scalar(hittype[i][3], wall[s].shade);
             break;
         case 9:
             if ((sector[sect].lotag & 32767) && klabs(sector[sect].ceilingz - sprite[i].z) > 1024)
                 sector[sect].lotag |= 32768;
             /* fall through */
         case 8:
-            LD_ACTOR_SCALAR(hittype[i][0]) = sector[sect].floorshade;
-            LD_ACTOR_SCALAR(hittype[i][1]) = sector[sect].ceilingshade;
+            ld_actor_set_scalar(hittype[i][0], sector[sect].floorshade);
+            ld_actor_set_scalar(hittype[i][1], sector[sect].ceilingshade);
             startwall = sector[sect].wallptr;
             endwall = startwall + sector[sect].wallnum;
             for (s = startwall; s < endwall; s++)
                 if (wall[s].shade > hittype[i][2])
-                    LD_ACTOR_SCALAR(hittype[i][2]) = wall[s].shade;
-            LD_ACTOR_SCALAR(hittype[i][3]) = (sprite[i].yvel >> 8) + 2;
+                    ld_actor_set_scalar(hittype[i][2], wall[s].shade);
+            ld_actor_set_scalar(hittype[i][3], (sprite[i].yvel >> 8) + 2);
             if (hittype[i][3] < 8)
-                LD_ACTOR_SCALAR(hittype[i][3]) = 1;
-            LD_ACTOR_SCALAR(hittype[i][3]) = 8; /* Final shade step in the executable. */
+                ld_actor_set_scalar(hittype[i][3], 1);
+            ld_actor_set_scalar(hittype[i][3], 8); /* Final shade step in the executable. */
             break;
         case 11:
             if (sprite[i].ang > 1024)
-                LD_ACTOR_SCALAR(hittype[i][3]) = 2;
+                ld_actor_set_scalar(hittype[i][3], 2);
             else
-                LD_ACTOR_SCALAR(hittype[i][3]) = -2;
+                ld_actor_set_scalar(hittype[i][3], -2);
             /* fall through */
         case 0: case 2: case 5: case 6: case 14: case 15: case 16: case 25: case 26:
             startwall = sector[sect].wallptr;
             endwall = startwall + sector[sect].wallnum - 1;
-            LD_ACTOR_SCALAR(hittype[i][1]) = (int32_t)tempwallptr;
+            ld_actor_set_scalar(hittype[i][1], (int32_t)tempwallptr);
             for (s = startwall; s <= endwall; s++) {
                 msx[tempwallptr] = wall[s].x - sprite[i].x;
                 msy[tempwallptr] = wall[s].y - sprite[i].y;
@@ -493,19 +493,19 @@ void spawn(int32_t j, short pn)
                         sector[s].floorstat |= 64;
                     }
                 }
-                LD_ACTOR_SCALAR(hittype[i][0]) = s;
-                LD_ACTOR_SCALAR(hittype[i][3]) = sprite[i].hitag;
+                ld_actor_set_scalar(hittype[i][0], s);
+                ld_actor_set_scalar(hittype[i][3], sprite[i].hitag);
                 sprite[i].owner = -1;
             }
             if (sprite[i].lotag == 16)
-                LD_ACTOR_SCALAR(hittype[i][3]) = sector[sect].ceilingz;
+                ld_actor_set_scalar(hittype[i][3], sector[sect].ceilingz);
             if (sprite[i].lotag == 25) {
-                LD_ACTOR_SCALAR(hittype[i][4]) = sector[sect].ceilingz;
+                ld_actor_set_scalar(hittype[i][4], sector[sect].ceilingz);
                 sector[sect].ceilingz = sprite[i].z;
             }
             if (sprite[i].lotag == 26) {
-                LD_ACTOR_SCALAR(hittype[i][3]) = sprite[i].x;
-                LD_ACTOR_SCALAR(hittype[i][4]) = sprite[i].y;
+                ld_actor_set_scalar(hittype[i][3], sprite[i].x);
+                ld_actor_set_scalar(hittype[i][4], sprite[i].y);
                 if (sprite[i].shade == sector[sect].floorshade)
                     sprite[i].zvel = -256;
                 else

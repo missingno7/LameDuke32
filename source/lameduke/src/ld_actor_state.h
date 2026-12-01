@@ -9,17 +9,16 @@ enum { LD_ACTOR_ROWS = 4096, LD_ACTOR_CELLS = 5,
 ld_con_value ld_actor_modified_type(ld_con_value previous);
 int ld_actor_observe_value(ld_con_value type, uint32_t bits, ld_con_value *out);
 
-/* Fixed-width actor cells. A reference cell holds the same 32 bits as the CON
- * word it was copied from; its identity is the provenance tag below. The
- * lvalue helpers change identity alongside the original operation and never
- * classify raw integers by range. */
+// Actor cells store 32-bit DOS values. Their separate CON tags distinguish
+// numbers, script references and arithmetic results even when the bits match.
 extern int32_t hittype[LD_ACTOR_ROWS][LD_ACTOR_CELLS];
 enum { LD_ACTOR_ACTION_WORDS = 5, LD_ACTOR_MOVE_WORDS = 2 };
-int32_t *ld_actor_scalar_slot(int32_t *slot);
-int32_t *ld_actor_modified_slot(int32_t *slot);
-int32_t ld_actor_copy_cell(int32_t *destination, const int32_t *source);
-/* Copy script word `word_index` (bits and compiler identity) into a cell. */
-int32_t ld_actor_from_script(int32_t *destination, uint32_t word_index);
+void ld_actor_set_scalar(int32_t &slot, int32_t value);
+// Arithmetic on a reference changes its tag to an address expression.
+int32_t &ld_actor_modified_slot(int32_t &slot);
+// Copy both the value and the tag, including when a slot is reused.
+void ld_actor_copy_cell(int32_t &destination, const int32_t &source);
+void ld_actor_from_script(int32_t &destination, uint32_t word_index);
 /* Dereference an action/move cell. Returns the script words for a tagged
  * reference whose full span fits, else NULL. Scalar zero is the historical
  * null. Any other value (address-like scalar, expression,
@@ -40,8 +39,4 @@ int ld_actor_observe_cell(unsigned row, unsigned cell, ld_con_value *out);
  * flat_index identifies the first offending row*5+cell. */
 int ld_actor_validate(unsigned *flat_index);
 
-#define LD_ACTOR_SCALAR(cell) (*ld_actor_scalar_slot(&(cell)))
-#define LD_ACTOR_MODIFY(cell) (*ld_actor_modified_slot(&(cell)))
-#define LD_ACTOR_COPY(destination, source) ld_actor_copy_cell(&(destination), &(source))
-#define LD_ACTOR_SCRIPT(destination, source) ld_actor_from_script(&(destination), (source))
 #endif

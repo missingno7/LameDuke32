@@ -21,40 +21,38 @@ static unsigned cell_index(const int32_t *slot)
     return (unsigned)(offset/sizeof(int32_t));
 }
 
-int32_t *ld_actor_scalar_slot(int32_t *slot)
+void ld_actor_set_scalar(int32_t &slot, int32_t value)
 {
-    cell_types[cell_index(slot)] = scalar_type;
-    return slot;
+    cell_types[cell_index(&slot)] = scalar_type;
+    slot = value;
 }
 
-int32_t *ld_actor_modified_slot(int32_t *slot)
+int32_t &ld_actor_modified_slot(int32_t &slot)
 {
-    unsigned index = cell_index(slot);
+    unsigned index = cell_index(&slot);
     cell_types[index] = ld_actor_modified_type(cell_types[index]);
     return slot;
 }
 
-int32_t ld_actor_copy_cell(int32_t *destination, const int32_t *source)
+void ld_actor_copy_cell(int32_t &destination, const int32_t &source)
 {
-    unsigned to = cell_index(destination), from = cell_index(source);
-    int32_t value = *source;
+    unsigned const to = cell_index(&destination), from = cell_index(&source);
+    int32_t const value = source;
     cell_types[to] = cell_types[from];
-    *destination = value;
-    return value;
+    destination = value;
 }
 
-int32_t ld_actor_from_script(int32_t *destination, uint32_t word)
+void ld_actor_from_script(int32_t &destination, uint32_t word)
 {
-    unsigned index = cell_index(destination);
+    unsigned const index = cell_index(&destination);
     ld_con_value observation;
     if (word >= LD_CON_SCRIPT_WORDS)
         ld_fatal("actor-cell source is outside the script buffer");
     if (ld_con_observe_script_word(word, &observation) == LD_CON_OBSERVATION_INVALID)
         ld_fatal("actor-cell source has inconsistent CON metadata");
-    int32_t value = script[word];
+    int32_t const value = script[word];
     cell_types[index] = ld_con_compiled_metadata()->words[word];
-    *destination = value;
-    return value;
+    destination = value;
 }
 
 const int32_t *ld_actor_script_span(unsigned row, unsigned cell, uint32_t words)
