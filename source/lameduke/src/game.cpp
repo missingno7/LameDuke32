@@ -1252,6 +1252,8 @@ void record(short snum)
 /* Water and teleporter pairs (status 9); domovethings writes the same walk out. */
 
 /* Advance the whole game by one tick. Duke Nukem 3D 1.5 keeps the name (Ken's movethings). */
+void ld_check_world_extensions();
+
 void domovethings(void)
 {
     short i;
@@ -1284,6 +1286,7 @@ void domovethings(void)
         movefx();
     }
     synctics = 0;
+    ld_check_world_extensions();
 }
 
 namespace
