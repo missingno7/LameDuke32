@@ -12712,7 +12712,7 @@ static int32_t saveEarlyBoard(const char *filename, const vec3_t *dapos, int16_t
         auto const &s = sector[i];
         auto const &v5 = v5board.sectors[i];
         sectortypev5 const record = {
-            B_LITTLE16(s.wallptr), B_LITTLE16(s.wallnum),
+            B_LITTLE16(uint16_t(s.wallptr)), B_LITTLE16(uint16_t(s.wallnum)),
             B_LITTLE16(s.ceilingpicnum), B_LITTLE16(s.floorpicnum),
             B_LITTLE16(v5.ceilingheinum), B_LITTLE16(v5.floorheinum),
             B_LITTLE32(s.ceilingz), B_LITTLE32(s.floorz), s.ceilingshade, s.floorshade,

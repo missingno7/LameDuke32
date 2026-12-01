@@ -2,7 +2,7 @@
 #include "engine_1994.h"
 
 #ifndef _WIN32
-# include <filesystem>
+# include <sys/stat.h>
 #endif
 
 #include "global.h"
@@ -27,12 +27,16 @@ static int make_directories(const char *path)
     CreateDirectoryA(copy, NULL);
     return 0;
 #else
-    std::error_code error;
-    std::filesystem::create_directories(path, error);
-    if (!error)
-        return 0;
-    errno = error.value();
-    return -1;
+    char copy[4096];
+    snprintf(copy, sizeof(copy), "%s", path);
+    for (size_t i = 1; copy[i]; ++i) {
+        if (copy[i] == '/') {
+            copy[i] = 0;
+            mkdir(copy, 0755);
+            copy[i] = '/';
+        }
+    }
+    return mkdir(copy, 0755) == 0 || errno == EEXIST ? 0 : -1;
 #endif
 }
 

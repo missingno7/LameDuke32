@@ -4,7 +4,9 @@
 #include "vfs.h"
 
 #ifndef _WIN32
-# include <filesystem>
+# include <limits.h>
+# include <string>
+# include <unistd.h>
 #endif
 
 namespace lameduke
@@ -15,16 +17,31 @@ bool absolutePath(const char *path, char *result, size_t size)
     auto const length = GetFullPathNameA(path, size, result, nullptr);
     return length && length < size;
 #else
-    std::error_code error;
-    auto const absolute = std::filesystem::absolute(path, error);
-    if (error)
-        return false;
-    // Resolve existing ancestors even when the profile or output is new.
-    auto const canonical = std::filesystem::weakly_canonical(absolute, error);
-    if (error || canonical.native().size() >= size)
-        return false;
-    Bstrcpy(result, canonical.c_str());
-    return true;
+    std::string absolute = path;
+    if (absolute.empty() || absolute[0] != '/')
+    {
+        char cwd[PATH_MAX];
+        if (!getcwd(cwd, sizeof(cwd)))
+            return false;
+        absolute = std::string(cwd) + "/" + absolute;
+    }
+    // Resolve the longest existing ancestor, so a new profile or output path works too.
+    for (size_t cut = absolute.size();;)
+    {
+        char resolved[PATH_MAX];
+        if (realpath(absolute.substr(0, cut).c_str(), resolved))
+        {
+            std::string const canonical = resolved + absolute.substr(cut);
+            if (canonical.size() >= size)
+                return false;
+            Bstrcpy(result, canonical.c_str());
+            return true;
+        }
+        size_t const slash = cut ? absolute.rfind('/', cut - 1) : std::string::npos;
+        if (slash == std::string::npos || slash == 0)
+            return false;
+        cut = slash;
+    }
 #endif
 }
 

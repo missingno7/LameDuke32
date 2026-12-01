@@ -1259,10 +1259,6 @@ lameduke_game_deps := audiolib mact
 lameduke_game_nobundle := 1
 lameduke_cflags := -fwrapv -Wno-write-strings -Wno-unused-variable -Wno-unknown-pragmas
 
-ifeq ($(PLATFORM),LINUX)
-    $(lameduke_obj)/content.$o $(lameduke_obj)/paths.$o: lameduke_cflags += -std=gnu++17
-endif
-
 lameduke_editor_objs := \
     astub.cpp \
     content.cpp \
