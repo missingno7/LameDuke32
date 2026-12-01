@@ -1,0 +1,21 @@
+texture 990 {
+    pal 0 { file "wall.png" }
+    pal 4 { file "wall-alt.png" }
+}
+
+texture 57 {
+    pal 0 { file "signal.png" alphacut 0.5 }
+}
+
+voxel "beacon.kvx" { tile 959 scale 2.5 }
+
+skybox {
+    tile 89
+    pal 0
+    front "sky.png"
+    right "sky.png"
+    back "sky.png"
+    left "sky.png"
+    top "sky-top.png"
+    bottom "sky-bottom.png"
+}

@@ -18,6 +18,17 @@
 #define MAXARTFILES_TOTAL 220
 #define MAXCLIPDIST 1024
 
+static inline bool tileIsDynamic_19941230(int tile)
+{
+    return enginecompatibilitymode == ENGINE_19941230 && (tile == 49 || tile == 570 || tile == 1408);
+}
+
+// The game writes the ring/camera tiles and uses 572 as a reflection mask.
+static inline bool tileIsEffect_19941230(int tile)
+{
+    return tileIsDynamic_19941230(tile) || (enginecompatibilitymode == ENGINE_19941230 && tile == 572);
+}
+
 // The v5 raster indexes the first 4096 bytes of each tile as a 64 by 64 grid.
 static inline bool validHeightmapTiles_19941230(int sectnum)
 {

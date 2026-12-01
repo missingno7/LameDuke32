@@ -129,6 +129,7 @@ static void PopulateForm(int32_t pgs)
 
     if (pgs & POPULATE_CONFIG)
     {
+        Button_SetCheck(GetDlgItem(pages[TAB_CONFIG], IDCAUTOLOAD), (!settings.shared.noautoload ? BST_CHECKED : BST_UNCHECKED));
         Button_SetCheck(GetDlgItem(pages[TAB_CONFIG], IDCALWAYSSHOW), (settings.shared.forcesetup ? BST_CHECKED : BST_UNCHECKED));
 
         HWND hwnd = GetDlgItem(pages[TAB_CONFIG], IDCINPUT);
@@ -244,6 +245,9 @@ static INT_PTR CALLBACK ConfigPageProc(HWND hwndDlg, UINT uMsg, WPARAM wParam, L
                     settings.shared.bpp  = validmode[i].bpp;
                 }
             }
+            return TRUE;
+        case IDCAUTOLOAD:
+            settings.shared.noautoload = IsDlgButtonChecked(hwndDlg, IDCAUTOLOAD) != BST_CHECKED;
             return TRUE;
         case IDCALWAYSSHOW:
             settings.shared.forcesetup = IsDlgButtonChecked(hwndDlg, IDCALWAYSSHOW) == BST_CHECKED;

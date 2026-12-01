@@ -249,7 +249,7 @@ static void Defs_ApplyPaletteToTileBuffer(int32_t const tsiz, int32_t const pal)
 
 static int32_t Defs_ImportTileFromTexture(char const * const fn, int32_t const tile, int32_t const alphacut, int32_t istexture)
 {
-    if (check_file_exist(fn))
+    if (tileIsEffect_19941230(tile) || check_file_exist(fn))
         return -1;
 
     int32_t xsiz = 0, ysiz = 0;
@@ -804,6 +804,13 @@ static int32_t defsparser(scriptfile *script)
             if (scriptfile_getsymbol(script,&tile)) break;
             if (check_tile("setuptile", tile, script, cmdtokptr))
                 break;
+            if (tileIsEffect_19941230(tile))
+            {
+                for (int i = 0; i < 4; ++i)
+                    if (scriptfile_getsymbol(script, &tmp))
+                        break;
+                break;
+            }
             if (scriptfile_getsymbol(script,&tmp)) break;  // XXX
             h_xsize[tile] = tmp;
             if (scriptfile_getsymbol(script,&tmp)) break;
@@ -830,6 +837,8 @@ static int32_t defsparser(scriptfile *script)
 
             for (i=tile1; i<=tile2; i++)
             {
+                if (tileIsEffect_19941230(i))
+                    continue;
                 h_xsize[i] = xsiz;
                 h_ysize[i] = ysiz;
                 h_xoffs[i] = xoffs;
@@ -847,7 +856,7 @@ static int32_t defsparser(scriptfile *script)
             if (scriptfile_getsymbol(script,&spd)) break;
             if (scriptfile_getsymbol(script,&type)) break;
 
-            if (check_tile("animtilerange", tile1, script, cmdtokptr))
+            if (check_tile("animtilerange", tile1, script, cmdtokptr) || tileIsEffect_19941230(tile1))
                 break;
             if (check_tile("animtilerange", tile2, script, cmdtokptr))
                 break;
@@ -977,7 +986,7 @@ static int32_t defsparser(scriptfile *script)
                 break;
             }
 
-            if (matcher.is_different("tilefromtexture", tile))
+            if (tileIsEffect_19941230(tile) || matcher.is_different("tilefromtexture", tile))
                 break;
 
             if (!fn)
@@ -1120,7 +1129,7 @@ static int32_t defsparser(scriptfile *script)
                 }
             }
 
-            if (check_tile("copytile", tile, script, cmdtokptr))
+            if (check_tile("copytile", tile, script, cmdtokptr) || tileIsEffect_19941230(tile))
                 break;
 
             if (havetile)
@@ -1179,7 +1188,7 @@ static int32_t defsparser(scriptfile *script)
             if (scriptfile_getsymbol(script,&xsiz)) break;
             if (scriptfile_getsymbol(script,&ysiz)) break;
 
-            if (check_tile("dummytile", tile, script, cmdtokptr))
+            if (check_tile("dummytile", tile, script, cmdtokptr) || tileIsEffect_19941230(tile))
                 break;
 
             if ((int16_t) xsiz == 0 || (int16_t) ysiz == 0)
@@ -1215,12 +1224,15 @@ static int32_t defsparser(scriptfile *script)
             if ((int16_t) xsiz == 0 || (int16_t) ysiz == 0)
             {
                 for (i=tile1; i<=tile2; i++)
-                    tileDelete(i);
+                    if (!tileIsEffect_19941230(i))
+                        tileDelete(i);
                 break;
             }
 
             for (i=tile1; i<=tile2; i++)
             {
+                if (tileIsEffect_19941230(i))
+                    continue;
                 tileSetSize(i, xsiz, ysiz);
                 Bmemset(&picanm[i], 0, sizeof(picanm_t));
                 tileSetupDummy(i);
@@ -1235,7 +1247,7 @@ static int32_t defsparser(scriptfile *script)
 
             if (scriptfile_getsymbol(script,&tile)) break;
 
-            if (check_tile("undefinetile", tile, script, cmdtokptr))
+            if (check_tile("undefinetile", tile, script, cmdtokptr) || tileIsEffect_19941230(tile))
                 break;
 
             tileDelete(tile);
@@ -1253,7 +1265,8 @@ static int32_t defsparser(scriptfile *script)
                 break;
 
             for (bssize_t i = tile1; i <= tile2; i++)
-                tileDelete(i);
+                if (!tileIsEffect_19941230(i))
+                    tileDelete(i);
 
             break;
         }
@@ -1470,7 +1483,8 @@ static int32_t defsparser(scriptfile *script)
             }
 
             for (tilex = ftilenume; tilex <= ltilenume; tilex++)
-                tiletovox[tilex] = lastvoxid;
+                if (!tileIsEffect_19941230(tilex))
+                    tiletovox[tilex] = lastvoxid;
         }
         break;
 
@@ -2014,7 +2028,7 @@ static int32_t defsparser(scriptfile *script)
                     if (check_tile("voxel", tilex, script, voxeltokptr))
                         break;
 
-                    if (matcher.is_different("voxel", tilex))
+                    if (tileIsEffect_19941230(tilex) || matcher.is_different("voxel", tilex))
                         break;
 
                     tiletovox[tilex] = lastvoxid;
@@ -2033,7 +2047,7 @@ static int32_t defsparser(scriptfile *script)
 
                     for (tilex=tile0; tilex<=tile1; tilex++)
                     {
-                        if (matcher.is_different("voxel", tilex))
+                        if (tileIsEffect_19941230(tilex) || matcher.is_different("voxel", tilex))
                             continue;
 
                         tiletovox[tilex] = lastvoxid;
@@ -2493,6 +2507,7 @@ static int32_t defsparser(scriptfile *script)
                     }
 
                     if (EDUKE32_PREDICT_FALSE((unsigned)tile >= MAXUSERTILES)) break;	// message is printed later
+                    if (tileIsEffect_19941230(tile)) break;
                     if (EDUKE32_PREDICT_FALSE((unsigned)pal >= MAXPALOOKUPS - RESERVEDPALS))
                     {
                         LOG_F(ERROR, "%s:%d: texture: missing or invalid palette index", script->filename, scriptfile_getlinum(script,paltokptr));

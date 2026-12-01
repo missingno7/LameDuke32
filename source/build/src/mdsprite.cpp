@@ -323,6 +323,7 @@ int32_t md_defineframe(int32_t modelid, const char *framename, int32_t tilenume,
     if ((uint32_t)modelid >= (uint32_t)nextmodelid) return -1;
     if ((uint32_t)tilenume >= (uint32_t)MAXTILES) return -2;
     if (!framename) return -3;
+    if (tileIsEffect_19941230(tilenume)) return 0;
 
     tilenume=addtileP(modelid,tilenume,pal);
     m = (md2model_t *)models[modelid];
@@ -531,6 +532,7 @@ int32_t md_definehud(int32_t modelid, int32_t tilex, vec3f_t add, int32_t angadd
 
     if ((uint32_t)modelid >= (uint32_t)nextmodelid) return -1;
     if ((uint32_t)tilex >= (uint32_t)MAXTILES) return -2;
+    if (tileIsEffect_19941230(tilex)) return 0;
 
     tile2model[tilex].hudmem[(flags>>2)&1] = (hudtyp *)Xmalloc(sizeof(hudtyp));
 

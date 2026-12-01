@@ -298,11 +298,6 @@ static inline int32_t gltexmayhavealpha(int32_t dapicnum, int32_t dapalnum)
 }
 #endif
 
-static bool polymost_isLameDukeDynamicTile(int tile)
-{
-    return enginecompatibilitymode == ENGINE_19941230 && (tile == 49 || tile == 570 || tile == 1408);
-}
-
 void gltexinvalidate(int32_t dapicnum, int32_t dapalnum, int32_t dameth)
 {
     const int32_t pic = (dapicnum&(GLTEXCACHEADSIZ-1));
@@ -310,7 +305,7 @@ void gltexinvalidate(int32_t dapicnum, int32_t dapalnum, int32_t dameth)
     for (pthtyp *pth=texcache.list[pic]; pth; pth=pth->next)
         if (pth->picnum == dapicnum &&
             (pth->palnum == dapalnum ||
-             ((pth->flags & PTH_INDEXED) && polymost_isLameDukeDynamicTile(dapicnum))) &&
+             ((pth->flags & PTH_INDEXED) && tileIsDynamic_19941230(dapicnum))) &&
             (pth->flags & PTH_CLAMPED) == TO_PTH_CLAMPED(dameth))
         {
             pth->flags |= PTH_INVALIDATED;
@@ -2179,7 +2174,7 @@ void gloadtile_art(int32_t dapic, int32_t dapal, int32_t tintpalnum, int32_t das
     char hasalpha = 0, hasfullbright = 0;
     char npoty = 0;
 
-    bool const dynamic = polymost_isLameDukeDynamicTile(dapic);
+    bool const dynamic = tileIsDynamic_19941230(dapic);
     texcacheheader cachead;
     char texcacheid[BMAX_PATH];
     if (!dynamic)

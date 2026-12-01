@@ -111,6 +111,45 @@ The reference build (`source/lameduke/reference`) is the validation reference:
 
 Keep writable user directories outside the original asset directory.
 
+## DEF files and replacement packs
+
+LameDuke loads `lameduke.def` through the shared Build filesystem. Use
+`-def FILE` or `-h FILE` to select a different primary DEF. A profile can set
+`DefFile` under `[Setup]` in `lameduke32.cfg`. Repeat `-mh FILE` to add DEF
+modules in command-line order. DEFs can use `include` and `includedefault`.
+
+Use `-j DIR` to add a loose pack and `-g ARCHIVE` to mount a GRP or ZIP
+(including PK3/PK4). DEF includes and asset names resolve through Build's
+search paths, which prefer loose files over archives. Use a loose
+directory or ZIP for replacement images.
+The [generated fixture pack](tools/lameduke/fixtures/defpack/README.md)
+shows both the definitions and a capture command.
+
+The launcher's **Enable "autoload" folder** checkbox starts off and persists
+in the profile. It enables archives in `autoload/`, `autoload/lameduke/`,
+and `autoload/<archive-name>/` for explicitly mounted archives. These
+folders can live in the working directory, game data, profile or added
+search paths. Use `-noautoload` for a single launch. Headless replay accepts
+the explicit pack switches with autoload disabled.
+
+Polymost uses Build's `texture` and `tile` hightiles, palette variants and alpha
+cutoffs, detail and glow maps, skyboxes, MD2/MD3 models and voxels.
+Specular and normal map definitions are parsed by Build. Their material
+passes belong to Polymer. Define model frames against each final picnum
+drawn by the 1994 CON appearance and rotation code. In Classic, imported
+indexed tiles, palette remaps and KVX sprite replacements use the shared
+software paths.
+
+Tiles 49, 570 and 1408 keep their live ring or camera pixels. Tile 572
+keeps its indexed reflection mask. Texture and model replacements,
+voxel bindings and `tilefromtexture` leave those four IDs available to
+the renderer effects. Sectors with heightmaps derive geometry and color from their
+indexed tiles. A hightile leaves those samples intact. When deliberately
+editing the underlying ART, keep the first 4096 column-major samples in
+the geometry and color tiles as a 64×64 field. For parallax types 1 and 2,
+a hightile follows the legacy sky projection and a skybox uses Build's
+cube projection for that sky.
+
 ## Reference implementation and validation history
 
 The gameplay validation milestone is complete for the recorded corpus. Debug

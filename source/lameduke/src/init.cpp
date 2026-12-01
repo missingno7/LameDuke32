@@ -1,19 +1,19 @@
 #include "lameduke.h"
 
 #include "config.h"
+#include "common.h"
 #include "content.h"
 #include "grpscan.h"
 #include "osdcmds.h"
 #include "game_engine.h"
 #include "osd.h"
-#ifdef USE_OPENGL
-#include "polymost.h"
-#endif
 #include "startwin.game.h"
+#include "scriptfile.h"
 #include "screenshot.h"
 #include "timer.h"
 
 #include <string>
+#include <vector>
 
 namespace lameduke
 {
@@ -21,6 +21,132 @@ const char *userMapFile;
 
 namespace
 {
+std::vector<const char *> commandPaths;
+std::vector<std::string> commandGroups;
+int32_t artCacheSize = 32 << 20;
+bool noAutoLoad;
+
+const char *G_DefFile()
+{
+    return g_defNamePtr ? g_defNamePtr : gSetup.defFile[0] ? gSetup.defFile : G_DefaultDefFile();
+}
+
+void G_LoadGroupsInDir(const char *dirname)
+{
+    static const char *extensions[] = { "*.grp", "*.zip", "*.ssi", "*.pk3", "*.pk4" };
+    char path[BMAX_PATH];
+    fnlist_t fnlist = FNLIST_INITIALIZER;
+    for (auto extension : extensions)
+    {
+        fnlist_getnames(&fnlist, dirname, extension, -1, 0);
+        for (auto rec = fnlist.findfiles; rec; rec = rec->next)
+        {
+            Bsnprintf(path, sizeof(path), "%s/%s", dirname, rec->name);
+            if (initgroupfile(path) != -1)
+                LOG_F(INFO, "Using group file \"%s\".", path);
+        }
+    }
+    fnlist_clearnames(&fnlist);
+}
+
+void G_LoadGroup(const char *filename, bool autoload)
+{
+    auto const previous = pathsearchmode;
+    pathsearchmode = 1;
+    int const result = initgroupfile(filename);
+    pathsearchmode = 0;
+    if (result == -1)
+        LOG_F(WARNING, "Could not find file \"%s\".", filename);
+    else
+    {
+        LOG_F(INFO, "Using file \"%s\" as game data.", filename);
+        if (autoload)
+        {
+            std::string const path = filename;
+            G_LoadGroupsInDir(("autoload/" + path.substr(path.find_last_of("/\\") + 1)).c_str());
+        }
+    }
+    pathsearchmode = previous;
+}
+
+// PCExhumed's first DEF pass mounts groups and sets the ART cache size.
+// The shared parser handles the replacement definitions after ART and palettes.
+void loaddefinitions_game(const char *filename, bool autoload, int depth = 0)
+{
+    enum { T_INCLUDE, T_INCLUDEDEFAULT, T_LOADGRP, T_CACHESIZE };
+    static const tokenlist tokens[] =
+    {
+        { "include",         T_INCLUDE },
+        { "#include",        T_INCLUDE },
+        { "includedefault",  T_INCLUDEDEFAULT },
+        { "#includedefault", T_INCLUDEDEFAULT },
+        { "loadgrp",         T_LOADGRP },
+        { "cachesize",       T_CACHESIZE },
+    };
+
+    auto *script = scriptfile_fromfile(filename);
+    if (!script)
+        return;
+
+    while (!scriptfile_eof(script))
+    {
+        char *name;
+        int32_t size;
+        switch (getatoken(script, tokens, ARRAY_SIZE(tokens)))
+        {
+        case T_INCLUDE:
+            if (!scriptfile_getstring(script, &name) && depth < 32)
+                loaddefinitions_game(name, autoload, depth + 1);
+            break;
+        case T_INCLUDEDEFAULT:
+            if (depth < 32)
+                loaddefinitions_game(G_DefaultDefFile(), autoload, depth + 1);
+            break;
+        case T_LOADGRP:
+            if (!scriptfile_getstring(script, &name))
+                G_LoadGroup(name, autoload);
+            break;
+        case T_CACHESIZE:
+            if (!scriptfile_getnumber(script, &size) && size > 0 && size <= (INT32_MAX >> 10))
+                artCacheSize = size << 10;
+            break;
+        default:
+            if (*script->ltextptr == '{')
+            {
+                script->textptr = script->ltextptr;
+                char *end = script->eof - 1;
+                if (!scriptfile_getbraces(script, &end))
+                    script->textptr = end + 1;
+            }
+            break;
+        }
+    }
+    scriptfile_close(script);
+}
+
+void G_LoadGroups(bool autoload)
+{
+    for (auto path : commandPaths)
+        if (addsearchpath(path) != 0)
+            LOG_F(WARNING, "Could not add search path \"%s\".", path);
+
+    if (autoload)
+    {
+        G_LoadGroupsInDir("autoload");
+        G_LoadGroupsInDir("autoload/lameduke");
+    }
+
+    auto const previous = pathsearchmode;
+    pathsearchmode = 1;
+    loaddefinitions_game(G_DefFile(), autoload);
+    for (auto module : g_defModules)
+        loaddefinitions_game(module, autoload);
+    pathsearchmode = previous;
+
+    for (auto const &group : commandGroups)
+        G_LoadGroup(group.c_str(), autoload);
+}
+
 bool loadArt()
 {
     constexpr char kArtPattern[] = "TILES%03i.ART";
@@ -45,7 +171,7 @@ bool loadArt()
             return false;
         kclose(file);
     }
-    return artLoadFiles(kArtPattern, 32 << 20) == 0;
+    return artLoadFiles(kArtPattern, artCacheSize) == 0;
 }
 
 bool ready;
@@ -62,7 +188,7 @@ int executeConfig(const char *path)
 bool loadContent()
 {
     enginecompatibilitymode = ENGINE_19941230;
-    if (!loadArt() || engineInit() != 0 || enginePostInit() != 0)
+    if (!loadArt() || engineInit() != 0)
     {
         LOG_F(ERROR, "Could not initialize Build content: %s", engineerrstr);
         return false;
@@ -74,6 +200,18 @@ bool loadContent()
     }
     palettePostLoadLookups();
 
+    auto const previous = pathsearchmode;
+    pathsearchmode = 1;
+    if (loaddefinitionsfile(G_DefFile()) && (g_defNamePtr || gSetup.defFile[0]))
+        LOG_F(WARNING, "Could not find definitions file \"%s\".", G_DefFile());
+    pathsearchmode = previous;
+
+    if (enginePostInit() != 0)
+    {
+        LOG_F(ERROR, "Could not initialize Build content: %s", engineerrstr);
+        return false;
+    }
+
     resetparallax();
     parallaxtype = 0;
     return true;
@@ -81,13 +219,53 @@ bool loadContent()
 
 } // namespace
 
+int parseContentOption(int argc, const char *const *argv, int &i)
+{
+    auto const *arg = argv[i];
+    if (!Bstrcasecmp(arg, "-noautoload"))
+    {
+        noAutoLoad = true;
+        return 1;
+    }
+
+    bool const def = !Bstrcasecmp(arg, "-def") || !Bstrcasecmp(arg, "-h");
+    bool const module = !Bstrcasecmp(arg, "-mh");
+    bool const group = !Bstrcasecmp(arg, "-g");
+    bool const path = !Bstrcasecmp(arg, "-j");
+    if (!def && !module && !group && !path)
+        return 0;
+    if (++i == argc)
+    {
+        LOG_F(ERROR, "Missing value for %s", arg);
+        return -1;
+    }
+
+    auto const *value = argv[i];
+    if (def)
+        G_AddDef(value);
+    else if (module)
+        G_AddDefModule(value);
+    else if (group)
+    {
+        std::string name = value;
+        if (name.find('.', name.find_last_of("/\\") + 1) == std::string::npos)
+            name += ".grp";
+        commandGroups.push_back(std::move(name));
+    }
+    else
+        commandPaths.push_back(value);
+    return 1;
+}
+
 bool initializeContent(const char *assets, const char *userdir)
 {
     if (addsearchpath(assets) != 0 || (userdir && addsearchpath(userdir) != 0) || enginePreInit())
         return false;
+    G_LoadGroups(false);
     if (loadContent())
         return true;
     engineUnInit();
+    uninitgroupfile();
     return false;
 }
 
@@ -137,6 +315,7 @@ int runFrontend(int argc, const char *const *argv)
                    "[--classic|--polymost] [--original-water] [--fullscreen|--windowed] [--exec FILE] [-map FILE] [--debug]\n",
                    AppTechnicalName);
             printf("  --demo FILE --screenshot-at CURSOR FILE.ppm [--resolution WxH]\n");
+            printf("  [-def FILE | -h FILE] [-mh FILE] [-g ARCHIVE] [-j DIR] [-noautoload]\n");
             return 0;
         }
         if (!strcmp(arg, "--smoke"))
@@ -242,11 +421,13 @@ int runFrontend(int argc, const char *const *argv)
 
     auto const log = std::string(userdir) + "/lameduke32.log";
     OSD_SetLogFile(log.c_str());
+    G_LoadGroups(!noAutoLoad && !gSetup.noautoload);
 
     timerInit(120);
     if (!SetupInput())
     {
         engineUnInit();
+        uninitgroupfile();
         return 1;
     }
     registerosdcommands();
@@ -266,6 +447,15 @@ int runFrontend(int argc, const char *const *argv)
     glrendmode = REND_POLYMOST;
 #endif
 
+    // The first Polymost mode builds voxel meshes registered during DEF loading.
+    if (!loadContent())
+    {
+        CONTROL_Shutdown();
+        engineUnInit();
+        uninitgroupfile();
+        return 1;
+    }
+
     int const width = gSetup.xdim, height = gSetup.ydim, depth = gSetup.bpp, full = gSetup.fullscreen;
     bool const configuredMode = frontendSetVideoMode(width, height, depthOverride ? depthOverride : depth,
                                                      fullscreenOverride >= 0 ? fullscreenOverride : full);
@@ -274,50 +464,40 @@ int runFrontend(int argc, const char *const *argv)
         LOG_F(ERROR, "Could not open a video mode.");
         CONTROL_Shutdown();
         engineUnInit();
+        uninitgroupfile();
         return 1;
     }
 
     S_Startup();
+    videoSetPalette(gSetup.brightness, 0, 0);
     int result = 1;
-    if (loadContent())
+    if (ld_game_init() == 0)
     {
-        videoSetPalette(gSetup.brightness, 0, 0);
-#ifdef USE_OPENGL
-        if (videoGetRenderMode() == REND_POLYMOST)
+        ready = true;
+        if (smokeDir)
         {
-            // The window exists before content is loaded. Refresh the indexed
-            // palette textures and shader shade-table dimensions now.
-            polymost_glreset();
-            polymost_glinit();
+            Bstrncpyz(screenshot_dir, smokeDir, sizeof(screenshot_dir));
+            ld_enable_smoke_test();
         }
-#endif
-        if (ld_game_init() == 0)
-        {
-            ready = true;
-            if (smokeDir)
-            {
-                Bstrncpyz(screenshot_dir, smokeDir, sizeof(screenshot_dir));
-                ld_enable_smoke_test();
-            }
-            if (userMapFile)
-                ld_game_start(0, 0, 1);
-            if (startupScript && executeConfig(startupScript))
-                LOG_F(ERROR, "Could not execute %s", startupScript);
-            else
-                result = quitevent ? 0 : lameduke_run_game();
-            CONFIG_CaptureGameSettings();
-            ready = false;
-        }
-        frontendSyncVideoMode();
-        if (depthOverride && gSetup.bpp == depthOverride)
-            gSetup.bpp = depth;
-        if (fullscreenOverride >= 0 && gSetup.fullscreen == fullscreenOverride)
-            gSetup.fullscreen = full;
-        CONFIG_WriteSetup();
+        if (userMapFile)
+            ld_game_start(0, 0, 1);
+        if (startupScript && executeConfig(startupScript))
+            LOG_F(ERROR, "Could not execute %s", startupScript);
+        else
+            result = quitevent ? 0 : lameduke_run_game();
+        CONFIG_CaptureGameSettings();
+        ready = false;
     }
+    frontendSyncVideoMode();
+    if (depthOverride && gSetup.bpp == depthOverride)
+        gSetup.bpp = depth;
+    if (fullscreenOverride >= 0 && gSetup.fullscreen == fullscreenOverride)
+        gSetup.fullscreen = full;
+    CONFIG_WriteSetup();
     S_Shutdown();
     CONTROL_Shutdown();
     engineUnInit();
+    uninitgroupfile();
     return result;
 }
 } // namespace lameduke

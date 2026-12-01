@@ -56,7 +56,9 @@ typedef struct {
     int32_t ydim;
     int32_t bpp;
     int32_t forcesetup;
+    int32_t noautoload;
     char content[BMAX_PATH];
+    char defFile[BMAX_PATH];
     int32_t effects, music, effectsVolume, musicVolume;
     int32_t mixRate, channels, voices, musicDevice;
     int32_t mouseSensitivity, visibility, brightness;
