@@ -106,6 +106,7 @@ struct snapshot {
 };
 
 static char error_text[120];
+int32_t cl_autosave = 1;
 const char *ld_savegame_error(void) { return error_text; }
 
 static int reject(const char *message)
@@ -857,7 +858,7 @@ int ld_savegame_write_preview(unsigned slot, const uint8_t *thumbnail)
             uint8_t *const preview = io.next + 1;
             if (thumbnail)
                 memcpy(preview, thumbnail, LD_SAVE_THUMB_BYTES);
-            bool const hasThumbnail = thumbnail || ld_view_capture_thumbnail(preview);
+            bool const hasThumbnail = thumbnail || (slot != LD_SAVEGAME_AUTO && ld_view_capture_thumbnail(preview));
             *io.next = hasThumbnail;
             length += 1 + (hasThumbnail ? LD_SAVE_THUMB_BYTES : 0);
             memcpy(bytes, save_magic, sizeof(save_magic));
@@ -990,6 +991,8 @@ int ld_savegame_read(unsigned slot)
     if (!file) {
         if (errno != ENOENT)
             return reject("Cannot open save slot");
+        if (slot >= LD_SAVEGAME_MANUAL_SLOTS)
+            return reject("Save slot is empty");
         snprintf(name, sizeof(name), "SAVE___%u.SAV", slot+1);
         file = fopen((std::string(CONFIG_UserDirectory()) + "/" + name).c_str(), "rb");
         if (!file)

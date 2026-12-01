@@ -28,6 +28,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "mouse.h"
 #include "osd.h"
 #include "osdcmds.h"
+#ifdef USE_OPENGL
+# include "polymost.h"
+#endif
 #include "sndcards.h"
 #include "view.h"
 
@@ -41,6 +44,8 @@ extern short myconnectindex, screenpeek;
 extern int32_t totalclock, current_menu;
 extern uint32_t syncbits[];
 extern const char *userMapFile;
+extern char score_names[12][33];
+extern int32_t high_scores[12];
 
 static constexpr int MENU_MARGIN_CENTER = 160;
 static constexpr int SELECTDIR = 614;
@@ -55,6 +60,8 @@ int32_t m_mousewake_watchpoint, m_menuchange_watchpoint;
 static uint32_t menuStart, menuClock;
 static int32_t menuShade;
 static int32_t menuWheel;
+static bool menuKeyboardUsed;
+static int scoreSelection;
 static bool menuMouse, mousePressed, mouseReturn, clickPending, pagePending;
 
 static MenuFont_t MF_Redfont = { { 5<<16, 16<<16 }, {}, 65536, 8<<16, 0, 0, 65536, 65536, 0, 0, 4, 12, 0, 0, 0, 0, 0, 0, 0 };
@@ -63,7 +70,7 @@ static MenuFont_t MF_Minifont = { { 2<<16, 11<<16 }, {}, 65536, 8<<16, 0, 32768,
 
 static MenuEntryFormat_t MEF_Main = { 0, 0, -(212<<16) };
 static MenuEntryFormat_t MEF_Link = { 4<<16, 0, -(270<<16) };
-static MenuEntryFormat_t MEF_Option = { 6<<16, 0, 134<<16 };
+static MenuEntryFormat_t MEF_Option = { 6<<16, 0, 146<<16 };
 static MenuEntryFormat_t MEF_Keys = { 3<<16, 0, 124<<16 };
 static MenuEntryFormat_t MEF_List = { 3<<16, 0, -(250<<16) };
 static MenuMenuFormat_t MMF_Main = { { 100<<16, 46<<16 }, 192<<16 };
@@ -71,8 +78,8 @@ static MenuMenuFormat_t MMF_Legacy = { { 100<<16, 40<<16 }, 190<<16 };
 static MenuMenuFormat_t MMF_Options = { { 80<<16, 40<<16 }, 190<<16 };
 static MenuMenuFormat_t MMF_Setup = { { 27<<16, 54<<16 }, 188<<16 };
 static MenuMenuFormat_t MMF_Keys = { { 27<<16, 69<<16 }, 187<<16 };
-static MenuMenuFormat_t MMF_Slots = { { 161<<16, 40<<16 }, 172<<16 };
-static MenuEntryFormat_t MEF_Slot = { 4<<16, 0, -(148<<16) };
+static MenuMenuFormat_t MMF_Slots = { { 151<<16, 40<<16 }, 172<<16 };
+static MenuEntryFormat_t MEF_Slot = { 4<<16, 0, -(150<<16) };
 static MenuMenuFormat_t MMF_FileSelectLeft = { { 40<<16, 69<<16 }, 188<<16 };
 static MenuMenuFormat_t MMF_FileSelectRight = { { 164<<16, 69<<16 }, 188<<16 };
 static MenuMenuFormat_t MMF_List = { { 38<<16, 52<<16 }, 184<<16 };
@@ -122,11 +129,19 @@ MAKE_MENULINK(OPTIONS_SOUND, "Sound", MF_Redfont, MEF_Main, MENU_SOUND);
 MAKE_MENULINK(OPTIONS_MOUSE, "Mouse", MF_Redfont, MEF_Main, MENU_MOUSESETUP);
 MAKE_MENULINK(OPTIONS_CONTROLLER, "Controller", MF_Redfont, MEF_Main, MENU_JOYSTICKSETUP);
 MAKE_MENULINK(OPTIONS_KEYS, "Keyboard Setup", MF_Redfont, MEF_Main, MENU_KEYBOARDSETUP);
+MAKE_MENULINK(OPTIONS_DEMOS, "Demos", MF_Redfont, MEF_Main, MENU_DEMOS);
 MAKE_MENULINK(OPTIONS_BACK, "Back", MF_Redfont, MEF_Main, MENU_MAIN);
+MAKE_MENULINK(DEMO_RECORD, "Record a New Game", MF_Minifont, MEF_Link, MENU_EPISODE);
+MAKE_MENULINK(DEMO_CANCEL, "Cancel Recording", MF_Minifont, MEF_Link, MENU_NULL);
+static MenuLink_t MEO_DEMO_PLAY = { MENU_NULL, MA_None };
+static MenuEntry_t ME_DEMO_PLAY[8];
+static char demoNames[8][12];
+static MenuEntry_t *MEL_DEMOS[10];
 
 static const char *MEOSN_OffOn[] = { "Off", "On" };
 static MenuOptionSet_t MEOS_OffOn = MAKE_MENUOPTIONSET(MEOSN_OffOn, nullptr, 2, 2);
 MAKE_MENUOPTION(OPTIONS_AUTORUN, "Always run", MEOS_OffOn, &user_defs::auto_run);
+MAKE_MENUOPTION(OPTIONS_AUTOSAVE, "Autosave", MEOS_OffOn, &cl_autosave);
 
 static char resolutionNames[MAXVALIDMODES + 1][24];
 static const char *MEOSN_RESOLUTION[MAXVALIDMODES + 1];
@@ -149,13 +164,47 @@ static MenuOptionSet_t MEOS_VSYNC = MAKE_MENUOPTIONSET(MEOSN_VSYNC, MEOSV_VSYNC,
 static const char *MEOSN_FRAMELIMIT[] = { "Display", "Automatic", "None", "30", "60", "90", "120", "144", "165", "240", "360" };
 static int32_t MEOSV_FRAMELIMIT[] = { -2, -1, 0, 30, 60, 90, 120, 144, 165, 240, 360 };
 static MenuOptionSet_t MEOS_FRAMELIMIT = MAKE_MENUOPTIONSET(MEOSN_FRAMELIMIT, MEOSV_FRAMELIMIT, ARRAY_SIZE(MEOSN_FRAMELIMIT), 0);
-static int32_t newResolution, newDepth, newFullscreen;
+static const char *MEOSN_BORDERLESS[] = { "Off", "On", "At Desktop Size" };
+static MenuOptionSet_t MEOS_BORDERLESS = MAKE_MENUOPTIONSET(MEOSN_BORDERLESS, nullptr, 3, 2);
+static int32_t newResolution, newDepth, newFullscreen, newBorderless;
 MAKE_MENUOPTION(VIDEOSETUP_RESOLUTION, "Resolution", MEOS_RESOLUTION, &newResolution);
 MAKE_MENUOPTION(VIDEOSETUP_RENDERER, "Renderer", MEOS_RENDERER, &newDepth);
 MAKE_MENUOPTION(VIDEOSETUP_FULLSCREEN, "Fullscreen", MEOS_OffOn, &newFullscreen);
 MAKE_MENUOPTION(VIDEOSETUP_VSYNC, "VSync", MEOS_VSYNC, &vsync);
 MAKE_MENUOPTION(VIDEOSETUP_FRAMELIMIT, "Frame Rate Limit", MEOS_FRAMELIMIT, &r_maxfps);
+MAKE_MENUOPTION(VIDEOSETUP_BORDERLESS, "Borderless", MEOS_BORDERLESS, &newBorderless);
 MAKE_MENULINK(VIDEOSETUP_APPLY, "Apply Changes", MF_Minifont, MEF_Link, MENU_NULL);
+MAKE_MENULINK(VIDEOSETUP_DISPLAY, "Display Setup", MF_Minifont, MEF_Link, MENU_DISPLAY);
+MAKE_MENULINK(DISPLAY_COLOR, "Color Correction", MF_Minifont, MEF_Link, MENU_COLOR);
+MAKE_MENURANGE(COLOR_GAMMA, "Brightness", &g_videoGamma, MIN_GAMMA, MAX_GAMMA, 51, RangeFloat, DisplayTypePercent);
+MAKE_MENURANGE(COLOR_CONTRAST, "Contrast", &g_videoContrast, MIN_CONTRAST, MAX_CONTRAST, 51, RangeFloat, DisplayTypePercent);
+MAKE_MENURANGE(COLOR_SATURATION, "Saturation", &g_videoSaturation, MIN_SATURATION, MAX_SATURATION, 51, RangeFloat, DisplayTypePercent);
+
+#ifdef USE_OPENGL
+static const char *MEOSN_TEXFILTER[] = { "Nearest", "Linear", "Nearest Mipmap", "Bilinear", "Nearest Trilinear", "Trilinear" };
+static const char *MEOSN_ANISOTROPY[] = { "Off", "2x", "4x", "8x", "16x" };
+static int32_t MEOSV_ANISOTROPY[] = { 1, 2, 4, 8, 16 };
+static MenuOptionSet_t MEOS_TEXFILTER = MAKE_MENUOPTIONSET(MEOSN_TEXFILTER, nullptr, ARRAY_SIZE(MEOSN_TEXFILTER), 0);
+static MenuOptionSet_t MEOS_ANISOTROPY = MAKE_MENUOPTIONSET(MEOSN_ANISOTROPY, MEOSV_ANISOTROPY, ARRAY_SIZE(MEOSN_ANISOTROPY), 2);
+static int32_t menuTexFilter, menuAnisotropy;
+MAKE_MENUOPTION(DISPLAY_TEXFILTER, "Texture Filter", MEOS_TEXFILTER, &menuTexFilter);
+MAKE_MENUOPTION(DISPLAY_ANISOTROPY, "Anisotropy", MEOS_ANISOTROPY, &menuAnisotropy);
+#endif
+
+// Enable LAMEDUKE_HUD_SETTINGS when the HUD lane's view.cpp and CVARs are merged.
+#ifdef LAMEDUKE_HUD_SETTINGS
+extern int32_t fov, r_showfps, hud_stats, hud_scale, hud_statusbarmode, hud_showmapname, cl_viewbob;
+static const char *MEOSN_SHOWFPS[] = { "Off", "FPS", "Range", "Timing" };
+static MenuOptionSet_t MEOS_SHOWFPS = MAKE_MENUOPTIONSET(MEOSN_SHOWFPS, nullptr, 4, 2);
+MAKE_MENURANGE(DISPLAY_FOV, "Field of View", &fov, 70, 120, 11, RangeInt32, DisplayTypeInteger);
+MAKE_MENUOPTION(DISPLAY_FPS, "Show FPS", MEOS_SHOWFPS, &r_showfps);
+MAKE_MENULINK(OPTIONS_HUD, "HUD Setup", MF_Minifont, MEF_Link, MENU_HUDSETUP);
+MAKE_MENUOPTION(HUD_STATS, "Level Stats", MEOS_OffOn, &hud_stats);
+MAKE_MENURANGE(HUD_SCALE, "HUD Scale", &hud_scale, 36, 100, 17, RangeInt32, DisplayTypeInteger);
+MAKE_MENUOPTION(HUD_MODE, "Overlay Status Bar", MEOS_OffOn, &hud_statusbarmode);
+MAKE_MENUOPTION(HUD_MAP, "Show Map Name", MEOS_OffOn, &hud_showmapname);
+MAKE_MENUOPTION(HUD_BOB, "View Bob", MEOS_OffOn, &cl_viewbob);
+#endif
 
 static const char *MEOSN_MIDI[] = { "Automatic", "OPL3", "Windows MIDI", "SoundFont" };
 static int32_t MEOSV_MIDI[] = { ASS_AutoDetect, ASS_OPL3, ASS_WinMM, ASS_SF2 };
@@ -169,7 +218,7 @@ static const char *MEOSN_AIM[] = { "Toggle", "Hold" };
 static MenuOptionSet_t MEOS_AIM = MAKE_MENUOPTIONSET(MEOSN_AIM, nullptr, 2, 2);
 MAKE_MENURANGE(MOUSESETUP_SENS, "Sensitivity", &CONTROL_MouseSensitivity, 0.f, 100.f, 41, RangeFloat, DisplayTypeNormalizedDecimal);
 MAKE_MENUOPTION(MOUSESETUP_AIMING, "Mouse Aiming", MEOS_OffOn, &aimmode);
-MAKE_MENUOPTION(MOUSESETUP_INVERT, "Invert Vertical Aim", MEOS_OffOn, &user_defs::mouseflip);
+MAKE_MENUOPTION(MOUSESETUP_INVERT, "Invert Y", MEOS_OffOn, &user_defs::mouseflip);
 MAKE_MENUOPTION(MOUSESETUP_AIMTYPE, "Aim Mode", MEOS_AIM, &user_defs::mouseaiming);
 
 MAKE_MENULINK(KEYBOARDSETUP_KEYS, "Configure Keys", MF_Minifont, MEF_Link, MENU_KEYBOARDKEYS);
@@ -190,6 +239,8 @@ MAKE_MENULINK(JOYSTICK_DEFAULTS, "Reset to Defaults", MF_Minifont, MEF_Link, MEN
 static const char *MEOSN_FUNCTION[NUMGAMEFUNCTIONS + 1] = { "None" };
 static int32_t MEOSV_FUNCTION[NUMGAMEFUNCTIONS + 1] = { -1 };
 static MenuOptionSet_t MEOS_FUNCTION = MAKE_MENUOPTIONSET(MEOSN_FUNCTION, MEOSV_FUNCTION, ARRAY_SIZE(MEOSN_FUNCTION), 0);
+MAKE_MENUOPTION(MOUSE_WHEELUP, "Wheel Up", MEOS_FUNCTION, &MouseFunctions[4][0]);
+MAKE_MENUOPTION(MOUSE_WHEELDOWN, "Wheel Down", MEOS_FUNCTION, &MouseFunctions[5][0]);
 static const char *MEOSN_ANALOG[] = { "None", "Turn", "Strafe", "Look", "Move" };
 static int32_t MEOSV_ANALOG[] = { -1, analog_turning, analog_strafing, analog_lookingupanddown, analog_moving };
 static MenuOptionSet_t MEOS_ANALOG = MAKE_MENUOPTIONSET(MEOSN_ANALOG, MEOSV_ANALOG, ARRAY_SIZE(MEOSN_ANALOG), 0);
@@ -213,8 +264,8 @@ MAKE_MENURANGE(JOYSTICKAXIS_SATURATE, "Saturation", nullptr, 1, 10000, 21, Range
 
 static MenuLink_t MEO_LOAD = { MENU_NULL, MA_None };
 static MenuLink_t MEO_SAVE = { MENU_NULL, MA_None };
-static MenuEntry_t ME_LOAD[LD_SAVEGAME_SLOTS], ME_SAVE[LD_SAVEGAME_SLOTS];
-static MenuEntry_t *MEL_LOAD[LD_SAVEGAME_SLOTS + 1], *MEL_SAVE[LD_SAVEGAME_SLOTS + 1];
+static MenuEntry_t ME_LOAD[LD_SAVEGAME_SLOTS], ME_SAVE[LD_SAVEGAME_MANUAL_SLOTS];
+static MenuEntry_t *MEL_LOAD[LD_SAVEGAME_SLOTS + 1], *MEL_SAVE[LD_SAVEGAME_MANUAL_SLOTS + 1];
 MAKE_MENULINK(SLOTS_BACK, "Back", MF_Minifont, MEF_Slot, MENU_MAIN);
 static char slotNames[LD_SAVEGAME_SLOTS][56], slotError[120];
 static uint8_t slotThumbnails[LD_SAVEGAME_SLOTS][LD_SAVE_THUMB_BYTES];
@@ -230,10 +281,29 @@ static MenuEntry_t *MEL_EPISODE[] = { &ME_EPISODE1, &ME_EPISODE2, &ME_EPISODE3, 
 static MenuEntry_t *MEL_SKILL[] = { &ME_SKILL1, &ME_SKILL2, &ME_SKILL3, &ME_SKILL4, &ME_SKILL_BACK };
 static MenuEntry_t *MEL_HELP[] = { &ME_HELP_BACK, &ME_HELP_ORDERING };
 static MenuEntry_t *MEL_OPTIONS[] = { &ME_OPTIONS_VIDEO, &ME_OPTIONS_SOUND, &ME_OPTIONS_MOUSE, &ME_OPTIONS_CONTROLLER,
-                                    &ME_OPTIONS_KEYS, &ME_OPTIONS_AUTORUN, &ME_OPTIONS_BACK };
-static MenuEntry_t *MEL_VIDEOSETUP[] = { &ME_VIDEOSETUP_RESOLUTION, &ME_VIDEOSETUP_RENDERER, &ME_VIDEOSETUP_FULLSCREEN, &ME_VIDEOSETUP_VSYNC, &ME_VIDEOSETUP_FRAMELIMIT, &ME_VIDEOSETUP_APPLY };
+                                    &ME_OPTIONS_KEYS, &ME_OPTIONS_AUTORUN, &ME_OPTIONS_AUTOSAVE,
+#ifdef LAMEDUKE_HUD_SETTINGS
+                                    &ME_OPTIONS_HUD,
+#endif
+                                    &ME_OPTIONS_DEMOS, &ME_OPTIONS_BACK };
+static MenuEntry_t *MEL_VIDEOSETUP[] = { &ME_VIDEOSETUP_RESOLUTION, &ME_VIDEOSETUP_RENDERER, &ME_VIDEOSETUP_FULLSCREEN,
+                                       &ME_VIDEOSETUP_VSYNC, &ME_VIDEOSETUP_FRAMELIMIT, &ME_VIDEOSETUP_BORDERLESS,
+                                       &ME_VIDEOSETUP_APPLY, &ME_VIDEOSETUP_DISPLAY };
+static MenuEntry_t *MEL_DISPLAY[] = { &ME_DISPLAY_COLOR,
+#ifdef USE_OPENGL
+                                     &ME_DISPLAY_TEXFILTER, &ME_DISPLAY_ANISOTROPY,
+#endif
+#ifdef LAMEDUKE_HUD_SETTINGS
+                                     &ME_DISPLAY_FOV, &ME_DISPLAY_FPS,
+#endif
+};
+static MenuEntry_t *MEL_COLOR[] = { &ME_COLOR_GAMMA, &ME_COLOR_CONTRAST, &ME_COLOR_SATURATION };
+#ifdef LAMEDUKE_HUD_SETTINGS
+static MenuEntry_t *MEL_HUD[] = { &ME_HUD_STATS, &ME_HUD_SCALE, &ME_HUD_MODE, &ME_HUD_MAP, &ME_HUD_BOB };
+#endif
 static MenuEntry_t *MEL_SOUND[] = { &ME_SOUND_FXVOLUME, &ME_SOUND_MUSICVOLUME, &ME_SOUND_MIDIDEVICE, &ME_SOUND_MUSIC };
-static MenuEntry_t *MEL_MOUSESETUP[] = { &ME_MOUSESETUP_SENS, &ME_MOUSESETUP_AIMING, &ME_MOUSESETUP_INVERT, &ME_MOUSESETUP_AIMTYPE };
+static MenuEntry_t *MEL_MOUSESETUP[] = { &ME_MOUSESETUP_SENS, &ME_MOUSESETUP_AIMING, &ME_MOUSESETUP_INVERT,
+                                       &ME_MOUSESETUP_AIMTYPE, &ME_MOUSE_WHEELUP, &ME_MOUSE_WHEELDOWN };
 static MenuEntry_t *MEL_KEYBOARDSETUP[] = { &ME_KEYBOARDSETUP_KEYS, &ME_KEYBOARDSETUP_DEFAULT, &ME_KEYBOARDSETUP_CLASSIC };
 static MenuEntry_t *MEL_JOYSTICKSETUP[] = { &ME_JOYSTICK_ENABLE, &ME_JOYSTICK_EDITBUTTONS, &ME_JOYSTICK_ADVANCED };
 static MenuEntry_t *MEL_JOYSTICKADV[] = { &ME_JOYSTICK_EDITAXES, &ME_JOYSTICK_DEFAULTS };
@@ -245,9 +315,15 @@ static MenuMenu_t M_MAIN = MAKE_MENUMENU(NoTitle, MMF_Main, MEL_MAIN, 3);
 static MenuMenu_t M_MAIN_INGAME = MAKE_MENUMENU(NoTitle, MMF_Legacy, MEL_MAIN_INGAME, 3);
 static MenuMenu_t M_EPISODE = MAKE_MENUMENU(NoTitle, MMF_Legacy, MEL_EPISODE, 3);
 static MenuMenu_t M_SKILL = MAKE_MENUMENU(NoTitle, MMF_Legacy, MEL_SKILL, 3);
+static MenuMenu_t M_DEMOS = MAKE_MENUMENU("Demos", MMF_Setup, MEL_DEMOS, 0);
 static MenuMenu_t M_F1HELP = MAKE_MENUMENU(NoTitle, MMF_Legacy, MEL_HELP, 0);
 static MenuMenu_t M_OPTIONS = MAKE_MENUMENU(NoTitle, MMF_Options, MEL_OPTIONS, 3);
 static MenuMenu_t M_VIDEOSETUP = MAKE_MENUMENU("Video Setup", MMF_Setup, MEL_VIDEOSETUP, 0);
+static MenuMenu_t M_DISPLAY = MAKE_MENUMENU("Display Setup", MMF_Setup, MEL_DISPLAY, 0);
+static MenuMenu_t M_COLOR = MAKE_MENUMENU("Color Correction", MMF_Setup, MEL_COLOR, 0);
+#ifdef LAMEDUKE_HUD_SETTINGS
+static MenuMenu_t M_HUD = MAKE_MENUMENU("HUD Setup", MMF_Setup, MEL_HUD, 0);
+#endif
 static MenuMenu_t M_SOUND = MAKE_MENUMENU("Sound Setup", MMF_Setup, MEL_SOUND, 0);
 static MenuMenu_t M_MOUSESETUP = MAKE_MENUMENU("Mouse Setup", MMF_Setup, MEL_MOUSESETUP, 0);
 static MenuMenu_t M_KEYBOARDSETUP = MAKE_MENUMENU("Keyboard Setup", MMF_Setup, MEL_KEYBOARDSETUP, 0);
@@ -274,6 +350,7 @@ static Menu_t Menus[] = {
     { &M_EPISODE, MENU_EPISODE, MENU_MAIN, MA_Return, Menu },
     { &M_USERMAP, MENU_USERMAP, MENU_EPISODE, MA_Return, FileSelect },
     { &M_SKILL, MENU_SKILL, MENU_EPISODE, MA_Return, Menu },
+    { &M_DEMOS, MENU_DEMOS, MENU_OPTIONS, MA_Return, Menu },
     { &M_OPTIONS, MENU_OPTIONS, MENU_MAIN, MA_Return, Menu },
     { &M_VIDEOSETUP, MENU_VIDEOSETUP, MENU_OPTIONS, MA_Return, Menu },
     { &M_KEYBOARDSETUP, MENU_KEYBOARDSETUP, MENU_OPTIONS, MA_Return, Menu },
@@ -284,6 +361,11 @@ static Menu_t Menus[] = {
     { &M_KEYBOARDKEYS, MENU_KEYBOARDKEYS, MENU_KEYBOARDSETUP, MA_Return, Menu },
     { &M_JOYSTICKADV, MENU_JOYSTICKADV, MENU_JOYSTICKSETUP, MA_Return, Menu },
     { &M_JOYSTICKAXIS, MENU_JOYSTICKAXIS, MENU_JOYSTICKAXES, MA_Return, Menu },
+    { &M_DISPLAY, MENU_DISPLAY, MENU_VIDEOSETUP, MA_Return, Menu },
+    { &M_COLOR, MENU_COLOR, MENU_DISPLAY, MA_Return, Menu },
+#ifdef LAMEDUKE_HUD_SETTINGS
+    { &M_HUD, MENU_HUDSETUP, MENU_OPTIONS, MA_Return, Menu },
+#endif
     { &M_LOAD, MENU_LOAD, MENU_MAIN, MA_Return, Menu },
     { &M_SAVE, MENU_SAVE, MENU_MAIN, MA_Return, Menu },
     { &M_F1HELP, MENU_F1HELP, MENU_MAIN, MA_Return, Menu },
@@ -345,18 +427,23 @@ static void Menu_ReadSaveGameHeaders()
     displayedThumbnail = nullptr;
     for (unsigned i = 0; i < LD_SAVEGAME_SLOTS; ++i)
     {
+        char slot[12];
+        if (i < LD_SAVEGAME_MANUAL_SLOTS)
+            Bsnprintf(slot, sizeof(slot), "%u", i);
+        else
+            Bstrcpy(slot, i == LD_SAVEGAME_QUICK ? "Quick" : "Auto");
         ld_savegame_metadata info{};
         switch (ld_savegame_slot_metadata(i, &info, slotThumbnails[i]))
         {
             case LD_SLOT_VALID:
-                Bsnprintf(slotNames[i], sizeof(slotNames[i]), "%u  E%u L%u  %s",
-                          i, info.episode + 1, info.level + 1, info.time);
+                Bsnprintf(slotNames[i], sizeof(slotNames[i]), "%s  E%u L%u  %.10s",
+                          slot, info.episode + 1, info.level + 1, info.time);
                 break;
             case LD_SLOT_INVALID:
-                Bsnprintf(slotNames[i], sizeof(slotNames[i]), "%u  Unreadable", i);
+                Bsnprintf(slotNames[i], sizeof(slotNames[i]), "%s  Unreadable", slot);
                 break;
             case LD_SLOT_EMPTY:
-                Bsnprintf(slotNames[i], sizeof(slotNames[i]), "%u  Empty", i);
+                Bsnprintf(slotNames[i], sizeof(slotNames[i]), "%s  Empty", slot);
                 break;
         }
         slotHasThumbnail[i] = info.hasThumbnail;
@@ -392,7 +479,24 @@ static void Menu_PopulateVideoModes()
     MEOS_RESOLUTION.numOptions = count;
     newDepth = bpp > 8 ? 32 : 8;
     newFullscreen = fullscreen != 0;
+    newBorderless = r_borderless;
 }
+
+#ifdef USE_OPENGL
+static void Menu_UpdateTextureOptions()
+{
+    bool const polymost = videoGetRenderMode() == REND_POLYMOST;
+    menuTexFilter = gltexfiltermode;
+    menuAnisotropy = glanisotropy;
+    ME_DISPLAY_TEXFILTER.flags = polymost ? 0 : MEF_Disabled;
+    ME_DISPLAY_ANISOTROPY.flags = polymost && !polymost_useindexedtextures() && glinfo.maxanisotropy >= 2.f
+        ? 0 : MEF_Disabled;
+    MEOS_ANISOTROPY.numOptions = 1;
+    while (MEOS_ANISOTROPY.numOptions < ARRAY_SSIZE(MEOSV_ANISOTROPY) &&
+           MEOSV_ANISOTROPY[MEOS_ANISOTROPY.numOptions] <= glinfo.maxanisotropy)
+        ++MEOS_ANISOTROPY.numOptions;
+}
+#endif
 
 static void Menu_PopulateJoystick()
 {
@@ -477,11 +581,22 @@ void Menu_Init()
     for (int i = 0; i < LD_SAVEGAME_SLOTS; ++i)
     {
         ME_LOAD[i] = MAKE_MENUENTRY(slotNames[i], &MF_Minifont, &MEF_Slot, &MEO_LOAD, Link);
-        ME_SAVE[i] = MAKE_MENUENTRY(slotNames[i], &MF_Minifont, &MEF_Slot, &MEO_SAVE, Link);
         MEL_LOAD[i] = &ME_LOAD[i];
+    }
+    for (int i = 0; i < LD_SAVEGAME_MANUAL_SLOTS; ++i)
+    {
+        ME_SAVE[i] = MAKE_MENUENTRY(slotNames[i], &MF_Minifont, &MEF_Slot, &MEO_SAVE, Link);
         MEL_SAVE[i] = &ME_SAVE[i];
     }
-    MEL_LOAD[LD_SAVEGAME_SLOTS] = MEL_SAVE[LD_SAVEGAME_SLOTS] = &ME_SLOTS_BACK;
+    MEL_LOAD[LD_SAVEGAME_SLOTS] = MEL_SAVE[LD_SAVEGAME_MANUAL_SLOTS] = &ME_SLOTS_BACK;
+    MEL_DEMOS[0] = &ME_DEMO_RECORD;
+    MEL_DEMOS[1] = &ME_DEMO_CANCEL;
+    for (int i = 0; i < ARRAY_SSIZE(ME_DEMO_PLAY); ++i)
+    {
+        Bsnprintf(demoNames[i], sizeof(demoNames[i]), "Demo %d", i);
+        ME_DEMO_PLAY[i] = MAKE_MENUENTRY(demoNames[i], &MF_Minifont, &MEF_Link, &MEO_DEMO_PLAY, Link);
+        MEL_DEMOS[i + 2] = &ME_DEMO_PLAY[i];
+    }
 }
 
 static void Menu_AboutToStartDisplaying(Menu_t *m)
@@ -502,6 +617,19 @@ static void Menu_AboutToStartDisplaying(Menu_t *m)
             break;
         case MENU_VIDEOSETUP:
             Menu_PopulateVideoModes();
+            break;
+        case MENU_OPTIONS:
+            ME_OPTIONS_DEMOS.flags = (ps[myconnectindex].gm & MODE_GAME) ? MEF_Hidden : 0;
+            if (MEL_OPTIONS[M_OPTIONS.currentEntry] == &ME_OPTIONS_DEMOS && (ME_OPTIONS_DEMOS.flags & MEF_Hidden))
+                M_OPTIONS.currentEntry = 0;
+            break;
+#ifdef USE_OPENGL
+        case MENU_DISPLAY:
+            Menu_UpdateTextureOptions();
+            break;
+#endif
+        case MENU_SCORES:
+            scoreSelection = 0;
             break;
         case MENU_JOYSTICKSETUP:
         case MENU_JOYSTICKBTNS:
@@ -580,6 +708,17 @@ static void Menu_EntryLinkActivate(MenuEntry_t *entry)
                 M_SKILL.currentEntry = 3;
             }
             break;
+        case MENU_DEMOS:
+            if (entry == &ME_DEMO_RECORD)
+                OSD_Dispatch("recorddemo");
+            else if (entry == &ME_DEMO_CANCEL)
+                OSD_Dispatch("stopdemo");
+            else
+            {
+                ld_game_play_demo(int(entry - ME_DEMO_PLAY));
+                Menu_Close(myconnectindex);
+            }
+            break;
         case MENU_SKILL:
             if (M_SKILL.currentEntry < 4)
             {
@@ -610,7 +749,7 @@ static void Menu_EntryLinkActivate(MenuEntry_t *entry)
             }
             break;
         case MENU_SAVE:
-            if (M_SAVE.currentEntry < LD_SAVEGAME_SLOTS)
+            if (M_SAVE.currentEntry < LD_SAVEGAME_MANUAL_SLOTS)
             {
                 pendingSave = M_SAVE.currentEntry;
                 ld_savegame_metadata info{};
@@ -624,8 +763,17 @@ static void Menu_EntryLinkActivate(MenuEntry_t *entry)
             if (entry == &ME_VIDEOSETUP_APPLY)
             {
                 auto const mode = resolutionValues[newResolution];
+                int const previousBorderless = r_borderless;
+                if (r_borderless != newBorderless)
+                    videoResetMode();
+                r_borderless = newBorderless;
                 if (!frontendSetVideoMode(mode.x, mode.y, newDepth, newFullscreen))
+                {
+                    r_borderless = previousBorderless;
+                    videoResetMode();
+                    frontendSetVideoMode(xres, yres, bpp, fullscreen);
                     Bstrncpyz(slotError, "Video mode unavailable", sizeof(slotError));
+                }
                 Menu_PopulateVideoModes();
             }
             break;
@@ -652,6 +800,27 @@ static void Menu_EntryOptionDidModify(MenuEntry_t *entry)
     }
     else if (entry == &ME_SOUND_MIDIDEVICE || entry == &ME_SOUND_MUSIC)
         S_Restart();
+    else if (entry == &ME_MOUSE_WHEELUP || entry == &ME_MOUSE_WHEELDOWN)
+    {
+        int const button = entry == &ME_MOUSE_WHEELUP ? 4 : 5;
+        CONTROL_MapButton(MouseFunctions[button][0], button, 0, controldevice_mouse);
+    }
+#ifdef USE_OPENGL
+    else if (entry == &ME_DISPLAY_TEXFILTER || entry == &ME_DISPLAY_ANISOTROPY)
+    {
+        Bsnprintf(tempbuf, sizeof(tempbuf), "%s %d", entry == &ME_DISPLAY_TEXFILTER ? "r_texfilter" : "r_anisotropy",
+                  entry == &ME_DISPLAY_TEXFILTER ? menuTexFilter : menuAnisotropy);
+        OSD_Dispatch(tempbuf);
+        Menu_UpdateTextureOptions();
+    }
+#endif
+#ifdef LAMEDUKE_HUD_SETTINGS
+    else if (entry == &ME_HUD_MODE)
+    {
+        Bsnprintf(tempbuf, sizeof(tempbuf), "hud_statusbarmode %d", hud_statusbarmode);
+        OSD_Dispatch(tempbuf);
+    }
+#endif
     else if (entry == &ME_JOYSTICK_ENABLE)
         CONTROL_JoystickEnabled = gSetup.usejoystick && CONTROL_JoyPresent;
     else if (g_currentMenu == MENU_JOYSTICKBTNS)
@@ -678,6 +847,14 @@ static void Menu_EntryOptionDidModify(MenuEntry_t *entry)
 
 static int32_t Menu_EntryRangeInt32Modify(MenuEntry_t *entry, int32_t newValue)
 {
+#ifdef LAMEDUKE_HUD_SETTINGS
+    if (entry == &ME_DISPLAY_FOV || entry == &ME_HUD_SCALE)
+    {
+        Bsnprintf(tempbuf, sizeof(tempbuf), "%s %d", entry == &ME_DISPLAY_FOV ? "fov" : "hud_scale", newValue);
+        OSD_Dispatch(tempbuf);
+    }
+    else
+#endif
     if (entry == &ME_SOUND_FXVOLUME)
         ld_fx_set_volume(ud.sound_volume = newValue);
     else if (entry == &ME_SOUND_MUSICVOLUME)
@@ -980,20 +1157,26 @@ static int32_t Menu_CharWidth(MenuFont_t const *font, unsigned ch)
     return ch == ' ' ? font->emptychar.x : (tilesiz[Menu_Tile(ch, font == &MF_Redfont)].x + 1) << 16;
 }
 
-static void Menu_FitMinifontText(int32_t available)
+template <size_t Capacity>
+static void Menu_FitText(char (&text)[Capacity], const MenuFont_t *font, int32_t available)
 {
-    size_t const length = Bstrlen(tempbuf);
+    size_t const length = Bstrlen(text);
     int64_t width = 0;
     for (size_t i = 0; i < length; ++i)
-        width += Menu_CharWidth(&MF_Minifont, uint8_t(tempbuf[i]));
+        width += Menu_CharWidth(font, uint8_t(text[i]));
     if (width <= available)
         return;
 
     size_t end = length;
-    available -= 3 * Menu_CharWidth(&MF_Minifont, '.');
-    while (end && width > available)
-        width -= Menu_CharWidth(&MF_Minifont, uint8_t(tempbuf[--end]));
-    Bstrcpy(tempbuf + end, "...");
+    available -= 3 * Menu_CharWidth(font, '.');
+    while (end && (width > available || end + 3 >= Capacity))
+        width -= Menu_CharWidth(font, uint8_t(text[--end]));
+    Bstrcpy(text + end, available < 0 ? "" : "...");
+}
+
+static void Menu_FitMinifontText(int32_t available)
+{
+    Menu_FitText(tempbuf, &MF_Minifont, available);
 }
 
 static vec2_t Menu_Text(int32_t x, int32_t y, const MenuFont_t *font, const char *t, uint8_t status,
@@ -1032,6 +1215,28 @@ static vec2_t Menu_Text(int32_t x, int32_t y, const MenuFont_t *font, const char
 static void mgametext(int32_t x, int32_t y, const char *text)
 {
     Menu_Text(x, y, &MF_Minifont, text, 0, 0, ydim - 1);
+}
+
+static void Menu_DrawScores(vec2_t origin)
+{
+    constexpr int visible = 8;
+    int const first = clamp(scoreSelection - visible + 1, 0, ARRAY_SSIZE(high_scores) - visible);
+    mgametext(origin.x + (28<<16), origin.y + (50<<16), "#");
+    mgametext(origin.x + (48<<16), origin.y + (50<<16), "Hero's Quote");
+    mgametext(origin.x + (250<<16), origin.y + (50<<16), "Score");
+    for (int i = first; i < first + visible; ++i)
+    {
+        int const y = origin.y + ((66 + (i - first) * 14) << 16);
+        unsigned const status = i == scoreSelection ? MT_Selected : 0;
+        char rank[8], quote[sizeof(score_names[i])], score[20];
+        Bsnprintf(rank, sizeof(rank), "%d", i);
+        Bstrncpyz(quote, score_names[i], sizeof(quote));
+        Menu_FitText(quote, &MF_Minifont, 194<<16);
+        Bsnprintf(score, sizeof(score), "%d", high_scores[i]);
+        Menu_Text(origin.x + (28<<16), y, &MF_Minifont, rank, status, 0, ydim-1);
+        Menu_Text(origin.x + (48<<16), y, &MF_Minifont, quote, status, 0, ydim-1);
+        Menu_Text(origin.x + (300<<16), y, &MF_Minifont, score, status | MT_XRight, 0, ydim-1);
+    }
 }
 
 static void Menu_DrawTopBarCaption(const char *caption, vec2_t origin)
@@ -1106,13 +1311,14 @@ static void Menu_PreDraw(MenuID_t cm, MenuEntry_t *, vec2_t origin)
         if (syncbits[0] & SB_UNUSED3) gametext(10, 145, "Open", 0);
     }
     else if (cm == MENU_SCORES)
-        ld_draw_high_scores(menuShade);
+        Menu_DrawScores(origin);
     else if (cm == MENU_LOAD || cm == MENU_SAVE)
     {
         int const slot = cm == MENU_LOAD ? M_LOAD.currentEntry : M_SAVE.currentEntry;
-        if (slot < LD_SAVEGAME_SLOTS && slotHasThumbnail[slot])
+        int const limit = cm == MENU_LOAD ? LD_SAVEGAME_SLOTS : LD_SAVEGAME_MANUAL_SLOTS;
+        if (slot < limit && slotHasThumbnail[slot])
             Menu_DrawSaveThumbnail(slotThumbnails[slot], origin);
-        else if (cm == MENU_SAVE && slot < LD_SAVEGAME_SLOTS && hasSaveThumbnail)
+        else if (cm == MENU_SAVE && slot < limit && hasSaveThumbnail)
             Menu_DrawSaveThumbnail(saveThumbnail, origin);
     }
     else if (cm == MENU_SAVEVERIFY)
@@ -1138,9 +1344,23 @@ static bool Menu_RunInput_MouseReturn()
     return released;
 }
 
-static bool I_AdvanceTrigger() { return ld_menu_take_key(MenuKey::Accept); }
-static bool I_ReturnTrigger() { return ld_menu_take_key(MenuKey::Back); }
-static bool I_EscapeTrigger() { return ld_menu_take_key(MenuKey::Back); }
+static bool Menu_TakeKey(MenuKey key)
+{
+    bool const used = ld_menu_take_key(key);
+    menuKeyboardUsed |= used;
+    return used;
+}
+
+static bool Menu_ScanPressed(int scan)
+{
+    bool const used = ::keyGetState(scan);
+    menuKeyboardUsed |= used;
+    return used;
+}
+
+static bool I_AdvanceTrigger() { return Menu_TakeKey(MenuKey::Accept); }
+static bool I_ReturnTrigger() { return Menu_TakeKey(MenuKey::Back); }
+static bool I_EscapeTrigger() { return Menu_TakeKey(MenuKey::Back); }
 static bool Menu_TakeWheel(int32_t button)
 {
     bool const pressed = (menuWheel & button) != 0;
@@ -1148,10 +1368,10 @@ static bool Menu_TakeWheel(int32_t button)
     return pressed;
 }
 
-static bool I_MenuUp() { return ld_menu_take_key(MenuKey::Up) || Menu_TakeWheel(M_WHEELUP); }
-static bool I_MenuDown() { return ld_menu_take_key(MenuKey::Down) || Menu_TakeWheel(M_WHEELDOWN); }
-static bool I_MenuLeft() { return ld_menu_take_key(MenuKey::Left); }
-static bool I_MenuRight() { return ld_menu_take_key(MenuKey::Right); }
+static bool I_MenuUp() { return Menu_TakeKey(MenuKey::Up) || Menu_TakeWheel(M_WHEELUP); }
+static bool I_MenuDown() { return Menu_TakeKey(MenuKey::Down) || Menu_TakeWheel(M_WHEELDOWN); }
+static bool I_MenuLeft() { return Menu_TakeKey(MenuKey::Left); }
+static bool I_MenuRight() { return Menu_TakeKey(MenuKey::Right); }
 static bool I_SliderLeft() { return I_MenuLeft(); }
 static bool I_SliderRight() { return I_MenuRight(); }
 static bool I_PanelUp() { return I_MenuUp(); }
@@ -1359,9 +1579,19 @@ static int32_t M_RunMenu_Menu(Menu_t *cm, MenuMenu_t *menu, const vec2_t origin,
             status |= MT_YCenter;
             int32_t const y_internal = origin.y + y_upper + y + (height>>1) - menu->scrollPos;
 
-            vec2_t textsize;
-            if (dodraw)
-                textsize = Menu_Text(origin.x + x + indent, y_internal, entry->font, entry->name, status, ydim_upper, ydim_lower);
+            vec2_t textsize{};
+            if (dodraw && entry->name)
+            {
+                char label[128];
+                Bstrncpyz(label, entry->name, sizeof(label));
+                int32_t width = (308<<16) - x - indent;
+                if (entry->type == RangeInt32 || entry->type == RangeFloat)
+                    width = min(width, entry->format->width - (40<<16));
+                else if (entry->type == Option || entry->type == Custom2Col)
+                    width = min(width, entry->format->width - (5<<16));
+                Menu_FitText(label, entry->font, width);
+                textsize = Menu_Text(origin.x + x + indent, y_internal, entry->font, label, status, ydim_upper, ydim_lower);
+            }
 
             if (entry->format->width < 0)
                 status |= MT_XRight;
@@ -1440,9 +1670,12 @@ static int32_t M_RunMenu_Menu(Menu_t *cm, MenuMenu_t *menu, const vec2_t origin,
                         int32_t optiontextx = origin.x + x;
                         const int32_t optiontexty = origin.y + y_upper + y - menu->scrollPos;
 
+                        char value[128];
+                        Bstrncpyz(value, currentOption >= 0 && currentOption < object->options->numOptions
+                                       ? object->options->optionNames[currentOption] : MenuCustom, sizeof(value));
+                        Menu_FitText(value, object->font, (308<<16) - x);
                         const vec2_t optiontextsize = Menu_Text(optiontextx, optiontexty + (height>>1), object->font,
-                            currentOption < 0 ? MenuCustom : currentOption < object->options->numOptions ? object->options->optionNames[currentOption] : NULL,
-                            status, ydim_upper, ydim_lower);
+                            value, status, ydim_upper, ydim_lower);
 
                         if (entry->format->width > 0)
                             mousewidth += optiontextsize.x;
@@ -2284,8 +2517,15 @@ static void Menu_RunInput_EntryRangeInt32_Movement(MenuEntry_t *entry, MenuRange
 
 static void Menu_RunInput_EntryRangeFloat_MovementVerify(MenuEntry_t *entry, MenuRangeFloat_t *object, float newValue)
 {
-    UNREFERENCED_PARAMETER(entry);
-    *object->variable = newValue;
+    if (entry == &ME_COLOR_GAMMA || entry == &ME_COLOR_CONTRAST || entry == &ME_COLOR_SATURATION)
+    {
+        auto const *name = entry == &ME_COLOR_GAMMA ? "vid_gamma" :
+                           entry == &ME_COLOR_CONTRAST ? "vid_contrast" : "vid_saturation";
+        Bsnprintf(tempbuf, sizeof(tempbuf), "%s %.6f", name, double(newValue));
+        OSD_Dispatch(tempbuf);
+    }
+    else
+        *object->variable = newValue;
 }
 
 static void Menu_RunInput_EntryRangeFloat_MovementArbitrary(MenuEntry_t *entry, MenuRangeFloat_t *object, float newValue)
@@ -2432,6 +2672,13 @@ static void Menu_RunInput(Menu_t *cm)
 
                 Menu_AnimateChange(cm->parentID, cm->parentAnimation);
             }
+            else if (cm->menuID == MENU_SCORES)
+            {
+                if (I_MenuUp())
+                    scoreSelection = max(0, scoreSelection - 1);
+                else if (I_MenuDown())
+                    scoreSelection = min(int(ARRAY_SIZE(high_scores)) - 1, scoreSelection + 1);
+            }
             else if (I_PanelUp())
             {
                 Menu_AnimateChange(panel->previousID, panel->previousAnimation);
@@ -2463,19 +2710,19 @@ static void Menu_RunInput(Menu_t *cm)
             {
                 Menu_RunInput_FileSelect_Select(object);
             }
-            else if (::keyGetState(sc_Home))
+            else if (Menu_ScanPressed(sc_Home))
             {
                 ::keySetState(sc_Home, 0);
 
                 Menu_RunInput_FileSelect_Movement(object, MM_Home);
             }
-            else if (::keyGetState(sc_End))
+            else if (Menu_ScanPressed(sc_End))
             {
                 ::keySetState(sc_End, 0);
 
                 Menu_RunInput_FileSelect_Movement(object, MM_End);
             }
-            else if (::keyGetState(sc_PgUp))
+            else if (Menu_ScanPressed(sc_PgUp))
             {
                 int32_t i;
 
@@ -2496,7 +2743,7 @@ static void Menu_RunInput(Menu_t *cm)
                     Menu_RunInput_FileSelect_MovementVerify(object);
                 }
             }
-            else if (::keyGetState(sc_PgDn))
+            else if (Menu_ScanPressed(sc_PgDn))
             {
                 int32_t i;
 
@@ -2564,7 +2811,7 @@ static void Menu_RunInput(Menu_t *cm)
         }
 
         case Verify:
-            if (I_ReturnTrigger() || ::keyGetState(sc_N) || Menu_RunInput_MouseReturn())
+            if (I_ReturnTrigger() || Menu_ScanPressed(sc_N) || Menu_RunInput_MouseReturn())
             {
                 ::keySetState(sc_N, 0);
                 m_mousecaught = 1;
@@ -2574,7 +2821,7 @@ static void Menu_RunInput(Menu_t *cm)
                 Menu_AnimateChange(cm->parentID, cm->parentAnimation);
             }
 
-            if (I_AdvanceTrigger() || ::keyGetState(sc_Y) || Menu_RunInput_MouseAdvance())
+            if (I_AdvanceTrigger() || Menu_ScanPressed(sc_Y) || Menu_RunInput_MouseAdvance())
             {
                 auto *verify = (MenuVerify_t*)cm->object;
 
@@ -2691,13 +2938,13 @@ static void Menu_RunInput(Menu_t *cm)
 
                     Menu_AnimateChange(cm->parentID, cm->parentAnimation);
                 }
-                else if (::keyGetState(sc_Home))
+                else if (Menu_ScanPressed(sc_Home))
                 {
                     ::keySetState(sc_Home, 0);
 
                     currentry = Menu_RunInput_Menu_Movement(menu, MM_Home);
                 }
-                else if (::keyGetState(sc_End))
+                else if (Menu_ScanPressed(sc_End))
                 {
                     ::keySetState(sc_End, 0);
 
@@ -2728,13 +2975,13 @@ static void Menu_RunInput(Menu_t *cm)
                     {
                         Menu_RunInput_EntryOptionList_Activate(currentry, object);
                     }
-                    else if (::keyGetState(sc_Home))
+                    else if (Menu_ScanPressed(sc_Home))
                     {
                         ::keySetState(sc_Home, 0);
 
                         Menu_RunInput_EntryOptionList_Movement(object, MM_Home);
                     }
-                    else if (::keyGetState(sc_End))
+                    else if (Menu_ScanPressed(sc_End))
                     {
                         ::keySetState(sc_End, 0);
 
@@ -2836,15 +3083,21 @@ void M_DisplayMenus(uint32_t now)
 
     mouseReturn = ld_menu_right_released();
     m_mousecaught = mouseReturn;
+    menuKeyboardUsed = false;
     if (appactive && !(osd && (osd->flags & OSD_CAPTURE)))
     {
         auto const *menu = m_currentMenu->type == Menu ? static_cast<MenuMenu_t *>(m_currentMenu->object) : nullptr;
         bool const textInput = m_currentMenu->type == FileSelect || m_currentMenu->type == Verify ||
             (menu && Menu_DetermineSpecialState(menu->entrylist[menu->currentEntry]));
-        if (!textInput && ld_menu_take_key(MenuKey::Quit))
+        if (!textInput && Menu_TakeKey(MenuKey::Quit))
             ps[myconnectindex].gm = MODE_END;
         else
             Menu_RunInput(m_currentMenu);
+    }
+    if (menuKeyboardUsed)
+    {
+        menuMouse = false;
+        m_mouselastactivity = totalclock - M_MOUSETIMEOUT;
     }
 
     if (ps[myconnectindex].gm & MODE_MENU)
@@ -2859,9 +3112,10 @@ void M_DisplayMenus(uint32_t now)
         if (mouseAdvanceClickState() || m_mousepos.x != m_prevmousepos.x || m_mousepos.y != m_prevmousepos.y)
         {
             m_prevmousepos = m_mousepos;
-            m_mouselastactivity = totalclock;
+            if (!menuKeyboardUsed)
+                m_mouselastactivity = totalclock;
         }
-        if (MOUSEACTIVECONDITION && (ps[myconnectindex].gm & MODE_MENU) && g_currentMenu != MENU_SCORES)
+        if (MOUSEACTIVECONDITION && (ps[myconnectindex].gm & MODE_MENU))
         {
             int const sectnum = ps[screenpeek].cursectnum;
             int const pal = sectnum >= 0 && sector[sectnum].floorpal != 0 ? sector[sectnum].floorpal : ps[screenpeek].palookup;

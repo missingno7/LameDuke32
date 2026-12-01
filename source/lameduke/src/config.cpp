@@ -89,7 +89,7 @@ static const char keydefaults[NUMGAMEFUNCTIONS * 2][kMaxGameFuncLen] =
     "", "", // Debug_Doors
     "", "", // Debug_Toggle: off by default; use --debug or ld_debug
     "", "", // Debug_Warp
-    "F6", "", // Reserved_F6
+    "F6", "", // Quick_Save
     "F10", "", // Brightness
     "V", "", // Visibility
     "", "", // Toggle_Sound
@@ -101,6 +101,9 @@ static const char keydefaults[NUMGAMEFUNCTIONS * 2][kMaxGameFuncLen] =
     "`", "", // Show_Console
     "F7", "", // Mouse_Aiming
     "CapLck", "", // AutoRun
+    "'", "", // Next_Weapon
+    ";", "", // Previous_Weapon
+    "F9", "", // Quick_Load
 };
 
 static const char oldkeydefaults[NUMGAMEFUNCTIONS * 2][kMaxGameFuncLen] =
@@ -143,7 +146,7 @@ static const char oldkeydefaults[NUMGAMEFUNCTIONS * 2][kMaxGameFuncLen] =
     "U", "", // Debug_Doors
     "", "", // Debug_Toggle: off by default; use --debug or ld_debug
     "W", "", // Debug_Warp
-    "F6", "", // Reserved_F6
+    "F6", "", // Quick_Save
     "F10", "", // Brightness
     "V", "", // Visibility
     "S", "", // Toggle_Sound
@@ -155,6 +158,9 @@ static const char oldkeydefaults[NUMGAMEFUNCTIONS * 2][kMaxGameFuncLen] =
     "`", "", // Show_Console
     "F7", "", // Mouse_Aiming
     "CapLck", "", // AutoRun
+    "'", "", // Next_Weapon
+    ";", "", // Previous_Weapon
+    "F9", "", // Quick_Load
 };
 
 // Reference game.c reads only these five configured slots. The remaining
@@ -174,6 +180,9 @@ static const char *mousedefaults[MAXMOUSEBUTTONS] =
     "Fire",
     "Open",
     "Jump",
+    nullptr,
+    "Previous_Weapon",
+    "Next_Weapon",
 };
 
 ud_setup_t gSetup;

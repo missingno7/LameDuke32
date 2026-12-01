@@ -59,6 +59,7 @@ bool levelRequested;
 bool levelFromMenu;
 bool restoredView;
 bool smokeTest;
+int requestedDemo = -1;
 int demoSmoothRatio = -1;
 
 uint32_t liveNow()
@@ -113,6 +114,18 @@ void ld_game_reset_restored_view()
 {
     ld_view_reset_interpolations();
     restoredView = true;
+}
+
+void ld_game_play_demo(int slot)
+{
+    requestedDemo = slot;
+}
+
+bool ld_game_live_singleplayer()
+{
+    return numplayers == 1 && myconnectindex == 0 && !recstat &&
+        (ps[0].gm & (MODE_GAME | MODE_DEMO | MODE_EOL | MODE_END)) == MODE_GAME &&
+        !ld_bonus_active();
 }
 
 void ld_game_board_load_failed(const char *filename, const char *reason)
@@ -224,7 +237,7 @@ void liveHud(short view)
     if (!(ps[myconnectindex].gm & MODE_MENU))
     {
         ld_view_player_hud(view);
-        ld_input_draw_run_quote();
+        ld_input_draw_quote();
     }
     if (ps[myconnectindex].gm & MODE_TYPE)
         gametext(10, 140, typemessage, next_text_shade());
@@ -705,7 +718,12 @@ int lameduke_run_game()
         viewReady = false;
         ld_view_reset_interpolations();
         if (player.gm & MODE_GAME)
+        {
             ld_demo_entered_level();
+            if (cl_autosave && ld_game_live_singleplayer() &&
+                !ld_savegame_write(LD_SAVEGAME_AUTO))
+                LOG_F(WARNING, "Autosave failed: %s", ld_savegame_error());
+        }
         liveClock = deadline = liveNow();
     };
     auto bonusFrame = [&] {
@@ -734,6 +752,17 @@ int lameduke_run_game()
 
     while (!quitevent && !(player.gm & MODE_END))
     {
+        if (requestedDemo >= 0)
+        {
+            ld_demo_end_level();
+            nextDemo = requestedDemo;
+            requestedDemo = -1;
+            startAttract = true;
+            player.gm = MODE_DEMO;
+            current_menu = 0;
+            mouseLockToWindow(1);
+            ld_input_clear();
+        }
         bool const firstDemoFrame = startAttract && !levelRequested;
         if (startAttract && !levelRequested)
         {
@@ -823,6 +852,8 @@ int lameduke_run_game()
         bool const menuFrame = menu && !bonus && !warping &&
             (ld_live_script_enabled ? due : engineFPSLimit(!appactive));
         Menu_PollWheel(menu && focused && !bonus && !warping);
+        if (live && focused && !(player.gm & MODE_TYPE))
+            ld_input_latch_wheel();
         if (!due && !levelRequested && !menuFrame)
         {
             if (!independent || !presentLive(screenpeek, focused))
@@ -860,6 +891,26 @@ int lameduke_run_game()
         {
             bonusFrame();
             continue;
+        }
+
+        if (live && focused && !(player.gm & MODE_TYPE) && ld_game_live_singleplayer())
+        {
+            bool const quickLoad = ld_input_take_action(gamefunc_Quick_Load);
+            bool const quickSave = ld_input_take_action(gamefunc_Quick_Save);
+            if (quickLoad || quickSave)
+            {
+                bool const ok = quickLoad ? ld_savegame_read(LD_SAVEGAME_QUICK)
+                                          : ld_savegame_write(LD_SAVEGAME_QUICK);
+                ld_input_show_quote(ok ? (quickLoad ? "Game Loaded" : "Game Saved")
+                                       : (quickLoad ? "Quick load failed" : "Quick save failed"));
+                if (!ok)
+                    OSD_Printf("%s\n", ld_savegame_error());
+                else if (quickLoad)
+                {
+                    liveClock = deadline = liveNow();
+                    continue;
+                }
+            }
         }
 
         if (focused && !menu && !warping)
@@ -998,6 +1049,7 @@ int lameduke_run_game()
                     ld_view_update_interpolations(view);
                 ld_demo_before_tick();
                 domovethings();
+                ld_cheat_refresh_god();
                 ld_demo_after_tick();
                 if (deferPresentation)
                 {
