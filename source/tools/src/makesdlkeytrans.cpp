@@ -3,20 +3,29 @@
 #include "compat.h"
 #include "sdl_inc.h"
 
-#include "sdlkeytrans.cpp"
+#if SDL_MAJOR_VERSION >= 2
+# include "sdl2host.h"
+#else
+# include "sdlkeytrans.cpp"
+#endif
 
 #undef main
 
 int main(void)
 {
-    unsigned int i;
-
+#if SDL_MAJOR_VERSION >= 2
+    auto const *const translation = sdl2KeyTranslation();
+    size_t const count = SDL_NUM_SCANCODES;
+#else
     buildkeytranslationtable();
+    auto const *const translation = keytranslation;
+    size_t const count = sizeof(keytranslation);
+#endif
 
-    for (i = 0; i < sizeof(keytranslation); i++) {
+    for (size_t i = 0; i < count; ++i) {
         if (i>0) printf(", ");
         if (i%8 == 7) printf("\n");
-        printf("%d", keytranslation[i]);
+        printf("%d", translation[i]);
     }
 
     return 0;

@@ -1565,6 +1565,10 @@ libklzw$(DLLSUFFIX): $(engine_src)/klzw.cpp
 	$(COMPILE_STATUS)
 	$(RECIPE_IF) $(COMPILER_C) -shared -fPIC $< -o $@ $(RECIPE_RESULT_COMPILE)
 
+ifeq ($(RENDERTYPE)$(SDL_TARGET),SDL2)
+makesdlkeytrans$(EXESUFFIX): $(sdlhost_obj)/sdl2keymap.$o
+endif
+
 # to debug the tools link phase, make a copy of this rule explicitly replacing % with the name of a tool, such as kextract
 %$(EXESUFFIX): $(tools_obj)/%.$o $(foreach i,$(call expanddeps,tools),$(call expandobjs,$i))
 	$(LINK_STATUS)
