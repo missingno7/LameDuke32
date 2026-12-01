@@ -9,26 +9,34 @@ name: Publish
     branches: [master]
 
 permissions:
+  actions: read
   contents: write
 
 jobs:
   release:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
 
       - name: Prepare files
         run: |
           mkdir -p template/nblood/
           mkdir -p template/rednukem/
           mkdir -p template/pcexhumed/
+          mkdir -p template/lameduke32/
           cp -a package/common/* template/nblood/
           cp -a package/common/* template/rednukem/
           cp -a package/common/* template/pcexhumed/
+          cp -a package/common/* template/lameduke32/
           cp README.md template/nblood/readme.txt
           cp README.md template/rednukem/readme.txt
           cp README.md template/pcexhumed/readme.txt
+          cp package/lameduke32/readme.txt template/lameduke32/readme.txt
           cp nblood.pk3 template/nblood/
           cp dn64widescreen.pk3 template/rednukem/
           cp pcexhumed.pk3 template/pcexhumed/
@@ -37,38 +45,49 @@ jobs:
           dawidd6/action-download-artifact@d63b86af1b34672e53c440b1b83979861906bad7
         with:
           workflow: build.yml
-          workflow_conclusion: success
+          run_id: ${{ github.event.workflow_run.id }}
           path: ./upload
 
       - name: Package
         id: create-7z-packages
         run: |
-          git fetch --unshallow
           revision="r$(git rev-list --count HEAD)"
-          echo "revision=$revision" >> $GITHUB_OUTPUT
-          cd upload/
-          ls -R
-          for i in */ ; do
-            cd "$i"
-            cp -a ../../template/* ./
-            for j in */ ; do
-              cd "$j"
-              archive="../../${j%/}_${i%/}_$(date +%Y%m%d)-$revision.7z"
-              7z a -mx9 -ms=on -t7z -m0=lzma2 -mmt2 "$archive" *
-              cd ..
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          date="$(date +%Y%m%d)"
+          test -f upload/win64/lameduke32/lameduke32.exe
+          test -f upload/win64/lameduke32/lamemapster32.exe
+          test -f upload/linux64/lameduke32/lameduke32
+          test -f upload/linux64/lameduke32/lamemapster32
+          shopt -s nullglob
+          for platform_dir in upload/*/; do
+            platform="$(basename "$platform_dir")"
+            for game_dir in "$platform_dir"*/; do
+              game="$(basename "$game_dir")"
+              cp -a "template/$game/." "$game_dir"
+              if [ "$platform" = linux64 ]; then
+                chmod +x "$game_dir/lameduke32" "$game_dir/lamemapster32"
+              fi
+              (
+                cd "$game_dir"
+                7z a -mx9 -ms=on -t7z -m0=lzma2 -mmt2 "../../${game}_${platform}_$date-$revision.7z" *
+              )
             done
-            cd ..
           done
+          test -f "$(find upload -maxdepth 1 -name '*.7z' -print -quit)"
 
       - name: Publish
-        uses: >-
-          marvinpinto/action-automatic-releases@d68defdd11f9dcc7f52f35c1b7c236ee7513bcc1
-        with:
-          repo_token: "${{ secrets.GITHUB_TOKEN }}"
-          automatic_release_tag: >-
-            ${{ steps.create-7z-packages.outputs.revision }}
-          prerelease: false
-          title: >-
-            ${{ steps.create-7z-packages.outputs.revision }}
-          files: |
-            ./upload/*.7z
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REVISION: ${{ steps.create-7z-packages.outputs.revision }}
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          target="$(git rev-parse --verify "refs/tags/$REVISION^{commit}" 2>/dev/null || true)"
+          test -z "$target" || test "$target" = "$RELEASE_SHA"
+          if gh release view "$REVISION" > /dev/null 2>&1; then
+            git fetch origin "refs/tags/$REVISION"
+            test "$(git rev-parse 'FETCH_HEAD^{commit}')" = "$RELEASE_SHA"
+            gh release upload "$REVISION" ./upload/*.7z --clobber
+          else
+            gh release create "$REVISION" ./upload/*.7z --target "$RELEASE_SHA" --title "$REVISION" --notes ""
+          fi
