@@ -298,70 +298,7 @@ static int32_t yax_checkslope(int16_t sectnum, int32_t othersectnum)
 static uint8_t tilemarked[bitmap_size(MAXTILES)];
 
 #ifdef POLYMER
-static int16_t spritelightid[MAXSPRITES];
-_prlight *spritelightptr[MAXSPRITES];
-
-static int32_t check_prlight_colors(int32_t i)
-{
-    return (sprite[i].xvel != spritelightptr[i]->color[0]) ||
-        (sprite[i].yvel != spritelightptr[i]->color[1]) ||
-        (sprite[i].zvel != spritelightptr[i]->color[2]);
-}
-
-static void copy_prlight_colors(_prlight *mylightptr, int32_t i)
-{
-    mylightptr->color[0] = sprite[i].xvel;
-    mylightptr->color[1] = sprite[i].yvel;
-    mylightptr->color[2] = sprite[i].zvel;
-}
-
-static void addprlight_common1(_prlight *mylightptr, int32_t i)
-{
-    mylightptr->sector = SECT(i);
-    Bmemcpy(mylightptr, &sprite[i], sizeof(vec3_t));
-    mylightptr->range = SHT(i);
-    copy_prlight_colors(mylightptr, i);
-    mylightptr->angle = SA(i);
-    mylightptr->horiz = SH(i);
-    mylightptr->minshade = sprite[i].xoffset;
-    mylightptr->maxshade = sprite[i].yoffset;
-
-    // overridden for spot lights
-    mylightptr->radius = mylightptr->faderadius = mylightptr->tilenum = 0;
-
-    if (CS(i) & 2)
-    {
-        if (CS(i) & 512)
-            mylightptr->priority = PR_LIGHT_PRIO_LOW;
-        else
-            mylightptr->priority = PR_LIGHT_PRIO_HIGH;
-    }
-    else
-        mylightptr->priority = PR_LIGHT_PRIO_MAX;
-
-    mylightptr->publicflags.negative = !!(CS(i) & 128);
-
-    spritelightid[i] = polymer_addlight(mylightptr);
-    if (spritelightid[i] >= 0)
-        spritelightptr[i] = &prlights[spritelightid[i]];
-}
-
-static void DeletePolymerLights(void)
-{
-    int32_t i;
-    for (i=0; i<MAXSPRITES; i++)
-        if (spritelightptr[i] != NULL)
-        {
-            polymer_deletelight(spritelightid[i]);
-            spritelightid[i] = -1;
-            spritelightptr[i] = NULL;
-        }
-}
-
-void G_Polymer_UnInit(void)
-{
-    DeletePolymerLights();
-}
+void G_Polymer_UnInit(void) {}
 #endif
 
 extern int32_t mskip;
@@ -5978,9 +5915,6 @@ static void Keys3d(void)
     if (keystatus[buildkeys[BK_MODE2D_3D]])  // Enter
     {
         SetGamePalette(BASEPAL);
-#ifdef POLYMER
-        DeletePolymerLights();
-#endif
     }
 
     //Stick this in 3D part of ExtCheckKeys
@@ -6025,9 +5959,6 @@ static void Keys3d(void)
         shadepreview = !shadepreview;
         message("Map shade preview %s", shadepreview?"enabled":"disabled");
 
-#ifdef POLYMER
-        DeletePolymerLights();
-#endif
     }
 ///___unused_keys___
     if (keystatus[KEYSC_QUOTE] && PRESSED_KEYSC(W)) // ' w
