@@ -83,7 +83,7 @@ bool held(GameFunction function)
     return mappedKeyDown(function) || ((deviceMovement >> function) & 1);
 }
 
-/* Reference game.c:314-379. The inputs have already been mapped to actions. */
+/* Ramp movement at the 120 Hz input clock. */
 void keytimerstuff()
 {
     if (!held(gamefunc_Strafe)) {

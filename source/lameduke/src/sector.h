@@ -14,7 +14,6 @@
 #define SOUND_LIFT_STOP 35
 #define SOUND_LIFT_MOVING 36
 
-/* Short names for the records.h layouts (the typedefs also hold this unit's symbol slots). */
 typedef struct player_struct playertype;
 typedef struct animwalltype animwalltype;
 
@@ -26,9 +25,6 @@ extern short  screenpeek, camsprite;
 extern uint32_t syncbits[];
 extern unsigned char option[];
 extern volatile unsigned char keystatus[];
-extern short gamepaused, disable_armor;
-
-/* Original Build absolute-value intrinsic, from BUIL0615/PRAGMAS.H. */
 
 extern animwalltype animwall[MAXANIMWALLS];
 extern short numanimwalls;

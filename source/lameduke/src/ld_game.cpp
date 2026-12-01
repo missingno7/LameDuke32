@@ -249,7 +249,7 @@ void readMessage()
     }
 }
 
-/* Reference game.c:1633-1672. Keep the actual selection on Escape. */
+/* The debug warp screen keeps the selected episode and level on Escape. */
 void drawWarpFrame()
 {
     ld_view_present(screenpeek);

@@ -3008,7 +3008,6 @@ void Menu_PollWheel(bool active)
 static void menutext(int32_t x, int32_t y, const unsigned char *t, unsigned char s,
     short cursor)
 {
-    int glyph_advance;
     /* The byte shade is widened after the dimension-mode check. */
     unsigned char shade;
     short base_shade;
@@ -3037,16 +3036,11 @@ static void menutext(int32_t x, int32_t y, const unsigned char *t, unsigned char
             continue;
         }
         if (*t >= '0' && *t <= '9') ac = *t + 101;
-        if (*t >= 'a' && *t <= 'z') {
-            int32_t glyph = *t;
-            ac = glyph + 26;
-        }
+        if (*t >= 'a' && *t <= 'z') ac = *t + 26;
         if (*t >= 'A' && *t <= 'Z') ac = *t + 32;
         overwritesprite(x, y, ac, (unsigned char)shade, 0,
             sector[ps[screenpeek].cursectnum].floorpal);
-        /* COMPILER_STEERED: the advance is staged in its own local (search, 2026-11-28). */
-        glyph_advance = tilesiz[ac].x + 1;
-        x += glyph_advance;
+        x += tilesiz[ac].x + 1;
         ++t;
     }
 }

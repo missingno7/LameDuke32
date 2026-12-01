@@ -2,11 +2,6 @@
 
 namespace lameduke
 {
-/* ACTORS: per-tick sprite updates by status list (1 actors, 2 sleeping actors, 4 projectiles, 5 effects, 6 standables, 10 players, 11 music/sound fx) plus small spawn helpers (guts, blood, gibs, nuke, hitradius).
-   Status 1/2 keep Ken Silverman's Sep-94 GAME.C meanings ('active monster' / 'monster waiting for you'); the rest is 3D Realms code and the direct ancestor of Duke Nukem 3D 1.5 ACTORS.C (1996):
-   ms, movefta, ifsquished, ifhitsectors, ifhitbyweapon, ssp, guts, hitradius, moveweapons, moveexplosions (statnum 5), movestandables, moveplayers, movefx keep their roles there.
-   Hard-coded tiles are DEFS.CON names; everything else is handed to the CON interpreter execute(). BINARY_DERIVED. */
-
 #include "actors.h"
 
 /* O6: an ownerless HEAVYHBOMB indexes hittype[-1][0]. The original links
@@ -30,8 +25,6 @@ static int bomb_owner_player(short owner, int32_t *player)
     *player = value;
     return 1;
 }
-
-/* Ken's PRAGMAS.H sign helper, also used by PREMAP. */
 
 /* Tile names from the prototype DEFS.CON. */
 #define RADIUSEXPLOSION 46
@@ -69,10 +62,8 @@ static int bomb_owner_player(short owner, int32_t *player)
 extern int32_t msx[1024], msy[1024];
 extern struct user_defs ud;         /* the 21-byte USERDEFS.TMP block defined by GLOBAL */
 
-/* dataown: one object, one name. Code uses the fields of GLOBAL's settings block ud directly; the unused
-   externs disable_armor and music_volume in actors.h only keep this unit's symbol slots (docs/BSS_LAYOUT.md). */
 
-/* Give player p the weapon tile and switch to it if new or force is set (Duke 1.5 addweapon role). */
+/* Give player p the weapon tile and switch to it if new or force is set. */
 void addweapon(short p, unsigned short weapon, unsigned char force)
 {
     switch (weapon) {
@@ -123,21 +114,15 @@ void addweapon(short p, unsigned short weapon, unsigned char force)
 /* Damage everything in status 1/6/10 within r of sprite i by spawning RADIUSEXPLOSION damage sprites. */
 void hitradius(short i, int32_t r, short hp)
 {
-    unsigned char statlist[3] = { 1, 6, 10 };
-    short k, j, hit;
-    int32_t dx, dy, dy_squared;
-
-    for (k = 0; k < 3; k++)
-        for (j = headspritestat[statlist[k]]; j >= 0; j = nextspritestat[j]) {
-            dy = sprite[i].y - sprite[j].y;
-            dy_squared = dy * dy;
-            dx = sprite[i].x - sprite[j].x;
-            if (dx * dx + dy_squared < r * r) {
-                /* COMPILER_STEERED: reuse dy for the direction passed to getangle. */
-                dy = sprite[j].y - sprite[i].y;
-                sprite[i].ang = getangle(sprite[j].x - sprite[i].x, dy);
+    constexpr short statuses[] = { STAT_ACTOR, STAT_STANDABLE, STAT_PLAYER };
+    for (short status : statuses)
+        for (short j = headspritestat[status]; j >= 0; j = nextspritestat[j]) {
+            int32_t const dx = sprite[j].x - sprite[i].x;
+            int32_t const dy = sprite[j].y - sprite[i].y;
+            if (dx * dx + dy * dy < r * r) {
+                sprite[i].ang = getangle(dx, dy);
                 if (sprite[j].extra >= 0) {
-                    hit = EGS(sprite[j].sectnum, sprite[j].x, sprite[j].y, sprite[j].z,
+                    short const hit = EGS(sprite[j].sectnum, sprite[j].x, sprite[j].y, sprite[j].z,
                         0, RADIUSEXPLOSION, -16, 0, 0, sprite[i].ang, 32, 0, sprite[i].owner, 4);
                     sprite[hit].extra = hp;
                 }
@@ -152,15 +137,18 @@ void spawn_gib(short i, short gtype, short ang, short speed, int32_t zvel)
         0, gtype, -16, 24, 24, ang, speed, zvel, i, 5);
 }
 
-#define MOVE_ALONG(i, dz, clip) \
-    movesprite((i), (sprite[(i)].xvel * engineGetSineTable()[(sprite[(i)].ang + 512) & 2047]) >> 14, \
-        (engineGetSineTable()[(short)(sprite[(i)].ang & 2047)] * sprite[(i)].xvel) >> 14, \
-        (dz), 128, 1024, 1024, (clip), synctics)
+static int32_t moveAlong(short i, int32_t dz, short cliptype)
+{
+    auto const &s = sprite[i];
+    auto const *sine = engineGetSineTable();
+    return movesprite(i, (s.xvel * sine[(s.ang + 512) & 2047]) >> 14,
+                      (s.xvel * sine[s.ang & 2047]) >> 14, dz, 128, 1024, 1024, cliptype, synctics);
+}
 
 /* Move sprite i by its velocity; 1 if the move was not blocked. */
 short ssp(short i, short cliptype)
 {
-    return MOVE_ALONG(i, sprite[i].zvel, cliptype) == 0;
+    return moveAlong(i, sprite[i].zvel, cliptype) == 0;
 }
 
 /* CON 'nuke': FLAIR flash plus EXPLOSION at (x,y,z) from sprite i. */
@@ -173,9 +161,12 @@ void nuke(int32_t x, int32_t y, int32_t z, short i)
 /* Spawn one BLOOD drop from sprite i. */
 void spawn_blood(short i, short at, short ang, short speed)
 {
+    // Blood consumes vertical, horizontal, then angular jitter.
+    int32_t const zvel = -(krand() & 511);
+    short const xvel = speed + (krand() & 31);
+    short const angle = ang + (krand() & 127);
     EGS(sprite[i].sectnum, sprite[i].x, sprite[i].y, sprite[at].z,
-        0, BLOOD, -16, 24, 13, ang + (krand() & 127),
-        speed + (krand() & 31), -(krand() & 511), i, 5);
+        0, BLOOD, -16, 24, 13, angle, xvel, zvel, i, 5);
 }
 
 /* Move sector effector i and drag its walls (msx/msy from T2, angle T3). */
@@ -320,25 +311,29 @@ void guts(short i)
     spawn_gib(i, HEADPIECE, sprite[i].ang - 1024, 32, -768);
 }
 
-#define FALL(s) do { \
-    if ((s)->z < sector[(s)->sectnum].floorz) { \
-        if ((s)->zvel < 2048) \
-            (s)->zvel += 256; \
-        (s)->z += (s)->zvel; \
-    } else { \
-        (s)->zvel = 0; \
-        (s)->z = sector[(s)->sectnum].floorz; \
-    } \
-} while (0)
+static void fall(spritetype &s)
+{
+    int32_t const floor = sector[s.sectnum].floorz;
+    if (s.z < floor) {
+        if (s.zvel < 2048)
+            s.zvel += 256;
+        s.z += s.zvel;
+    } else {
+        s.zvel = 0;
+        s.z = floor;
+    }
+}
 
-#define HURT(p, damage) do { \
-    if (ud.debug == 0 && ps[(p)].shield_amount > 0) \
-        ps[(p)].shield_amount -= 4; \
-    else if (ps[(p)].health > 0) \
-        ps[(p)].health -= (damage); \
-    else \
-        ps[(p)].health = 0; \
-} while (0)
+static void hurt(short player, int32_t damage)
+{
+    auto &p = ps[player];
+    if (!ud.debug && p.shield_amount > 0)
+        p.shield_amount -= 4;
+    else if (p.health > 0)
+        p.health -= damage;
+    else
+        p.health = 0;
+}
 
 /* Update active actors (status 1): hard-coded tiles here, everything else through CON execute(). */
 void moveactors(void)
@@ -349,7 +344,6 @@ void moveactors(void)
     short i;
     short nexti;
     int32_t *t;
-    int32_t zoffset;
     short zstep;
     short sect;
     short p;
@@ -400,14 +394,13 @@ void moveactors(void)
         if (sprite[i].picnum == SHARK) {
             unsigned char frames[4] = { 0, 1, 0, 3 };
 
-            if (MOVE_ALONG(i, sprite[i].zvel, 0))
+            if (moveAlong(i, sprite[i].zvel, 0))
                 sprite[i].ang += 1024;
             LD_ACTOR_MODIFY(t[1])++;
             j = ifhitbyweapon(i);
             if (j >= 0) {
                 if (sprite[i].extra < 0) {
-                    /* COMPILER_STEERED: the addend order affects register allocation. */
-                    ps[screenpeek].score = ps[screenpeek].score + 5000;
+                    ps[screenpeek].score += 5000;
                     spawn(i, EXPLOSION);
                     deletesprite(i);
                     continue;
@@ -433,13 +426,8 @@ shark_steer:
                     j = engineGetSineTable()[(t[1] << 4) & 2047] >> 8;
                     sprite[i].ang += j;
                 }
-                /* COMPILER_STEERED: use the strict lower steering bound. */
-                if (j < -32 || j >= 33) {
-                    /* COMPILER_STEERED: separate stores preserve the SHARK case targets. */
-                    if (j < 0)
-                        LD_ACTOR_SCALAR(t[0]) = 4;
-                    else
-                        LD_ACTOR_SCALAR(t[0]) = 2;
+                if (j < -32 || j > 32) {
+                    LD_ACTOR_SCALAR(t[0]) = j < 0 ? 4 : 2;
                     if (sprite[i].xvel > 64)
                         sprite[i].xvel -= 8;
                 } else {
@@ -519,7 +507,7 @@ shark_steer:
 
                     sprite[i].picnum = 961 + frames[t[3]];
                     if (t[3] == 4) {
-                        HURT(p, 5);
+                        hurt(p, 5);
                         spritesound(13, ps[p].i);
                     }
                     if (t[3] < 7)
@@ -565,7 +553,7 @@ shark_steer:
                     LD_ACTOR_MODIFY(t[0])++;
             }
             if (t[0] == -1) {
-                FALL(&sprite[i]);
+                fall(sprite[i]);
                 sprite[i].picnum = 965;
                 sprite[i].cstat &= ~8;
                 if (sprite[i].yrepeat > 62)
@@ -583,13 +571,13 @@ shark_steer:
                 continue;
             }
             if (t[0] == -2) {
-                FALL(&sprite[i]);
-                /* COMPILER_STEERED: read the owner angle before stopping it and set the animation frame after the coordinates. */
-                l = sprite[sprite[i].owner].ang;
-                sprite[sprite[i].owner].xvel = 0;
-                sprite[i].y = (engineGetSineTable()[l & 2047] >> 11) + sprite[sprite[i].owner].y;
-                sprite[i].z = sprite[sprite[i].owner].z;
-                sprite[i].x = (engineGetSineTable()[(l + 512) & 2047] >> 11) + sprite[sprite[i].owner].x;
+                fall(sprite[i]);
+                auto &owner = sprite[sprite[i].owner];
+                short const angle = owner.ang;
+                owner.xvel = 0;
+                sprite[i].x = owner.x + (engineGetSineTable()[(angle + 512) & 2047] >> 11);
+                sprite[i].y = owner.y + (engineGetSineTable()[angle & 2047] >> 11);
+                sprite[i].z = owner.z;
                 sprite[i].picnum = 963 + (randomstash & 1);
                 if (sprite[i].yrepeat < 64)
                     sprite[i].yrepeat += 2;
@@ -638,7 +626,7 @@ shark_steer:
                         sprite[i].z = sector[sprite[i].sectnum].floorz;
                     }
                 }
-                MOVE_ALONG(i, sprite[i].zvel, 0);
+                moveAlong(i, sprite[i].zvel, 0);
                 if (sprite[i].xvel > 96) {
                     sprite[i].xvel -= 2;
                     continue;
@@ -662,10 +650,8 @@ shark_steer:
                     sprite[i].xrepeat -= 4;
                 if (sprite[i].zvel > -3072)
                     sprite[i].zvel -= 348;
-                /* COMPILER_STEERED: hold the rising slime height through the ceiling test. */
-                l = sprite[i].z + sprite[i].zvel;
-                sprite[i].z = l;
-                if (sector[sect].ceilingz + 4096 > l) {
+                sprite[i].z += sprite[i].zvel;
+                if (sprite[i].z < sector[sect].ceilingz + 4096) {
                     sprite[i].z = sector[sect].ceilingz + 4096;
                     sprite[i].xvel = 0;
                     LD_ACTOR_MODIFY(t[0])++;
@@ -708,7 +694,7 @@ shark_steer:
                 }
             }
             if (t[0] == 1) {
-                FALL(&sprite[i]);
+                fall(sprite[i]);
                 if (sector[sect].floorz - 2048 < sprite[i].z) {
                     LD_ACTOR_SCALAR(t[0]) = 2;
                     spritesound(17, i);
@@ -769,12 +755,10 @@ shark_steer:
                     if (t[4]) {
                         sprite[i].z -= 0x2000;
                         shoot(i, BULLET, 0);
-                        /* COMPILER_STEERED: set the shade before restoring the firing height. */
                         sprite[i].shade = -16;
                         sprite[i].z += 0x2000;
                     }
                 } else {
-                    /* COMPILER_STEERED: set the idle shade before clearing the turret timer. */
                     sprite[i].shade = 4;
                     LD_ACTOR_SCALAR(t[1]) = 0;
                     if (dist > 1024) {
@@ -816,14 +800,14 @@ wait:
             j = ifsquished(i, p);
             if (j >= 0 && sprite[i].extra < 0 && has_player)
                 ps[player].hbomb_on = 0;
-            FALL(&sprite[i]);
+            fall(sprite[i]);
             if (sprite[i].xvel > 0) {
                 sprite[i].xvel -= 4;
                 if (sprite[i].xvel & 8)
                     sprite[i].cstat ^= 4;
             } else
                 sprite[i].xvel = 0;
-            MOVE_ALONG(i, sprite[i].zvel, 0);
+            moveAlong(i, sprite[i].zvel, 0);
             if (has_player && ps[player].hbomb_on == 0 && ps[player].i == sprite[i].owner) {
                 sprite[i].yvel++;
                 if (sprite[i].xrepeat || sprite[i].yrepeat) {
@@ -949,15 +933,9 @@ wait:
                 case 7:
                 case 10:
                 case 15:
-                    /* COMPILER_STEERED: stage the flare coordinates around the random height draw. */
                     {
-                        int32_t x;
-                        int32_t y;
-
-                        x = sprite[i].x;
-                        y = sprite[i].y;
-                        zoffset = krand() & 0x3FFF;
-                        EGS(sprite[i].sectnum, x, y, sprite[i].z - zoffset + 5120, 2, FLAIR,
+                        int32_t const flareHeight = sprite[i].z + 5120 - (krand() & 0x3fff);
+                        EGS(sprite[i].sectnum, sprite[i].x, sprite[i].y, flareHeight, 2, FLAIR,
                             -127, 96, 48, 0, 0, 0, i, 5);
                     }
                     spawn(i, EXPLOSION);
@@ -986,12 +964,12 @@ wait:
         } else if (sprite[i].picnum == 273) {
             if (dist > 4096)
                 continue;
-            FALL(&sprite[i]);
+            fall(sprite[i]);
             if (++LD_ACTOR_MODIFY(t[0]) > 1024) {
                 deletesprite(i);
                 continue;
             }
-            if (MOVE_ALONG(i, sprite[i].zvel, 0)) {
+            if (moveAlong(i, sprite[i].zvel, 0)) {
                 sprite[i].z = sector[sect].floorz;
                 if (sector[sect].lotag == 1)
                     deletesprite(i);
@@ -1014,7 +992,6 @@ wait:
             case 1:
                 LD_ACTOR_MODIFY(t[0])++;
                 sprite[i].ang = getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y);
-                /* COMPILER_STEERED: adding the height offset first affects the state switch. */
                 if (dist != 0)
                     sprite[i].zvel = ((ps[p].posz + 2048 - sprite[i].z) << 8) / dist;
                 sprite[i].xvel = 16;
@@ -1027,7 +1004,7 @@ wait:
                     sprite[i].xvel += 16;
                 {
                     int32_t dz = sprite[i].zvel;
-                    if (MOVE_ALONG(i, dz, 0))
+                    if (moveAlong(i, dz, 0))
                         LD_ACTOR_MODIFY(t[0])++;
                 }
                 if (dist < 768) {
@@ -1044,7 +1021,7 @@ wait:
                 }
                 break;
             case 3:
-                if (MOVE_ALONG(i, sprite[i].zvel, 0)) {
+                if (moveAlong(i, sprite[i].zvel, 0)) {
                     sprite[i].ang += 512;
                     LD_ACTOR_SCALAR(t[0]) = 1;
                 }
@@ -1057,8 +1034,7 @@ BOLT:
     }
 }
 
-/* Convert the full findplayer result to the signed low word used by Watcom's
-   four-byte stack home for this original short local. */
+/* Projectiles use only the signed low 16 bits of the distance to the player. */
 static short projectile_distance_low(int32_t distance)
 {
     uint32_t low = (uint32_t)distance & 0xffffUL;
@@ -1070,18 +1046,12 @@ static short projectile_distance_low(int32_t distance)
 /* Update projectiles (status 4): flight, player hits and impacts, then CON. */
 void moveweapons(void)
 {
-    /* Watcom 9.5 reserved a dword home for its short distance local. Keep the
-       full output object-wide here, then use the original signed low word. */
-    short p, i, nexti, distance16;
-    int32_t distance;
-    /* COMPILER_STEERED: keep the call result wide before narrowing the player index. */
-    int player;
-
-    for (i = headspritestat[STAT_PROJECTILE]; i >= 0; i = nexti) {
+    short nexti;
+    for (short i = headspritestat[STAT_PROJECTILE]; i >= 0; i = nexti) {
         nexti = nextspritestat[i];
-        player = findplayer(i, &distance);
-        p = player;
-        distance16 = projectile_distance_low(distance);
+        int32_t distance;
+        short const p = findplayer(i, &distance);
+        short const distance16 = projectile_distance_low(distance);
         if (sprite[i].picnum == BLUESPARK) {
             execute(i, p, distance16);
             continue;
@@ -1091,7 +1061,7 @@ void moveweapons(void)
                 shoot(i, CLUB, 1);
                 if (distance16 < 512 && sprite[i].owner != ps[p].i) {
                     kickview(p, i);
-                    HURT(p, sprite[i].extra);
+                    hurt(p, sprite[i].extra);
                 }
             } else
                 sprite[i].shade = -15;
@@ -1108,10 +1078,10 @@ void moveweapons(void)
                     && klabs((ps[p].posz - sprite[i].z) >> 8) <= 48) {
                     spritesound(13, ps[p].i);
                     kickview(p, i);
-                    HURT(p, sprite[i].extra);
+                    hurt(p, sprite[i].extra);
                     sprite[i].extra = -1;
                 }
-                if (MOVE_ALONG(i, sprite[i].zvel, 1)) {
+                if (moveAlong(i, sprite[i].zvel, 1)) {
                     shoot(i, RPG, 1);
                     sprite[i].extra = -1;
                 }
@@ -1123,13 +1093,13 @@ void moveweapons(void)
             if (sprite[i].extra >= 0) {
                 if (distance16 < 768 && sprite[i].owner != ps[p].i
                     && klabs((ps[p].posz - sprite[i].z) >> 8) <= 48) {
-                    HURT(p, sprite[i].extra);
+                    hurt(p, sprite[i].extra);
                     kickview(p, i);
                     spritesound(13, ps[p].i);
                     sprite[i].extra = -1;
                     continue;
                 }
-                if (MOVE_ALONG(i, sprite[i].zvel, 1)) {
+                if (moveAlong(i, sprite[i].zvel, 1)) {
                     shoot(i, BULLET, 1);
                     sprite[i].extra = -1;
                 }
@@ -1161,20 +1131,13 @@ void moveweapons(void)
 /* Update effect sprites (status 5): debris, gibs, casings and splashes; other effects run CON. */
 void moveexplosions(void)
 {
-    short i, nexti;
-    int32_t x;
-    short p;
-    /* COMPILER_STEERED: keep the arm blood angle in a separate short. */
-    short angle;
-
-    for (i = headspritestat[STAT_MISC]; i >= 0; i = nexti) {
-        int32_t *t;
-        short sect;
-
+    short nexti;
+    for (short i = headspritestat[STAT_MISC]; i >= 0; i = nexti) {
         nexti = nextspritestat[i];
-        sect = sprite[i].sectnum;
-        t = hittype[i];
-        p = findplayer(i, &x);
+        short const sect = sprite[i].sectnum;
+        auto *const t = hittype[i];
+        int32_t distance;
+        short const p = findplayer(i, &distance);
         switch (sprite[i].picnum) {
         case WATERBUBBLE:
             sprite[i].ang = krand() & 2047;
@@ -1187,7 +1150,7 @@ void moveexplosions(void)
         case 1360:
         case EXPLOSION:
         case STICKSPARK:
-            execute(i, p, x);
+            execute(i, p, distance);
             continue;
         }
         if (sprite[i].picnum == SHELL) {
@@ -1226,7 +1189,7 @@ void moveexplosions(void)
             sprite[i].yrepeat = sprite[i].xrepeat = (unsigned char)((engineGetSineTable()[t[0]] >> 11) + 8);
         }
         if (sprite[i].picnum >= 970 && sprite[i].picnum <= 973) {
-            FALL(&sprite[i]);
+            fall(sprite[i]);
             ssp(i, 0);
             if (klabs(sprite[i].z - sector[sect].floorz) < 2048) {
                 sprite[i].zvel = -1024;
@@ -1240,7 +1203,7 @@ void moveexplosions(void)
             }
         }
         if (sprite[i].picnum >= 1201 && sprite[i].picnum <= 1205) {
-            FALL(&sprite[i]);
+            fall(sprite[i]);
             if (sprite[i].xvel > 0) {
                 if (sprite[i].zvel > 512) {
                     if (sprite[i].picnum == 1204)
@@ -1258,7 +1221,6 @@ void moveexplosions(void)
                 if ((krand() >> 8) >= 127)
                     sprite[i].cstat ^= 0x80;
             }
-            /* COMPILER_STEERED: calling ssp changes the inlined move layout. */
             if (!ssp(i, 0) && sector[sect].floorz - 1024 < sprite[i].z) {
                 sprite[i].zvel = (short)-sprite[i].zvel;
                 if (++LD_ACTOR_MODIFY(t[0]) == 3) {
@@ -1272,7 +1234,7 @@ void moveexplosions(void)
             if (t[2]) {
                 if (t[4] < 256)
                     LD_ACTOR_MODIFY(t[4])++;
-                else if (x > 4096)
+                else if (distance > 4096)
                     deletesprite(i);
                 continue;
             }
@@ -1286,16 +1248,13 @@ void moveexplosions(void)
             else
                 sprite[i].xvel = 0;
             sprite[i].zvel += 192;
-            /* COMPILER_STEERED: expanding the movement here changes the arm-piece register allocation. */
-            if (MOVE_ALONG(i, sprite[i].zvel, 0)) {
+            if (!ssp(i, 0)) {
                 LD_ACTOR_MODIFY(t[1])++;
                 sprite[i].zvel = (short)-sprite[i].zvel;
             }
             if ((krand() >> 8) >= 239) {
-                /* COMPILER_STEERED: Watcom emits SHL by 0x40. The 386 masks the count to zero. */
-                angle = (short)t[0];
-
-                spawn_blood(i, i, angle, (short)(krand() & 32));
+                // The prototype shifts by 64, which the 386 masks to zero.
+                spawn_blood(i, i, (short)t[0], (short)(krand() & 32));
             }
             if (sprite[i].z + 2048 > sector[sect].floorz && t[1] > 1) {
                 sprite[i].picnum = 871;
@@ -1308,7 +1267,7 @@ void moveexplosions(void)
             if (t[2]) {
                 if (t[4] < 256)
                     LD_ACTOR_MODIFY(t[4])++;
-                else if (x > 4096)
+                else if (distance > 4096)
                     deletesprite(i);
                 continue;
             }
@@ -1327,9 +1286,8 @@ void moveexplosions(void)
                 sprite[i].zvel = (short)-sprite[i].zvel;
             }
             if ((krand() >> 8) >= 239) {
-                /* COMPILER_STEERED: reuse the player slot for the blood angle. */
-                p = (short)t[0] << 7;
-                spawn_blood(i, i, p, (short)(krand() & 32));
+                short const bloodAngle = (short)t[0] * 128;
+                spawn_blood(i, i, bloodAngle, (short)(krand() & 32));
             }
             if (sprite[i].z + 2048 > sector[sect].floorz && t[1] > 1) {
                 sprite[i].picnum = 875;
@@ -1342,7 +1300,7 @@ void moveexplosions(void)
             if (t[2]) {
                 if (t[4] < 256)
                     LD_ACTOR_MODIFY(t[4])++;
-                else if (x > 4096)
+                else if (distance > 4096)
                     deletesprite(i);
                 continue;
             }
@@ -1361,9 +1319,8 @@ void moveexplosions(void)
                 sprite[i].zvel = (short)-sprite[i].zvel;
             }
             if ((krand() >> 8) >= 239) {
-                /* COMPILER_STEERED: reuse the player local for the leg-piece angle. */
-                p = (short)t[0];
-                spawn_blood(i, i, (short)p << 7, (short)(krand() & 32));
+                short const bloodAngle = (short)t[0] * 128;
+                spawn_blood(i, i, bloodAngle, (short)(krand() & 32));
             }
             if (sprite[i].z + 4096 > sector[sect].floorz && t[1] > 1) {
                 sprite[i].picnum = 879;
@@ -1382,12 +1339,8 @@ void moveexplosions(void)
                 sprite[i].xrepeat -= 48;
             sprite[i].yrepeat -= 3;
             if (t[0] == t[1])
-                /* COMPILER_STEERED: reuse the distance for the loop and the player index for the emission angle. */
-                for (x = 0; x < 2048; x += 768) {
-                    short emission = randomstash;
-                    emission &= 255;
-                    p = x + emission;
-                    sprite[i].ang = p;
+                for (int angle = 0; angle < 2048; angle += 768) {
+                    sprite[i].ang = angle + (randomstash & 255);
                     spawn(i, EXPLOSION);
                 }
             if (t[0] > 3) {
@@ -1698,7 +1651,7 @@ crane_hook:
                 setsprite(ps[craneplayer].i, ps[craneplayer].posx, ps[craneplayer].posy, ps[craneplayer].posz);
             }
         } else if (sprite[i].picnum == CANWITHSOMETHING) {
-            FALL(&sprite[i]);
+            fall(sprite[i]);
             j = ifhitbyweapon(i);
             if (j >= 0) {
                 d = sprite[i].lotag;

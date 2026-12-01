@@ -2,11 +2,6 @@
 
 namespace lameduke
 {
-/* SECTOR: the animation list (Ken's 1994 engine doanimations/getanimationgoal/setanimation, moved into the game), doors and lifts by
-   sector lotag, activators, master switches, force fields, the per-player interface keys, switches, shot walls/ceilings and the use key.
-   Function order and names match Duke3D 1.5 SECTOR.C (1996) almost one for one; the sliding star door (lotag 9) is Ken's Sep-94
-   operatesector code. Sector lotag bit 0x8000 = open/moving state, 0x4000 = locked. */
-
 #include "sector.h"
 #include "ld_render_effects.h"
 #include "ld_compat.h"
@@ -15,16 +10,11 @@ extern void qsetmode640350(void);
 
 extern animwalltype animwall[MAXANIMWALLS];
 extern short numanimwalls;
-/* Interim host. The only _BSS of the object that starts after GAME's (2:0ac60); its users are spawn,
-   resetplayer and prelevel. See OWNERSHIP.md for the second GAME-range object. */
-/* tempwallptr: PREMAP _BSS (gamesplit) */
 extern short neartagsprite, neartagsector, neartagwall;
 extern int32_t neartaghitdist;
 
 extern struct user_defs ud;         /* the 21-byte USERDEFS.TMP block defined by GLOBAL */
 
-/* dataown: one object, one name. Code uses ud's fields and current_menu directly; the unused externs
-   gamepaused, disable_armor and menupage in sector.h only keep this unit's symbol slots (docs/BSS_LAYOUT.md). */
 extern int32_t current_menu;
 
 /* The sole production target representation. Inactive entries deliberately
@@ -271,13 +261,12 @@ void activatewarpelevators(short s, short d)
 }
 
 /* Operate sector sn according to its lotag (doors, lifts, elevators); ii is the initiator. */
+// Sector lotag uses 0x4000 for locked and 0x8000 for open or moving.
 void operatesectors(short sn, short ii)
 {
 {
-    /* COMPILER_STEERED: declaration order chosen by search (r3sector perm.py); it only moves register ties. */
-    short a;
+    short a, i, p;
     int32_t j, middle, daz;
-    short i, p;
 
     switch ((short)(sector[sn].lotag & 32767)) {
     case 26:
@@ -294,22 +283,17 @@ void operatesectors(short sn, short ii)
         break;
     case 9: {
         /* The sliding-door geometry follows Ken's September 1994 routine. */
-        /* COMPILER_STEERED: initialize both center coordinates here for the inlined door scans. */
-        int32_t cy = 0, cx = 0, last, first, sp, dx, dy, displacement;
-        short w, prev;
-        int32_t door[2];
-
-        first = sector[sn].wallptr;
-        last = first + sector[sn].wallnum - 1;
-        sp = sector[sn].extra >> 4;
+        int32_t const first = sector[sn].wallptr, last = first + sector[sn].wallnum - 1;
+        int32_t const sp = sector[sn].extra >> 4;
+        int32_t cx = 0, cy = 0;
+        short w;
         for (w = first; w <= last; w++) {
             cx += wall[w].x;
             cy += wall[w].y;
         }
         cx /= last - first + 1;
         cy /= last - first + 1;
-        door[0] = -1;
-        door[1] = -1;
+        int32_t door[2] = { -1, -1 };
         for (w = first; w <= last; w++)
             if (wall[w].x == cx || wall[w].y == cy) {
                 if (door[0] == -1)
@@ -318,48 +302,46 @@ void operatesectors(short sn, short ii)
                     door[1] = w;
             }
 
-        for (daz = 0; daz < 2; daz++) {
-            uwallptr_t door_wall = ld_legacy_wall((short)door[daz]);
+        for (int32_t const doorIndex : door) {
+            uwallptr_t door_wall = ld_legacy_wall((short)doorIndex);
             if (door_wall->x == cx && door_wall->y == cy) {
-                prev = door[daz] - 1;
+                short prev = doorIndex - 1;
                 if (prev < first)
                     prev = last;
                 uwallptr_t previous_wall = ld_legacy_wall(prev);
                 uwallptr_t point2_wall = ld_legacy_wall(door_wall->point2);
-                dx = ((previous_wall->x + point2_wall->x) >> 1) - door_wall->x;
-                dy = ((previous_wall->y + point2_wall->y) >> 1) - door_wall->y;
+                int32_t const dx = ((previous_wall->x + point2_wall->x) >> 1) - door_wall->x;
+                int32_t const dy = ((previous_wall->y + point2_wall->y) >> 1) - door_wall->y;
                 if (dx != 0) {
                     uwallptr_t point2point2_wall = ld_legacy_wall(point2_wall->point2);
-                    displacement = point2point2_wall->x;
-                    displacement -= point2_wall->x;
-                    setanimation(sn, ld_wall_ref((short)door[daz], LD_WORLD_X), door_wall->x + displacement, sp);
+                    int32_t const displacement = point2point2_wall->x - point2_wall->x;
+                    setanimation(sn, ld_wall_ref((short)doorIndex, LD_WORLD_X), door_wall->x + displacement, sp);
                     setanimation(sn, ld_wall_ref(prev, LD_WORLD_X), previous_wall->x + displacement, sp);
                     setanimation(sn, ld_wall_ref(door_wall->point2, LD_WORLD_X), point2_wall->x + displacement, sp);
                     spritesound(6, ii);
                 } else if (dy != 0) {
                     uwallptr_t point2point2_wall = ld_legacy_wall(point2_wall->point2);
-                    displacement = point2point2_wall->y;
-                    displacement -= point2_wall->y;
-                    setanimation(sn, ld_wall_ref((short)door[daz], LD_WORLD_Y), door_wall->y + displacement, sp);
+                    int32_t const displacement = point2point2_wall->y - point2_wall->y;
+                    setanimation(sn, ld_wall_ref((short)doorIndex, LD_WORLD_Y), door_wall->y + displacement, sp);
                     setanimation(sn, ld_wall_ref(prev, LD_WORLD_Y), previous_wall->y + displacement, sp);
                     setanimation(sn, ld_wall_ref(door_wall->point2, LD_WORLD_Y), point2_wall->y + displacement, sp);
                     spritesound(6, ii);
                 }
             } else {
-                prev = door[daz] - 1;
+                short prev = doorIndex - 1;
                 if (prev < first)
                     prev = last;
                 uwallptr_t previous_wall = ld_legacy_wall(prev);
                 uwallptr_t point2_wall = ld_legacy_wall(door_wall->point2);
-                dx = ((previous_wall->x + point2_wall->x) >> 1) - door_wall->x;
-                dy = ((previous_wall->y + point2_wall->y) >> 1) - door_wall->y;
+                int32_t const dx = ((previous_wall->x + point2_wall->x) >> 1) - door_wall->x;
+                int32_t const dy = ((previous_wall->y + point2_wall->y) >> 1) - door_wall->y;
                 if (dx != 0) {
-                    setanimation(sn, ld_wall_ref((short)door[daz], LD_WORLD_X), cx, sp);
+                    setanimation(sn, ld_wall_ref((short)doorIndex, LD_WORLD_X), cx, sp);
                     setanimation(sn, ld_wall_ref(prev, LD_WORLD_X), cx + dx, sp);
                     setanimation(sn, ld_wall_ref(door_wall->point2, LD_WORLD_X), cx + dx, sp);
                     spritesound(6, ii);
                 } else if (dy != 0) {
-                    setanimation(sn, ld_wall_ref((short)door[daz], LD_WORLD_Y), cy, sp);
+                    setanimation(sn, ld_wall_ref((short)doorIndex, LD_WORLD_Y), cy, sp);
                     setanimation(sn, ld_wall_ref(prev, LD_WORLD_Y), cy + dy, sp);
                     setanimation(sn, ld_wall_ref(door_wall->point2, LD_WORLD_Y), cy + dy, sp);
                     spritesound(6, ii);
@@ -648,11 +630,7 @@ void operateactivators(short low)
 /* Arm the master switches on channel low. */
 void operatemasterswitches(short low)
 {
-    short i;
-
-    /* COMPILER_STEERED: use a signed byte offset in the inlined list walks. */
-    for (i = headspritestat[STAT_ACTOR]; i >= 0;
-         i = *(short *)((char *)&nextspritestat + ((int32_t)i + i)))
+    for (short i = headspritestat[STAT_ACTOR]; i >= 0; i = nextspritestat[i])
         if (sprite[i].picnum == MASTERSWITCH && sprite[i].lotag == low && sprite[i].yvel == 0)
             sprite[i].yvel = 1;
 }
@@ -727,16 +705,10 @@ void cheatkeys(short snum)
     if (ud.gamepaused)
         return;
     if ((syncbits[snum] & SB_ESCAPE) && !(ps[snum].gm & MODE_DEMO) && ps[snum].newowner == -1) {
-        struct player_struct *player;
-        unsigned char escape_flags;
-
         keystatus[1] = 0;
-        /* COMPILER_STEERED: read gm before changing current_menu. */
-        player = &ps[snum];
-        escape_flags = player->gm;
         current_menu = 0;
-        player->gm = escape_flags | MODE_MENU;
-        if (player->dimensionmode == 2) {
+        ps[snum].gm |= MODE_MENU;
+        if (ps[snum].dimensionmode == 2) {
             ps[snum].dimensionmode = 3;
             if (snum == screenpeek)
                 setgamemode();
@@ -921,12 +893,9 @@ void checkhitswitch(int32_t w)
 /* Effects of a shot on wall dawallnum: glass, tech walls and breakable lights. */
 void checkhitwall(int32_t dawallnum, int32_t x, int32_t y, int32_t z, short atwith)
 {
-    /* COMPILER_STEERED: declaration order selects EAX for the second EGS result. */
-    short k, nextj, endwall;
-    signed char ceiling_shade;
-    short i, j;
-    signed char floor_shade;
-    short sn, startwall, darkestwall;
+    short sn, i, j, k, nextj;
+    short startwall, endwall, darkestwall;
+    signed char floor_shade, ceiling_shade;
 
     switch (wall[dawallnum].overpicnum) {
     case 179:
@@ -986,18 +955,11 @@ void checkhitwall(int32_t dawallnum, int32_t x, int32_t y, int32_t z, short atwi
                 darkestwall = wall[j].shade;
         floor_shade = sector[sn].floorshade;
         ceiling_shade = sector[sn].ceilingshade;
-        i = headspritestat[STAT_EFFECTOR];
-        while (i >= 0) {
-            /* COMPILER_STEERED: a separate byte offset selects EAX for the list advance. */
-            int32_t link_offset;
-
+        for (i = headspritestat[STAT_EFFECTOR]; i >= 0; i = nextspritestat[i])
             if (sprite[i].hitag == wall[dawallnum].lotag && sprite[i].lotag == 3) {
                 LD_ACTOR_SCALAR(hittype[i][3]) = darkestwall;
                 LD_ACTOR_SCALAR(hittype[i][4]) = 1;
             }
-            link_offset = (int32_t)i + i;
-            i = *(short *)((char *)nextspritestat + link_offset);
-        }
         for (i = 0; i < numsectors; i++)
             if (i != sn && sector[i].hitag == wall[dawallnum].lotag) {
                 sector[i].floorpal = 0;
@@ -1058,13 +1020,12 @@ char checkhitceiling(short sn)
 
         for (i = 0; i < numsectors; i++)
             if (i != best && sector[i].hitag == sector[sn].hitag) {
-                /* COMPILER_STEERED: interleave wall-bound loads with the palette writes. */
                 sector[i].floorshade = floor_shade;
                 sector[i].ceilingshade = ceiling_shade;
-                startwall = sector[i].wallptr;
                 sector[i].floorpal = 0;
-                endwall = startwall + sector[i].wallnum;
                 sector[i].ceilingpal = 0;
+                startwall = sector[i].wallptr;
+                endwall = startwall + sector[i].wallnum;
                 for (j = startwall; j < endwall; j++) {
                     wall[j].shade = darkestwall;
                     if (wall[j].nextwall >= 0)

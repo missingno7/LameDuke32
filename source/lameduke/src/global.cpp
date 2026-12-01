@@ -2,44 +2,25 @@
 
 namespace lameduke
 {
-/* GLOBAL: the code-less object that defines the game's shared data.
-
-   Evidence (build/workers/dataown/OWNERSHIP.md): one _BSS contribution spans 2:0ac70-a57c3 in a single
-   Watcom 9.5b size-bucket sequence (8-multiples, 4-multiples, 130, 2, odd, 1) that interleaves storage used by
-   GAME, SECTOR, PLAYER, ACTORS, SOUNDS, MENUES and GAMEDEF; its initialised _DATA (2:023dc-02838) follows
-   PLAYER's and precedes SOUNDS'. No code-bearing unit can own both. Duke Nukem 3D 1.5 keeps the same kind of
-   storage in its code-less GLOBAL.C. The file name is a HYPOTHESIS.
-
-   The record layouts come from src/game/records.h; struct tags take no symbol slots. The declaration order
-   below is COMPILER_STEERED: it places each hash-ascending run of the oracle order on its own 22-slot symbol
-   page, and real game prototypes fill the pages (build/workers/dataown/gen_global.py). Names marked unref_
-   have no reference in the executable. */
-
 #include "records.h"
 #include "ld_con_ref.h"
 #include "ld_animation.h"
 
-/* symbol page 1 */
 int32_t msx[1024];
 int32_t msy[1024];
 char tempbuf[1024];
 struct animwalltype animwall[256];
 
-/* symbol page 2 */
 int16_t animatesect[LD_ANIMATION_CAPACITY];
 int32_t animategoal[LD_ANIMATION_CAPACITY];
 struct user_defs ud;
 
-/* symbol page 3 */
 char bootleg_cache[300000];
 struct player_struct ps[17];
-/* Keep the historical page order: an ownerless HEAVYHBOMB reads
- * hittype[-1][0], which aliases the tail of ps[16] as in the original. */
 int32_t hittype[4096][5];
 unsigned char typemessage[80];
 short numanimwalls;
 
-/* symbol page 4 */
 struct sound_file sound_file_table[39];
 unsigned char music_buffer[40000];
 int32_t vel;
@@ -51,11 +32,9 @@ short neartagsprite;
 short neartagsector;
 short neartagwall;
 
-/* symbol page 5 */
 signed char recsyncvel[16384];
 int32_t neartaghitdist;
 
-/* symbol page 6 */
 int32_t recsyncbits[16384];
 unsigned char recsynctics[16384];
 ld_con_ref ld_con_emission;
@@ -69,8 +48,6 @@ short menu_drag;
 short menu_x;
 short menu_y;
 
-
-/* symbol page 7 */
 signed char recsyncsvel[16384];
 signed char recsyncangvel[16384];
 int32_t animatevel[LD_ANIMATION_CAPACITY];
@@ -81,7 +58,6 @@ short menu_mouse;
 short menu_previous_buttons;
 unsigned char typemessageleng;
 
-/* symbol page 8 */
 ld_con_ref ld_con_actor_roots[LD_CON_ACTOR_TILES];
 ld_con_ref ld_con_compiling_actor;
 short screenpeek;
@@ -91,7 +67,6 @@ short menu_zoom;
 unsigned char level_tick_state;
 unsigned char synctics;
 
-/* symbol page 9 */
 char music_fn[LD_MUSIC_EPISODES][LD_MUSIC_LEVELS][LD_MUSIC_NAME_BYTES];
 ld_con_ref ld_con_instruction;
 char *textptr;
@@ -110,9 +85,7 @@ unsigned char warning;
 unsigned char error;
 char killit_flag;
 
-
-/* Initialised shared data, 2:023dc-02838, in definition order. The score block equals the two trailing
-   parts of the supplied USERDEFS.TMP. */
+/* Default score records match the trailing fields of USERDEFS.TMP. */
 char score_names[12][33] = {
     "It only looks painful!",
     "It's fun to kill things.",

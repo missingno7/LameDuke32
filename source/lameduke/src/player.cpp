@@ -3,11 +3,6 @@
 
 namespace lameduke
 {
-/* PLAYER: per-tick input sampling (getinput), player physics and weapon state machine (processinput), first-person weapon drawing (displayweapon, animateknuckles) and weapon firing (shoot).
-   Descends from Ken Silverman's Sep-94 Build demo GAME.C getinput/processinput (sync arrays; NOTE our svel/vel names are swapped vs Ken's vel/svel) and is the direct ancestor of Duke Nukem 3D 1.5 PLAYER.C (1996):
-   same sync-bit layout (jump 0, crouch 1, fire 2, run 5, look 6/7, weapons 8+, look up/down 13/14, center 18, pause 21, Esc 31) and same player_struct field order (fta/ftq ... somethingonplayer, on_crane, one_parallax_sectnum; toggle_key_flag, knuckle_incs ... hard_landing, max_secret_rooms).
-   BINARY_DERIVED; semantics from DEFS.CON/GAME.CON, raynorpat rebuild, Ken K94s GAME.C and Duke 1.5 PLAYER.C. */
-
 #include "player.h"
 #include "ld_render_effects.h"
 #include "ld_con_ref.h"
@@ -53,9 +48,6 @@ fix16_t ld_player_preview_pitch(short player, fix16_t pitchDelta)
     return fix16_clamp(fix16_from_float(100.f + 128.f * tanf(boundedPitch)), 0, F16(199));
 }
 
-/* dataown: one object, one name. Code uses the fields of GLOBAL's settings block ud directly; the unused
-   externs user_visibility, mouse_sensitivity, sound_volume and disable_armor in player.h only keep this
-   unit's symbol slots (docs/BSS_LAYOUT.md). */
 
 /* Kick player snum's view (horiz +-4, look_ang = +-2*damage) away from the side sprite i hit from. */
 void kickview(short snum, short i)
@@ -76,89 +68,56 @@ void kickview(short snum, short i)
     }
 }
 
-/* COMPILER_STEERED: expand the gun's angle adjustment at each use. */
-#define TRACER_AIM_ANGLE(base, pos) ((base) + ((6 - (pos)) << 4))
-
 /* Pistol laser sight: hitscan along the gun's aim and place a one-frame LASERSITE dot at the hit point. */
 void spawn_pistol_tracer(short snum)
 {
-    /* COMPILER_STEERED: local order for the hitscan argument homes. */
-    unsigned char weapon_pos;
-    int32_t sx;
-    short hitspr;
-    short hitwall;
-    int32_t sy;
-    short i;
-    int32_t hitx;
-    short hitsect;
-    int32_t sz;
-    int32_t sa;
-    int32_t hity;
-    int32_t hitz;
-    short ray_sect;
-    short ordinary_miss;
-
-    weapon_pos = ps[snum].weapon_pos & 127;
-    sa = ps[snum].ang - 16;
-    sx = ps[snum].posx;
-    sy = ps[snum].posy;
-    sz = (ps[snum].posz + 5376) - (weapon_pos << 10);
-    ray_sect = ps[snum].cursectnum;
+    auto const &p = ps[snum];
+    int const weaponPos = p.weapon_pos & 127;
+    int32_t const aim = p.ang - 16 + 16 * (6 - weaponPos);
+    int32_t const rayAngle = aim + (syncangvel[snum] >> 3);
+    int32_t const sx = p.posx, sy = p.posy;
+    int32_t const sz = p.posz + 5376 - (weaponPos << 10);
+    short const ray_sect = p.cursectnum;
     /* hitscan leaves all outputs undefined for an invalid start sector. The
        old tracer then used stack residue as its LASERSITE sector/position,
        corrupting sprite lists; omit this cosmetic marker deterministically. */
     if (ray_sect < 0 || ray_sect >= numsectors)
         return;
-    hitscan(sx + (engineGetSineTable()[(TRACER_AIM_ANGLE(sa, weapon_pos) + 512) & 2047] >> 8),
-        sy + (engineGetSineTable()[TRACER_AIM_ANGLE(sa, weapon_pos) & 2047] >> 8),
-        sz, ray_sect,
-        engineGetSineTable()[(TRACER_AIM_ANGLE(sa, weapon_pos) + (syncangvel[snum] >> 3) + 512) & 2047],
-        engineGetSineTable()[(TRACER_AIM_ANGLE(sa, weapon_pos) + (syncangvel[snum] >> 3)) & 2047],
-        (100 - ps[snum].horiz) << 11, &hitsect, &hitwall, &hitspr,
-        &hitx, &hity, &hitz);
+    short hitsect, hitwall, hitspr;
+    int32_t hitx, hity, hitz;
+    auto const *sine = engineGetSineTable();
+    hitscan(sx + (sine[(aim + 512) & 2047] >> 8), sy + (sine[aim & 2047] >> 8),
+        sz, ray_sect, sine[(rayAngle + 512) & 2047], sine[rayAngle & 2047],
+        (100 - p.horiz) << 11, &hitsect, &hitwall, &hitspr, &hitx, &hity, &hitz);
 
     /* A valid-sector miss has a defined -1 hitsect but unwritten hit XYZ.
        Keep the normal hidden LASERSITE allocation while making only those
        cosmetic coordinates deterministic. */
-    ordinary_miss = (ray_sect >= 0 && ray_sect < numsectors && hitsect == -1);
+    bool const ordinary_miss = hitsect == -1;
     if (ordinary_miss) {
         hitx = sx;
         hity = sy;
         hitz = sz;
     }
 
-    sa = TRACER_AIM_ANGLE(sa, weapon_pos) + 1024;
-    i = EGS(hitsect, hitx + (engineGetSineTable()[(sa + 512) & 2047] >> 8),
-        hity + (engineGetSineTable()[sa & 2047] >> 8),
-        hitz + 1024 + (engineGetSineTable()[ps[snum].bobcounter & 2047] >> 8),
-        0, LASERSITE, -16, 12, 12, sa, 0, 0, ps[snum].i, 5);
-    /* COMPILER_STEERED: reuse the finished aim local for the sprite size. */
-    sa = (ksqrt((ps[screenpeek].posx - sprite[i].x) * (ps[screenpeek].posx - sprite[i].x)
-        + (ps[screenpeek].posy - sprite[i].y) * (ps[screenpeek].posy - sprite[i].y)) >> 8) + 1;
-    if (sa > 32)
-        sa = 32;
-    sprite[i].xrepeat = sprite[i].yrepeat = sa;
+    int32_t const dotAngle = aim + 1024;
+    short const i = EGS(hitsect, hitx + (sine[(dotAngle + 512) & 2047] >> 8),
+        hity + (sine[dotAngle & 2047] >> 8), hitz + 1024 + (sine[p.bobcounter & 2047] >> 8),
+        0, LASERSITE, -16, 12, 12, dotAngle, 0, 0, p.i, 5);
+    int32_t const dx = ps[screenpeek].posx - sprite[i].x;
+    int32_t const dy = ps[screenpeek].posy - sprite[i].y;
+    sprite[i].xrepeat = sprite[i].yrepeat = min(32, (ksqrt(dx * dx + dy * dy) >> 8) + 1);
     /* The miss's -1 sector is a hidden pseudo-sector; do not read
        sector[-1].floorz (an out-of-bounds old-machine adjacency). */
     if (!ordinary_miss && sector[sprite[i].sectnum].floorz - 768 < sprite[i].z)
         sprite[i].z -= 768;
 }
 
-#undef TRACER_AIM_ANGLE
-
 /* Fire weapon tile atwith from sprite i (player or actor); with impact != 0, move projectile i onto what it hits. */
 void shoot(short i, short atwith, unsigned char impact)
 {
-    /* COMPILER_STEERED: declaring p here gives the two inlined
-       findplayer results separate stack homes in processinput. */
-    short hitspr;
-    short p;
-    short hitwall;
-    int32_t sx;
-    int32_t sy;
-    int32_t sz;
-    int32_t distance;
-    short sect;
+    short sect, hitwall, hitspr;
+    int32_t sx, sy, sz;
     if (impact) {
         short startsect = sprite[i].sectnum;
 
@@ -185,108 +144,98 @@ void shoot(short i, short atwith, unsigned char impact)
         return;
     }
 
-    /* COMPILER_STEERED: scope and order for the firing locals. */
-    {
-        int32_t zvel;
-        short sa;
+    int32_t zvel;
+    short sa;
 
-        if (sprite[i].picnum == APLAYER) {
-            sx = ps[sprite[i].yvel].posx + (syncangvel[sprite[i].yvel] >> 4);
-            sy = ps[sprite[i].yvel].posy + (syncangvel[sprite[i].yvel] >> 4);
-            sz = ps[sprite[i].yvel].posz + 3584;
-            sa = ps[sprite[i].yvel].ang - 8;
-            if (atwith == RPG)
-                sa += ps[sprite[i].yvel].look_ang;
-            sect = ps[sprite[i].yvel].cursectnum;
-            ps[sprite[i].yvel].fire_flag = 1;
-            switch (atwith) {
-            case SHOTSPARK1:
-                zvel = (100 - ps[sprite[i].yvel].horiz) * 31;
-                break;
-            case RPG:
-                zvel = (100 - ps[sprite[i].yvel].horiz) * 15;
-                sz -= 1536;
-                break;
-            default:
-                zvel = (100 - ps[sprite[i].yvel].horiz) * 22;
-                break;
-            }
-            {
-                /* COMPILER_STEERED: cache the owner for the condition. */
-                int32_t owner = sprite[i].yvel;
-                int16_t const decoy = ps[owner].holoduke_on;
-                // The negative disabled sentinel is outside the shared world.
-                if (decoy > 0 && decoy < LD_MAXSPRITES)
-                    sprite[decoy].shade = 0;
-            }
-        } else {
-            sx = sprite[i].x;
-            sy = sprite[i].y;
-            sz = sprite[i].z - 8192;
-            sa = sprite[i].ang;
-            p = findplayer(i, &distance);
-            zvel = ((ps[p].posz - sprite[i].z) << 7)
-                / (klabs(sprite[ps[p].i].x - sprite[i].x) + klabs(sprite[ps[p].i].y - sprite[i].y));
-            sect = sprite[i].sectnum;
-        }
-
-        switch (atwith & 0xffff) {
-        case CLUB: {
-            int32_t old_sz;
-
-            sx += engineGetSineTable()[(sa + 544) & 2047] >> 7;
-            sy += engineGetSineTable()[(sa + 32) & 2047] >> 7;
-            /* EGS receives the height before this decrement. */
-            old_sz = sz;
-            sz -= 2048;
-            EGS(sect, sx, sy, old_sz, 0, 46, -16, 0, 0, sa, 32, 0, i, 4);
-            const int32_t *actor_header = ld_con_actor_header(CLUB);
-            if (actor_header)
-                sprite[i].extra = actor_header[0];
-            break;
-        }
-        case SHOTSPARK1: {
-            short startsect;
-
-            sa -= 8;
-            startsect = sect;
-            if (startsect < 0 || startsect >= numsectors) {
-                spritesound(31, i);
-                break;
-            }
-            /* Seed deterministic no-result outputs because the DOS
-               prototype left these locals as stack residue on a miss. */
-            sect = -1;
-            /* No wall is the deterministic sentinel; a wall hit overwrites it. */
-            hitwall = -1;
-            hitscan(sx, sy, sz, startsect, engineGetSineTable()[(sa + 512) & 2047],
-                engineGetSineTable()[sa & 2047], zvel << 6, &sect, &hitwall, &hitspr, &sx, &sy, &sz);
-            spritesound(31, i);
-            /* A valid-start miss keeps the initialized muzzle coordinates and
-               the prototype's sect=-1 pseudo-sprite/CON behavior. Avoid the
-               invalid sector[-1] data-array adjacency lookup. */
-            if (sect >= 0 && sector[sect].ceilingz + 1024 > sz)
-                sz = sector[sect].ceilingz + 2048;
-            if (sprite[i].picnum == APLAYER) {
-                sprite[(short)EGS(sect, sx, sy, sz - 2816, 0, OTHERSHOTSPARK, -16, 10, 10, sa, 64, zvel, i, 4)].yvel = hitwall;
-            } else
-                EGS(sect, sx, sy, sz - 2304, 0, SHOTSPARK1, -16, 16, 16, sa, 64, zvel, i, 4);
-            break;
-        }
-        case BULLET:
-            spritesound(1, i);
-            spritesound(24, i);
-            EGS(sect, sx + (engineGetSineTable()[(sa + 512) & 2047] >> 6),
-                sy + (engineGetSineTable()[sa & 2047] >> 6), sz - 2048,
-                1, BULLET, -127, 12, 12, sa, 0, zvel, i, 4);
+    if (sprite[i].picnum == APLAYER) {
+        sx = ps[sprite[i].yvel].posx + (syncangvel[sprite[i].yvel] >> 4);
+        sy = ps[sprite[i].yvel].posy + (syncangvel[sprite[i].yvel] >> 4);
+        sz = ps[sprite[i].yvel].posz + 3584;
+        sa = ps[sprite[i].yvel].ang - 8;
+        if (atwith == RPG)
+            sa += ps[sprite[i].yvel].look_ang;
+        sect = ps[sprite[i].yvel].cursectnum;
+        ps[sprite[i].yvel].fire_flag = 1;
+        switch (atwith) {
+        case SHOTSPARK1:
+            zvel = (100 - ps[sprite[i].yvel].horiz) * 31;
             break;
         case RPG:
-            spritesound(38, i);
-            EGS(sect, sx + (engineGetSineTable()[(sa + 640) & 2047] >> 5),
-                sy + (engineGetSineTable()[(sa + 128) & 2047] >> 5), sz - 2304,
-                65, RPG, -16, 16, 16, sa, 0, zvel, i, 4);
+            zvel = (100 - ps[sprite[i].yvel].horiz) * 15;
+            sz -= 1536;
+            break;
+        default:
+            zvel = (100 - ps[sprite[i].yvel].horiz) * 22;
             break;
         }
+        int16_t const decoy = ps[sprite[i].yvel].holoduke_on;
+        // The negative disabled sentinel is outside the shared world.
+        if (decoy > 0 && decoy < LD_MAXSPRITES)
+            sprite[decoy].shade = 0;
+    } else {
+        sx = sprite[i].x;
+        sy = sprite[i].y;
+        sz = sprite[i].z - 8192;
+        sa = sprite[i].ang;
+        int32_t distance;
+        short const p = findplayer(i, &distance);
+        zvel = ((ps[p].posz - sprite[i].z) << 7)
+            / (klabs(sprite[ps[p].i].x - sprite[i].x) + klabs(sprite[ps[p].i].y - sprite[i].y));
+        sect = sprite[i].sectnum;
+    }
+
+    switch (atwith & 0xffff) {
+    case CLUB: {
+        sx += engineGetSineTable()[(sa + 544) & 2047] >> 7;
+        sy += engineGetSineTable()[(sa + 32) & 2047] >> 7;
+        // The melee hit probe is created at the original muzzle height.
+        EGS(sect, sx, sy, sz, 0, 46, -16, 0, 0, sa, 32, 0, i, 4);
+        const int32_t *actor_header = ld_con_actor_header(CLUB);
+        if (actor_header)
+            sprite[i].extra = actor_header[0];
+        break;
+    }
+    case SHOTSPARK1: {
+        short startsect;
+
+        sa -= 8;
+        startsect = sect;
+        if (startsect < 0 || startsect >= numsectors) {
+            spritesound(31, i);
+            break;
+        }
+        /* Seed deterministic no-result outputs because the DOS
+           prototype left these locals as stack residue on a miss. */
+        sect = -1;
+        /* No wall is the deterministic sentinel; a wall hit overwrites it. */
+        hitwall = -1;
+        hitscan(sx, sy, sz, startsect, engineGetSineTable()[(sa + 512) & 2047],
+            engineGetSineTable()[sa & 2047], zvel << 6, &sect, &hitwall, &hitspr, &sx, &sy, &sz);
+        spritesound(31, i);
+        /* A valid-start miss keeps the initialized muzzle coordinates and
+           the prototype's sect=-1 pseudo-sprite/CON behavior. Avoid the
+           invalid sector[-1] data-array adjacency lookup. */
+        if (sect >= 0 && sector[sect].ceilingz + 1024 > sz)
+            sz = sector[sect].ceilingz + 2048;
+        if (sprite[i].picnum == APLAYER) {
+            sprite[(short)EGS(sect, sx, sy, sz - 2816, 0, OTHERSHOTSPARK, -16, 10, 10, sa, 64, zvel, i, 4)].yvel = hitwall;
+        } else
+            EGS(sect, sx, sy, sz - 2304, 0, SHOTSPARK1, -16, 16, 16, sa, 64, zvel, i, 4);
+        break;
+    }
+    case BULLET:
+        spritesound(1, i);
+        spritesound(24, i);
+        EGS(sect, sx + (engineGetSineTable()[(sa + 512) & 2047] >> 6),
+            sy + (engineGetSineTable()[sa & 2047] >> 6), sz - 2048,
+            1, BULLET, -127, 12, 12, sa, 0, zvel, i, 4);
+        break;
+    case RPG:
+        spritesound(38, i);
+        EGS(sect, sx + (engineGetSineTable()[(sa + 640) & 2047] >> 5),
+            sy + (engineGetSineTable()[(sa + 128) & 2047] >> 5), sz - 2304,
+            65, RPG, -16, 16, 16, sa, 0, zvel, i, 4);
+        break;
     }
 }
 
@@ -318,42 +267,23 @@ signed char clubframes[6][20] = {
 /* Draw player snum's first-person weapon (after the knuckle-crack animation). */
 void displayweapon(short snum)
 {
-    /* COMPILER_STEERED: local order for the knee table and draw argument allocation. */
-    short pistol_x;
-    short look;
-    int32_t draw_x;
-    int32_t xvel;
-    unsigned short cw;
-    int32_t gs;
-    unsigned char weapon_pos;
-    int32_t tile;
-    int32_t weapon_xoffset;
-    short looking_arc;
-    int32_t draw_y;
-    unsigned char gun_pos;
-
     if (ps[snum].health <= 0)
         return;
-    look = ps[snum].look_ang;
+    short const look = ps[snum].look_ang;
     ld_render_effect_weapon_visibility(0);
-    looking_arc = klabs(look) / 9;
-    xvel = 0;
-    if (syncbits[snum] & SB_RUN)
-        xvel = syncangvel[snum] >> 3;
-    gs = sector[ps[snum].cursectnum].floorshade;
-    if (gs < 0)
-        gs = 0;
-    else if (gs > 24)
-        gs = 24;
+    short const looking_arc = klabs(look) / 9;
+    int32_t const xvel = (syncbits[snum] & SB_RUN) ? (syncangvel[snum] >> 3) : 0;
+    int32_t gs = clamp<int32_t>(sector[ps[snum].cursectnum].floorshade, 0, 24);
     if (animateknuckles(gs, snum))
         return;
-    weapon_pos = ps[snum].weapon_pos & 127;
+    unsigned char const weapon_pos = ps[snum].weapon_pos & 127;
     if (weapon_pos < 2)
         return;
-    gun_pos = (weapon_pos << 4) - 32;
+    unsigned char gun_pos = (weapon_pos << 4) - 32;
     gun_pos -= engineGetSineTable()[ps[snum].bobcounter & 2047] >> 12;
-    weapon_xoffset = (xvel + 12) + ((6 - weapon_pos) << 4);
-    cw = ps[snum].last_weapon >= 0 ? ps[snum].last_weapon : ps[snum].current_weapon;
+    int32_t weapon_xoffset = xvel + 12 + 16 * (6 - weapon_pos);
+    unsigned short const cw = ps[snum].last_weapon >= 0 ? ps[snum].last_weapon : ps[snum].current_weapon;
+    int32_t draw_x, draw_y, tile;
 
     switch (cw) {
     case CLUB: {
@@ -416,10 +346,6 @@ void displayweapon(short snum)
         break;
     }
     case BULLET: {
-        /* Watcom emits this initializer in the code prefix even when the
-           body selects the same tiles directly. */
-        short frames[5] = { 882, 883, 884, 885, 886 };
-
         switch (ps[snum].kickback_pic) {
         case 0:
             myos((weapon_xoffset + 160 - (ps[snum].look_ang >> 1)) + (syncangvel[snum] >> 4),
@@ -443,7 +369,7 @@ pistol_frame:
         if (ps[snum].kickback_pic < 5) {
             short pistol_frames[5] = { 0, 1, 2, 0, 0 };
 
-            pistol_x = 183 + weapon_xoffset - xvel;
+            short pistol_x = 183 + weapon_xoffset - xvel;
             if (ps[snum].kickback_pic == 1)
                 gs = 0;
             if (ps[snum].kickback_pic == 2) {
@@ -572,19 +498,10 @@ void update_air(short snum)
 /* Run one tick of player snum from syncvel/syncsvel/syncangvel/syncbits: movement, physics, view and weapon. */
 void processinput(short snum)
 {
-    /* COMPILER_STEERED: local order for Watcom's allocation and stack homes. */
-    int32_t fz;
-    int32_t yvect;
-    int32_t xvect;
-    int32_t doubvel;
-    int32_t cz;
-    short psectlotag;
-    int32_t wpos;
-    short i;
-    int32_t hz;
-    int32_t lz;
-    int32_t tics2;
-    int32_t eye;
+    int32_t xvect, yvect;
+    int32_t cz, hz, fz, lz;
+    int32_t wpos, eye;
+    short i, psectlotag;
 
     auto const mouseView = ld_input_take_mouse_view(snum);
     auto &mouseRemainder = mouseViewRemainder[snum];
@@ -613,14 +530,13 @@ void processinput(short snum)
     }
     if (ps[snum].fta[ps[snum].ftq] > 1)
         ps[snum].fta[ps[snum].ftq]--;
-    doubvel = synctics;
+    int32_t doubvel = synctics;
+    int32_t const runTics = doubvel * 2;
     if (syncbits[snum] & SB_LOOK_LEFT)
         ps[snum].look_ang -= 192;
     else if (syncbits[snum] & SB_LOOK_RIGHT)
         ps[snum].look_ang += 192;
     ps[snum].look_ang -= ps[snum].look_ang / 3;
-    /* COMPILER_STEERED: compute the run step early to get a stack home for it. */
-    tics2 = doubvel + doubvel;
     if (ps[snum].on_crane >= 0) {
         /* Duke/RR lock player translation while carried. The original crane
            jump bypasses xvect/yvect assignments, so give clipmove the locked
@@ -682,7 +598,7 @@ void processinput(short snum)
         ps[snum].on_ground = 0;
         ps[snum].jumping_counter = 0;
         if (syncbits[snum] & SB_RUN)
-            doubvel = tics2;
+            doubvel = runTics;
         if (ps[snum].jetpack_on < 11) {
             if (ps[snum].jetpack_on == 10)
                 spritesound(19, ps[snum].i);
@@ -715,11 +631,11 @@ void processinput(short snum)
         eye = 34;
         ps[snum].posz += klabs(s) >> 6;
         if (ps[snum].on_ground == 0 && (syncbits[snum] & SB_RUN))
-            doubvel = tics2;
+            doubvel = runTics;
     } else {
         eye = 40;
         if (!(syncbits[snum] & SB_CROUCH) && (syncbits[snum] & SB_RUN))
-            doubvel = tics2;
+            doubvel = runTics;
     }
     if (fz - (eye << 8) > ps[snum].posz) {
         ps[snum].on_ground = 0;
@@ -757,11 +673,8 @@ void processinput(short snum)
         }
     }
     if (ps[snum].jumping_counter) {
-        short jump;
-
-        /* COMPILER_STEERED: the oracle reloads the counter after this store. */
         ps[snum].bobcounter = 1024;
-        jump = ps[snum].jumping_counter;
+        short const jump = ps[snum].jumping_counter;
         if (jump < 1024) {
             ps[snum].on_ground = 0;
             ps[snum].poszv -= engineGetSineTable()[jump] >> 5;

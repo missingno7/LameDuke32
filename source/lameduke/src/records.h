@@ -1,11 +1,3 @@
-/* RECORDS.H: the record layouts shared by every game unit and GLOBAL (one definition each).
-
-   Only struct tags live here: tags, member names and macros take no Watcom 9.5b symbol slot
-   (docs/BSS_LAYOUT.md rule 1), so including this header anywhere leaves every unit's _BSS layout alone.
-   Declarations that do take slots (typedefs, externs, prototypes) stay in the unit headers, in their
-   historical positions. The original header name is unknown; Duke Nukem 3D 1.5 keeps the player and
-   user records in DUKE3D.H (struct player_struct, struct user_defs). */
-
 #ifndef RECORDS_H
 #define RECORDS_H
 
@@ -13,10 +5,7 @@
 #include "ld_text_ref.h"
 #pragma pack(1)
 
-/* The player record, ps[17] (2:88830, 176 bytes). Names follow Duke Nukem 3D 1.5's struct player_struct
-   and Ken Silverman's Build GAME.C arrays where the use is the same (docs/RENAMES.md Priority 3);
-   start* are HYPOTHESIS names for the respawn point (Duke 1.5 keeps it in po[]). Meanings are
-   binary-derived (config/semantics.json "structs"). */
+/* The packed 176-byte player record used by the prototype. */
 struct player_struct {
     short i;                            /* 00 APLAYER sprite (statnum 10) */
     int32_t dimensionmode;                 /* 02 2 = 2D map, 3 = 3D view (Ken) */
@@ -141,8 +130,7 @@ struct player_struct {
 #define SB_HOLSTER 0x40000000           /* Enter: lower/raise weapon (not while somethingonplayer) */
 #define SB_ESCAPE 0x80000000UL          /* Esc: open menu (gm |= 1); also leaves a camera via checksectors */
 
-/* The user settings block ud (2:a57a8, 21 bytes) = the head of USERDEFS.TMP (read_userdefs/write_userdefs).
-   SoundToggle (2:a57ab) and camerasprite (2:a57b5) are also bound as names of their own. */
+/* The 21-byte header of USERDEFS.TMP. */
 struct user_defs {
     unsigned char visibility;           /* depth cue, V cycles 16 down to 7; default 13 */
     unsigned char quotes;               /* help quotes on (/q); Duke 1.5 ud.fta_on */

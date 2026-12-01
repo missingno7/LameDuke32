@@ -8,11 +8,6 @@ namespace lameduke
 {
 #include "ld_animation.h"
 #include "ld_audio.h"
-/* GAME: LameDuke's main module (obj1 1:00010-0f160): timer, keyboard ramps, master/slave packet sync and demo recording,
-   descended from Ken Silverman's Build demo GAME.C (K94s Sep-94 getpackets/sync/playback; K95 Jun-95 timers, keytimerstuff, waitforeverybody),
-   plus 3D Realms' HUD text, status bar, command line, main loop, bonus screen, saves and sector effectors,
-   whose later forms are Duke Nukem 3D 1.5 GAME.C / PREMAP.C / ACTORS.C / MENUES.C (1996). */
-
 #include "ld_actor_state.h"
 #include "ld_con_ref.h"
 #include "ld_render_effects.h"
@@ -65,22 +60,18 @@ extern unsigned char  visibility, option[];
 
 extern int32_t totalclock, lockclock;
 
-/* GAME passes the full getangle result as the target. */
 
-/* COMPILER_STEERED: Watcom passes the promoted sprite index in EAX. */
 
-/* COMPILER_STEERED: wall indices reach EBX at their promoted width. */
 
 extern void FX_StopAllSounds(void);
 
 extern struct sound_voice sound_voices[39];
 
-/* Inline Build helpers from the historical PRAGMAS.H. */
 
 extern short user_quote_time;
 extern ld_quote_source user_quote_source;
 
-/* Bonus-screen tally marks, x/y pairs, eight per episode (2:02304, GAME _DATA). */
+/* Bonus-screen tally marks, eight x/y pairs per episode. */
 short bonus_xy[3][16] = {
     { 9, 60, 61, 82, 84, 57, 85, 112, 300, 64, 261, 83, 223, 97, 0, 0 },
     { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 },
@@ -104,13 +95,8 @@ extern void qsetmode640350(void);
 #define score_quote_title "Hero's Quote"
 #define score_score_title "Score"
 
-/* dataown: one object, one name. GLOBAL defines the timer ramps as angvel/svel/vel and the 21-byte settings
-   block as ud, and code uses those names. The unused externs turn_velocity, strafe_velocity,
-   forward_velocity, camerasprite, gamepaused, disable_armor and facing_sprite above only keep this
-   unit's symbol slots (docs/BSS_LAYOUT.md). */
 extern int32_t angvel, svel, vel;
 
-/* The status bar drawing, written out through the helper calls. */
 
 /* The shared timer delivers the prototype's 120 Hz logical cadence. */
 void inittimer(void)
@@ -236,7 +222,7 @@ int32_t next_text_shade(void)
     return ld_text_shade(ld_render_effect_hud_pulse());
 }
 
-/* Draw the chat message and the active help quote, decrementing their timers. Later Duke: operatefta(). */
+/* Draw the chat message and the active help quote, decrementing their timers. */
 void operatefta(short snum)
 {
     int32_t offset = 0;
@@ -254,7 +240,7 @@ void operatefta(short snum)
     }
 }
 
-/* Show help quote q ('first time active' message). Duke Nukem 3D 1.5 keeps the name. */
+/* Show help quote q ('first time active' message). */
 void FTA(short q)
 {
     if (ud.quotes == 1 && ps[screenpeek].fta[q] == 0) {
@@ -263,7 +249,7 @@ void FTA(short q)
     }
 }
 
-/* Draw an overlay tile in the viewed player's sector palette. Later Duke: myos()/myospal(). */
+/* Draw an overlay tile in the viewed player's sector palette. */
 void myos(short x, short y, short tilenum, unsigned char shade,
                       unsigned char orientation)
 {
@@ -278,7 +264,7 @@ void myos(short x, short y, short tilenum, unsigned char shade,
     }
 }
 
-/* Big-font text; returns the next x. Duke Nukem 3D 1.5 keeps the name. */
+/* Big-font text; returns the next x. */
 int32_t gametext(int32_t x, int32_t y, const unsigned char *t, unsigned char s)
 {
     short ac, left = x;
@@ -316,45 +302,31 @@ int32_t gametext(int32_t x, int32_t y, const unsigned char *t, unsigned char s)
     return x;
 }
 
-/* Small-font text; returns the next x. Duke Nukem 3D 1.5 keeps the name. */
+/* Small-font text; returns the next x. */
 int32_t minitext(int32_t x, int32_t y, const unsigned char *t, unsigned char s)
 {
     if (ps[screenpeek].dimensionmode == 2)
         return 0;
-    {
-        /* COMPILER_STEERED: only the line origin lives across glyphs. */
-        short left = x;
-
-        while (*t) {
-            int32_t advance;
-            short descender; /* COMPILER_STEERED: declare the vertical offset before the glyph. */
-            short ac;
-
-            descender = 0;
-            if (*t == '\n') {
-                x = left;
-                y += 8;
-                t++;
-                continue;
-            }
-            if (*t == ' ') {
-                x += 2;
-                t++;
-                continue;
-            }
-            ac = *t + 991;
-            if (*t >= 'a' && *t <= 'z')
-                descender = 2;
-            overwritesprite(x, y + descender, ac, s, 0, 0);
-            t++;
-            advance = tilesiz[ac].x;
-            x += advance + 1;
+    short const left = x;
+    for (; *t; ++t) {
+        if (*t == '\n') {
+            x = left;
+            y += 8;
+            continue;
         }
+        if (*t == ' ') {
+            x += 2;
+            continue;
+        }
+        short const tile = *t + 991;
+        int const descender = *t >= 'a' && *t <= 'z' ? 2 : 0;
+        overwritesprite(x, y + descender, tile, s, 0, 0);
+        x += tilesiz[tile].x + 1;
     }
     return x;
 }
 
-/* Big-font number. Later Duke: gamenumber(). */
+/* Big-font number. */
 void gamenumber(int32_t x, int32_t sy, int32_t n, unsigned char s)
 {
     Bsprintf(tempbuf, "%" PRId32, n);
@@ -373,13 +345,7 @@ unsigned char strget(short x, short y, unsigned char input_shade, unsigned char 
         REPEAT_THRESHOLD = 60,
         LARGE_FONT_FLAG = 128
     };
-    /* COMPILER_STEERED: keep separate byte locals for the editor's shade and length limit. */
-    unsigned char shade = input_shade;
-    unsigned char dalen = max_length;
-    short ink; /* COMPILER_STEERED: save the masked small-font shade in a word. */
-    short i;
-
-    for (i = 0; i < 128; i++)
+    for (short i = 0; i < 128; i++)
         if (keystatus[i] > 0)
         {
             if ((keystatus[0x2a] | keystatus[0x36]) != 0)
@@ -401,8 +367,8 @@ unsigned char strget(short x, short y, unsigned char input_shade, unsigned char 
                 }
             }
 
-            if (typemessageleng > dalen)
-                typemessageleng = dalen;
+            if (typemessageleng > max_length)
+                typemessageleng = max_length;
 
             if (keystatus[0xe] > 0)   /* Backspace */
             {
@@ -423,18 +389,18 @@ unsigned char strget(short x, short y, unsigned char input_shade, unsigned char 
             }
         }
 
-    if (shade < 128) {
-        ink = shade & 127;
+    auto const ink = (unsigned char)(input_shade & (LARGE_FONT_FLAG - 1));
+    if (input_shade < LARGE_FONT_FLAG) {
         x = minitext(x, y, typemessage, ink);
-        myos(x, y, 1023, shade, 0);
+        myos(x, y, 1023, input_shade, 0);
     } else {
-        x = gametext(x, y, typemessage, shade & 127);
-        myos(x, y, 1022, shade, 0);
+        x = gametext(x, y, typemessage, ink);
+        myos(x, y, 1022, input_shade, 0);
     }
     return (keystatus[KEY_ACCEPT] | keystatus[KEY_EXTENDED_ACCEPT]) != 0;
 }
 
-/* Find locator n (status 7) in sector sn (-1 = anywhere). Later Duke: LocateTheLocator(). */
+/* Find locator n (status 7) in sector sn (-1 = anywhere). */
 short LocateTheLocator(short n, short sn)
 {
     short i = headspritestat[STAT_LOCATOR];
@@ -447,7 +413,7 @@ short LocateTheLocator(short n, short sn)
     return -1;
 }
 
-/* Spawn a sprite with explicit fields (Duke's 'EGS'). Duke Nukem 3D 1.5 keeps the name. */
+/* Spawn a sprite with explicit fields (Duke's 'EGS'). */
 short EGS(short sect, int32_t x, int32_t y, int32_t z, unsigned char cstat, short picnum,
           signed char shade, unsigned char xrepeat, unsigned char yrepeat,
           short ang, short xvel, short zvel, short owner, signed char stat)
@@ -489,7 +455,7 @@ short EGS(short sect, int32_t x, int32_t y, int32_t z, unsigned char cstat, shor
     return i;
 }
 
-/* Precache the tiles a level needs. Later Duke split it into cachespritenum() and cachegoodsprites(). */
+/* Precache the tiles a level needs. */
 void cacheit(void)
 {
     short i, j, maxc;
@@ -707,7 +673,7 @@ void cacheit(void)
     }
 }
 
-/* Load sprite colour remaps from LOOKUP.DAT. Later Duke: genspriteremaps(). */
+/* Load sprite colour remaps from LOOKUP.DAT. */
 void genspriteremaps(void)
 {
     unsigned char numl, look_pos;
@@ -993,12 +959,8 @@ void ld_view_finish_page(int presented)
         nextpage();
 }
 
-/* myos's body, written out where the overlay draws. */
 
-/* minitext's small-font loop, written out for the score table. */
 
-/* The view drawing of displayrooms, written out where a loop redraws the view. */
-/* gametext's large-font loop, written out where screens draw fixed captions. */
 
 /* Draw the spinning PAUSE sign (tile 1139) while the game is paused. */
 void draw_pause_sign(void)
@@ -1009,12 +971,9 @@ void draw_pause_sign(void)
         ((int32_t)phase << 3) - 4096, phase, 1139);
 }
 
-/* Local (non-synchronised) function keys and the debug warp screen. Duke Nukem 3D 1.5 keeps the name. */
+/* Local (non-synchronised) function keys and the debug warp screen. */
 void nonsharedkeys(void)
 {
-    /* COMPILER_STEERED: read each ordinary and extended arrow before combining them. */
-    int normal_key, extended_key;
-
     if (keystatus[0x58])
         keystatus[0x58] = 0;
     if (keystatus[0x44]) {
@@ -1054,8 +1013,7 @@ void nonsharedkeys(void)
     }
     if (keystatus[0x25]) {
         screenpeek = connectpoint2[screenpeek];
-        /* COMPILER_STEERED: the unsigned all-ones constant selects the font stack homes (astra-game 2026-11-28). */
-        if (screenpeek == -1U)
+        if (screenpeek == -1)
             screenpeek = connecthead;
         if (ps[screenpeek].dimensionmode == 3) {
             if (!ld_headless)
@@ -1085,16 +1043,14 @@ void nonsharedkeys(void)
                 ps[0].volume--;
                 keystatus[0xd1] = 0;
             }
-            normal_key = keystatus[0x48];
-            extended_key = keystatus[0xc8];
-            if (normal_key | extended_key) {
+            unsigned char const up = keystatus[0x48];
+            if (up | keystatus[0xc8]) {
                 ps[0].level++;
                 keystatus[0x48] = 0;
                 keystatus[0xc8] = 0;
             }
-            normal_key = keystatus[0x50];
-            extended_key = keystatus[0xd0];
-            if (normal_key | extended_key) {
+            unsigned char const down = keystatus[0x50];
+            if (down | keystatus[0xd0]) {
                 ps[0].level--;
                 keystatus[0x50] = 0;
                 keystatus[0xd0] = 0;
@@ -1211,7 +1167,7 @@ void record(short snum)
 
 /* Water and teleporter pairs (status 9); domovethings writes the same walk out. */
 
-/* Advance the whole game by one tick. Duke Nukem 3D 1.5 keeps the name (Ken's movethings). */
+/* Advance the whole game by one tick. */
 void ld_check_world_extensions();
 
 void domovethings(void)
@@ -1354,7 +1310,7 @@ bool ld_bonus_frame(bool confirm)
     return true;
 }
 
-/* Camera-view frame overlay. Later Duke: cameratext(). */
+/* Camera-view frame overlay. */
 void cameratext(void)
 {
     short shade = (unsigned char)next_text_shade();
@@ -1392,7 +1348,7 @@ void ld_draw_high_scores(short shade)
     }
 }
 
-/* Throw glass shards from sprite i. Later Duke: lotsofglass() (which adds a wall parameter). */
+/* Throw glass shards from sprite i. */
 void lotsofglass(short i, short n)
 {
     short j;
@@ -1402,19 +1358,15 @@ void lotsofglass(short i, short n)
         z = sprite[i].z - (krand() & 4095);
         if (z < sector[sprite[i].sectnum].ceilingz)
             z = sprite[i].z;
-        {
-            short velocity;
-
-            /* COMPILER_STEERED: keep the velocity draw inside the EGS argument. */
-
-            EGS(sprite[i].sectnum, sprite[i].x, sprite[i].y, z, 0, 970 + (j & 3), -32, 18, 18,
-                sprite[i].ang - 256 + (krand() & 511), 64,
-                (velocity = 1024 - (krand() & 2047), velocity), sprite[i].owner, 5);
-        }
+        // Each shard draws vertical velocity before angular jitter.
+        short const zvel = 1024 - (krand() & 2047);
+        short const angle = sprite[i].ang - 256 + (krand() & 511);
+        EGS(sprite[i].sectnum, sprite[i].x, sprite[i].y, z, 0, 970 + (j & 3), -32, 18, 18,
+            angle, 64, zvel, sprite[i].owner, 5);
     }
 }
 
-/* Transporters and water-level crossings (status 9). Later Duke: movetransports(). */
+/* Transporters and water-level crossings (status 9). */
 void movetransports(void)
 {
     int32_t p, k;
@@ -1592,7 +1544,7 @@ void write_userdefs(void)
     LOG_F(WARNING, "Could not write USERDEFS.TMP in the user profile.");
 }
 
-/* Save a game to slot spot. Duke Nukem 3D 1.5 keeps the name. */
+/* Save a game to slot spot. */
 void saveplayer(char spot)
 {
     extern int ld_savegame_write(unsigned slot);
@@ -1611,11 +1563,7 @@ void loadplayer(char spot)
         LOG_F(ERROR, "%s", ld_savegame_error());
 }
 
-/* Sector effector logic (status 3). Duke Nukem 3D 1.5 keeps the name. */
-/* The dispatch follows LameDuke's status-3 actor and sector conventions, written
- * in the Duke 1.3d moveeffectors style (shared q/l/m/x scratch, st, long j).
- * FTA is expanded in place where the compiler inlined it. sector[].wallptr is unsigned (BUILD.H); the
- * (short) casts on the wall-loop starts keep this NEAR reconstruction's signed loads (COMPILER_STEERED). */
+/* Sector effector logic (status 3). */
 void moveeffectors(void)
 {
     int32_t q, l, m;
@@ -1687,9 +1635,9 @@ void moveeffectors(void)
                     }
                 for (j = headspritesect[sect]; j >= 0; j = nextspritesect[j])
                     if (sprite[j].picnum != 175) {
-                        /* COMPILER_STEERED: both products read the speed first. */
-                        sprite[j].x += (sprite[i].xvel * engineGetSineTable()[(sprite[i].ang + 512) & 2047]) >> 14;
-                        sprite[j].y += (sprite[i].xvel * engineGetSineTable()[sprite[i].ang & 2047]) >> 14;
+                        short const speed = sprite[i].xvel;
+                        sprite[j].x += (speed * engineGetSineTable()[(sprite[i].ang + 512) & 2047]) >> 14;
+                        sprite[j].y += (speed * engineGetSineTable()[sprite[i].ang & 2047]) >> 14;
                         setsprite(j, sprite[j].x, sprite[j].y, sprite[j].z);
                     }
                 ms(i);

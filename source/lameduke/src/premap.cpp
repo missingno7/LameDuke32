@@ -4,17 +4,11 @@
 namespace lameduke
 {
 #include "ld_animation.h"
-/* PREMAP: level setup (spawn, prelevel, newgame, enterlevel), player and level-state resets, the 96x96 camera/mirror tile renderer
-   and the high-score entry helpers. Names follow Duke3D 1.5 PREMAP.C/GAME.C (1996) where the role matches; Ken's Sep-94 GAME.C prepareboard
-   (K94s:640-959) is the ancestor of the reset/prelevel/enterlevel sequence. LameDuke's ps.startpos* is the respawn point; ps.opos* is the
-   previous-tick position, as in Duke 1.5. */
-
 #include "ld_actor_state.h"
 #include "ld_game.h"
 #include "ld_render_effects.h"
 #include "ld_con_ref.h"
 
-/* PREMAP calls strget without a prototype (int arguments), as GAMEDEF does for its game calls. */
 
 extern short screenpeek;
 extern short myconnectindex;
@@ -35,7 +29,7 @@ typedef char player_size_check[sizeof(struct player_struct) == 176 ? 1 : -1];
 extern struct player_struct ps[17];
 
 extern int32_t msx[1024], msy[1024];
-int32_t tempwallptr;                     /* PREMAP _BSS at 2:0ac60 (gamesplit/dataown evidence) */
+int32_t tempwallptr;
 extern short connecthead, connectpoint2[], randomstash;
 extern short camsprite, numplayers;
 
@@ -52,30 +46,21 @@ extern unsigned char level_tick_state;
 extern signed char osyncvel[17], osyncsvel[17], osyncangvel[17];
 extern uint32_t osyncbits[17];
 
-/* Inline Build helpers from the historical PRAGMAS.H. */
 
 /* Ken's 1994 copybuf (BUIL0422) has no modify clause: the callers reload their loop state. */
 
 extern struct animwalltype animwall[256];
 
-/* Bonus-screen tally marks, x/y pairs, eight per episode (2:02304, GAME _DATA). */
 
-/* dataown: one object, one name. GLOBAL defines the timer ramps as angvel/svel/vel and the 21-byte settings
-   block as ud, and code uses those names. The unused externs turn_velocity, strafe_velocity,
-   forward_velocity, camerasprite, gamepaused, disable_armor and facing_sprite above only keep this
-   unit's symbol slots (docs/BSS_LAYOUT.md). */
 extern int32_t angvel, svel, vel;
 
-/* The status bar drawing, written out through the helper calls. */
 
 /* Set up map sprite pn (j < 0) or spawn tile pn at sprite j; per-picnum defaults and sector-effector setup. */
 void spawn(int32_t j, short pn)
 {
-    /* COMPILER_STEERED: declaration order affects the stack slots. */
-    short clostest, endwall, sect, startwall, i;
-    int32_t y, x, d;
-    short s;
-    int32_t q;
+    short i, s, sect;
+    short startwall, endwall, clostest;
+    int32_t x, y, d, q;
 
     if (j >= 0) {
         i = EGS(sprite[j].sectnum, sprite[j].x, sprite[j].y, sprite[j].z,
@@ -117,14 +102,13 @@ void spawn(int32_t j, short pn)
                 a = (short)(ps[p].ang - (krand() & 0x3F));
                 LD_ACTOR_SCALAR(hittype[i][0]) = krand() & 1;
                 sprite[i].x = sprite[j].x + (engineGetSineTable()[(a + 512) & 2047] >> 6);
-                sprite[i].y = (engineGetSineTable()[a & 2047] >> 6) + sprite[j].y;
+                sprite[i].y = sprite[j].y + (engineGetSineTable()[a & 2047] >> 6);
                 sprite[i].z = sprite[j].z - 32 * ps[p].horiz + 4608;
                 sprite[i].zvel = (short)-(krand() & 0xFF);
             } else {
                 a = sprite[i].ang;
-                /* COMPILER_STEERED: evaluate the casing offset before the source x. */
-                sprite[i].x = (engineGetSineTable()[(a + 512) & 2047] >> 6) + sprite[j].x;
-                sprite[i].y = (engineGetSineTable()[a & 2047] >> 6) + sprite[j].y;
+                sprite[i].x = sprite[j].x + (engineGetSineTable()[(a + 512) & 2047] >> 6);
+                sprite[i].y = sprite[j].y + (engineGetSineTable()[a & 2047] >> 6);
                 sprite[i].z = sprite[j].z - 9216;
             }
             sprite[i].shade = -8;
@@ -267,13 +251,10 @@ void spawn(int32_t j, short pn)
         ps[0].max_actors_killed++;
         /* fall through */
     case 631:
-        /* COMPILER_STEERED: repeat-store order affects the inlined prelevel switch. */
         sprite[i].shade = -24;
         show2dsprite[i >> 3] |= 1 << (i & 7);
-        sprite[i].xrepeat = 52;
+        sprite[i].xrepeat = sprite[i].picnum == 408 ? 43 : 52;
         sprite[i].yrepeat = 43;
-        if (sprite[i].picnum == 408)
-            sprite[i].xrepeat -= 9;
         changespritestat(i, STAT_ZOMBIEACTOR);
         sprite[i].cstat |= 1;
         break;
@@ -569,21 +550,13 @@ void render_camera_tile(int32_t x, int32_t y, int32_t z, short ang, short sect, 
 /* Draw the fake mirror: the view from wall w's midpoint toward the viewer, into MIRROR (570). */
 void render_mirror(short w)
 {
-    int32_t x, y, z, x1, y1, x2, y2, player_x, player_y;
-    short ang;
-
-    x1 = wall[w].x;
-    y1 = wall[w].y;
-    x2 = wall[wall[w].point2].x;
-    y2 = wall[wall[w].point2].y;
-    /* COMPILER_STEERED: capture both viewer coordinates before computing the midpoint. */
-    player_x = ps[screenpeek].posx;
-    player_y = ps[screenpeek].posy;
-    x = (x1 + x2) / 2;
-    y = (y1 + y2) / 2;
-    z = ps[screenpeek].posz;
-    ang = getangle(player_x - x, player_y - y);
-    render_camera_tile(x, y, z, ang, wall[w].nextsector, 570);
+    auto const &viewer = ps[screenpeek];
+    auto const &first = wall[w];
+    auto const &second = wall[first.point2];
+    int32_t const x = (first.x + second.x) / 2;
+    int32_t const y = (first.y + second.y) / 2;
+    short const angle = getangle(viewer.posx - x, viewer.posy - y);
+    render_camera_tile(x, y, viewer.posz, angle, first.nextsector, 570);
 }
 
 /* Respawn player snum at its start point with fresh view, motion and weapon-raise state (CON 'resetplayer'). */
@@ -871,7 +844,7 @@ void ld_finish_enterlevel(unsigned char g)
     ps[myconnectindex].gm = g;
 }
 
-/* Reference premap.c:1008-1027. MODE_GAME can suspend for the bonus screen. */
+/* Normal level entry waits for the bonus screen when debug mode is off. */
 void enterlevel(unsigned char g)
 {
     if (ud.debug == 0 && (g & MODE_GAME))

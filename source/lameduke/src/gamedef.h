@@ -46,15 +46,7 @@ extern char killit_flag;
 extern short cached_cansee;
 extern unsigned char checking_ifelse;
 extern unsigned char synctics;
-extern short disable_armor, facing_sprite;
 extern signed char syncsvel[], syncvel[];
 extern uint32_t syncbits[];
-
-/* Old-style declarations: GAMEDEF passes these arguments default-promoted (the oracle loads an operand as a
-   long for shoot/spawn/addweapon and computes EGS arguments in 32 bits without narrowing). */
-
-/* Build's original inline helper, present in the June 1994 PRAGMAS.H. */
-
-/* Watcom CLIB3R dword fill entry and register ABI. */
 
 #endif

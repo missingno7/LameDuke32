@@ -269,7 +269,7 @@ uint8_t ld_render_sprite_palette(short index, short sectnum)
     if (!(s.xrepeat | s.yrepeat))
         return palette;
 
-    // FUN_000139fc clears BULLET's scan palette before the actor-action branch.
+    // Bullet sprites use palette zero before actor animation is considered.
     if (s.picnum == 389)
         return 0;
     if (s.picnum != 283)
@@ -294,9 +294,7 @@ static void animate_visible(short daang, const short *indices, int32_t count,
     int32_t l;
 
     for (j = 0; j < count; j++) {
-        short i; /* COMPILER_STEERED: the sprite index belongs to this iteration. */
-
-        i = indices[j];
+        short const i = indices[j];
         unsigned char flags = sprite[i].cstat;
         if ((sprite[i].xrepeat | sprite[i].yrepeat) == 0)
             continue;
