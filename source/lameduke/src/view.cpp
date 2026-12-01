@@ -5,6 +5,8 @@
 #include "osd.h"
 #include "render_presentation.h"
 #include "screenshot.h"
+#include "timer.h"
+#include "ld_clock.h"
 
 #include "view.h"
 
@@ -15,6 +17,34 @@ namespace lameduke
 #include "player.h"
 
 int32_t r_interpolate = 1;
+int32_t fov = 90;
+int32_t r_showfps;
+int32_t hud_stats;
+int32_t hud_scale = 100;
+int32_t hud_statusbarmode = 1;
+int32_t hud_showmapname = 1;
+int32_t cl_viewbob = 1;
+
+extern int32_t lockclock;
+extern const char *userMapFile;
+
+void ld_view_register_cvars()
+{
+    static osdcvardata_t cvars[] =
+    {
+        { "fov", "horizontal field of view at 4:3", &fov, CVAR_INT | CVAR_FUNCPTR, 70, 120 },
+        { "r_showfps", "show frame rate, its range, and draw timing", &r_showfps, CVAR_INT, 0, 3 },
+        { "hud_stats", "display level statistics", &hud_stats, CVAR_BOOL, 0, 1 },
+        { "hud_scale", "status and inventory scale", &hud_scale, CVAR_INT | CVAR_FUNCPTR, 36, 100 },
+        { "hud_statusbarmode", "draw the status bar over the view", &hud_statusbarmode, CVAR_BOOL | CVAR_FUNCPTR, 0, 1 },
+        { "hud_showmapname", "display the level or map name on load", &hud_showmapname, CVAR_BOOL, 0, 1 },
+        { "cl_viewbob", "enable vertical view bobbing", &cl_viewbob, CVAR_BOOL, 0, 1 },
+    };
+
+    // The draw pass reads the current values, including changes made by menus.
+    for (auto &cvar : cvars)
+        OSD_RegisterCvar(&cvar, osdcmd_cvar_set);
+}
 
 namespace
 {
@@ -22,6 +52,9 @@ constexpr int kReplayTile = MAXTILES - 1;
 constexpr int kCameraTile = MAXTILES - 2;
 constexpr int kSaveTile = MAXTILES - 3;
 constexpr int kLaserSight = 214;
+constexpr int kStatusBarTile = 1381;
+constexpr int kStatusBarY = 189;
+constexpr int kMapTitleTicks = 85 * (LD_CLOCK_HZ / 30);
 ld_view_window viewWindow = {0, 0, 319, 199};
 int32_t viewPalette;
 bool presenting;
@@ -30,6 +63,7 @@ bool mapPresentation;
 bool screenshotRequested;
 ld_ui_anchor uiAnchor;
 bool weaponOverlay;
+bool statusOverlay;
 ld_overlay_draw *overlay;
 unsigned overlayCapacity, overlayCount;
 ld_render_visibility frameSeen;
@@ -51,6 +85,7 @@ struct PlayerView
     vec3_t pos;
     int32_t horizon;
     int16_t angle, sector, owner, health;
+    int32_t bobZ;
 };
 
 struct Interpolation
@@ -83,7 +118,21 @@ fix16_t interpolateAngle(int from, int to, int ratio)
 PlayerView playerView(short player)
 {
     auto const &p = ps[player];
-    return {{p.posx, p.posy, p.posz}, p.horiz, int16_t(p.ang + p.look_ang), p.cursectnum, p.newowner, p.health};
+    int32_t bobZ = 0;
+    // Surface water embeds the bob in posz. Recover the displacement around
+    // the 34-unit eye height only while settled at the surface.
+    if (p.on_ground && p.health > 0 && !p.jetpack_on && p.on_crane < 0 && !p.jumping_counter &&
+        (unsigned)p.cursectnum < (unsigned)numsectors && (sector[p.cursectnum].lotag & 0x7fff) == 1)
+    {
+        int const crouch = (syncbits[player] & SB_CROUCH) ? 2048 : 0;
+        int const eyeZ = getflorzofslope(p.cursectnum, p.posx, p.posy) - (34 << 8) + crouch;
+        int const offset = p.posz - eyeZ;
+        // The quarter-step settling in processinput bounds this offset to
+        // three times the maximum sine contribution (256 z units).
+        if ((unsigned)offset <= 3 * 256)
+            bobZ = offset;
+    }
+    return {{p.posx, p.posy, p.posz}, p.horiz, int16_t(p.ang + p.look_ang), p.cursectnum, p.newowner, p.health, bobZ};
 }
 
 SpritePosition spritePosition(int i)
@@ -262,7 +311,9 @@ void drawPass(const ld_view_pass &pass, int ratio = 65536, short player = -1,
             angle = immediateYaw ? F16(current.angle) : interpolateAngle(old.angle, current.angle, ratio);
             angle = (angle + mouseYaw) & 0x7ffffff;
             horizon = mousePitch >= 0 ? mousePitch : F16(old.horizon) + (current.horizon - old.horizon) * ratio;
-            updateLaser = ratio != 65536 || mouseYaw != 0 || horizon != F16(current.horizon);
+            int const bobZ = cl_viewbob ? 0 : interpolate(old.bobZ, current.bobZ, ratio);
+            pos.z -= bobZ;
+            updateLaser = ratio != 65536 || mouseYaw != 0 || horizon != F16(current.horizon) || bobZ != 0;
         }
     }
     RP_WRITE(renderPresentationTap, RP_PASS, pass.target, pos.x, pos.y, pos.z,
@@ -393,6 +444,14 @@ void drawOverlay(ld_overlay_draw const &draw, bool cameraTarget, int32_t xoff, i
 
     x += xoff;
     y += yoff;
+    if (draw.status && hud_scale != 100)
+    {
+        int const anchorX = draw.anchor == LD_UI_BOTTOM ? LD_UI_WIDTH / 2 * 65536 : 0;
+        int const anchorY = draw.anchor == LD_UI_BOTTOM ? LD_UI_HEIGHT * 65536 : 0;
+        x = anchorX + scale(x - anchorX, hud_scale, 100);
+        y = anchorY + scale(y - anchorY, hud_scale, 100);
+        zoom = scale(zoom, hud_scale, 100);
+    }
     int const shade = clamp<int>(draw.shade, 0, max(0, ::numshades - 1));
     auto const full = ld_view_window{0, 0, xdim - 1, ydim - 1};
     auto clip = viewport && !cameraTarget ? screenWindow() : full;
@@ -470,6 +529,7 @@ void submitOverlay(ld_overlay_draw draw)
         tilesiz[draw.tile].x <= 0 || tilesiz[draw.tile].y <= 0)
         return;
     draw.anchor = uiAnchor;
+    draw.status = statusOverlay;
     if (overlay)
     {
         if (overlayCount == overlayCapacity)
@@ -488,7 +548,141 @@ void setWorldViewAspect()
     int const baseWidth = dosCanvas ? LD_CLASSIC_WIDTH : scale(ydim, 4, 3);
     int const viewWidth = windowxy2.x - windowxy1.x + 1;
     int const baseView = max(2, baseWidth - (xdim - viewWidth));
-    renderSetAspect(divscale16(viewWidth, baseView), dosCanvas ? 65536 : 65536 * 6 / 5);
+    int range = divscale16(viewWidth, baseView);
+    if (fov != 90)
+        range = Blrintf(float(range) * tanf(fov * (fPI / 360.f)));
+    renderSetAspect(range, dosCanvas ? 65536 : 65536 * 6 / 5);
+}
+
+int ld_view_statusbar_top()
+{
+    int const top = kStatusBarY - (tilesiz[kStatusBarTile].y >> 1) - picanm[kStatusBarTile].yofs;
+    return LD_UI_HEIGHT - (LD_UI_HEIGHT - top) * hud_scale / 100;
+}
+
+namespace
+{
+void drawFPS(double prepTime, double drawTime)
+{
+    static double previousTime, sampleStart;
+    static double fps, minFPS, maxFPS;
+    static int frameCount, previousMode;
+
+    if (!r_showfps)
+    {
+        previousMode = 0;
+        return;
+    }
+    double const now = timerGetFractionalTicks();
+    double const frameTime = previousMode ? now - previousTime : 0;
+    previousTime = now;
+    if (!previousMode)
+        fps = 0;
+    if (!previousMode || (previousMode < 2 && r_showfps >= 2))
+    {
+        sampleStart = now;
+        frameCount = 0;
+        minFPS = maxFPS = 0;
+    }
+    previousMode = r_showfps;
+
+    ++frameCount;
+    double const elapsed = now - sampleStart;
+    if (elapsed >= 1000.)
+    {
+        fps = 1000. * frameCount / elapsed;
+        minFPS = minFPS ? min(minFPS, fps) : fps;
+        maxFPS = max(maxFPS, fps);
+        sampleStart = now;
+        frameCount = 0;
+    }
+
+    auto const area = mapPresentation ? ld_view_window{0, 0, xdim - 1, ydim - 1} : screenWindow();
+    bool const small = xdim <= 640;
+    int const glyphWidth = small ? 4 : 8;
+    int const shadow = paletteGetClosestColor(0, 0, 0);
+    int const white = paletteGetClosestColor(255, 255, 255);
+    int const red = paletteGetClosestColor(255, 0, 0);
+    auto const print = [&](int row, char const *line, bool slow) {
+        int const x = max(1, area.right - int(strlen(line)) * glyphWidth);
+        int const y = area.top + 1 + row * 10;
+        printext256(x + 1, y + 1, shadow, -1, line, small);
+        printext256(x, y, slow ? red : white, -1, line, small);
+    };
+
+    char line[64];
+    Bsnprintf(line, sizeof(line), "%.1f ms, %5.1f fps", frameTime, fps);
+    print(0, line, fps > 0 && fps < 30);
+    if (r_showfps >= 2)
+    {
+        Bsnprintf(line, sizeof(line), "max: %5.1f fps", maxFPS);
+        print(1, line, maxFPS > 0 && maxFPS < 30);
+        Bsnprintf(line, sizeof(line), "min: %5.1f fps", minFPS);
+        print(2, line, minFPS > 0 && minFPS < 30);
+    }
+    if (r_showfps >= 3)
+    {
+        Bsnprintf(line, sizeof(line), "View prep: %.2f ms + draw: %.2f ms", prepTime, drawTime);
+        print(3, line, prepTime + drawTime >= 1000. / 30);
+    }
+}
+
+void drawMapName()
+{
+    char builtin[] = "L1.MAP";
+    builtin[0] += ps[0].volume;
+    builtin[1] += ps[0].level;
+    char const *name = userMapFile && !ps[0].volume && !ps[0].level ? userMapFile : builtin;
+    for (auto const *p = name; *p; ++p)
+        if (*p == '/' || *p == '\\')
+            name = p + 1;
+
+    char title[LD_UI_WIDTH];
+    int length = 0, width = 0;
+    for (auto const *p = name; *p && length < int(sizeof(title)) - 1; ++p)
+    {
+        unsigned char const ch = *p;
+        int const tile = 991 + ch;
+        bool const glyph = ch > ' ' && ch < 127 && tilesiz[tile].x > 0;
+        int const advance = glyph ? tilesiz[tile].x + 1 : 2;
+        if (width + advance > LD_UI_WIDTH - 8)
+            break;
+        width += advance;
+        title[length++] = glyph ? ch : ' ';
+    }
+    title[length] = 0;
+    minitext((LD_UI_WIDTH - width) / 2, 114, title, 0);
+}
+}
+
+void ld_view_draw_hud_text(short player, bool statusBar, double prepTime, double drawTime)
+{
+    if (ld_headless || player < 0)
+        return;
+    drawFPS(prepTime, drawTime);
+    if (mapPresentation || (ps[myconnectindex].gm & MODE_MENU))
+        return;
+
+    auto const &p = ps[player];
+    int const ticks = max(0, lockclock);
+    if (hud_showmapname && (ps[myconnectindex].gm & MODE_GAME) && ticks < kMapTitleTicks)
+        drawMapName();
+
+    if (hud_stats)
+    {
+        int const bottom = statusBar ? ld_view_statusbar_top() : LD_UI_HEIGHT;
+        int const seconds = ticks / int(LD_CLOCK_HZ);
+        char line[64];
+        Bsnprintf(line, sizeof(line), "T: %d:%02d.%02d", seconds / 60, seconds % 60,
+                  ticks % int(LD_CLOCK_HZ) * 100 / int(LD_CLOCK_HZ));
+        ld_render_ui_anchor(LD_UI_BOTTOM_LEFT);
+        minitext(2, bottom - 36, line, 0);
+        Bsnprintf(line, sizeof(line), "K: %d/%d", p.actors_killed, p.max_actors_killed);
+        minitext(2, bottom - 24, line, 0);
+        Bsnprintf(line, sizeof(line), "S: %d/%d", p.secret_rooms, p.max_secret_rooms);
+        minitext(2, bottom - 12, line, 0);
+        ld_render_ui_anchor(LD_UI_CENTER);
+    }
 }
 
 ld_render_sprites ld_render_current_sprites()
@@ -722,6 +916,7 @@ int32_t ld_render_get_pal() { return viewPalette; }
 void ld_render_set_pal(int32_t pal) { viewPalette = pal; }
 void ld_render_ui_anchor(ld_ui_anchor anchor) { uiAnchor = anchor; }
 void ld_render_set_weapon_overlay(bool enabled) { weaponOverlay = enabled; }
+void ld_render_set_status_overlay(bool enabled) { statusOverlay = enabled; }
 void ld_render_capture_overlay(ld_overlay_draw *commands, unsigned capacity)
 {
     overlay = commands;
