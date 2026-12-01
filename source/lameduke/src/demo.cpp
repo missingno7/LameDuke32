@@ -34,6 +34,29 @@ char recordingName[BMAX_PATH];
 bool recordOnEntry;
 uint8_t recordingLevel[3];
 
+bool chooseRecordingName()
+{
+    auto const *profile = CONFIG_UserDirectory();
+    for (int i = 0; i < 10000; ++i)
+    {
+        char name[32], path[BMAX_PATH];
+        if (i == 0)
+            Bstrcpy(name, "recorded.dmo");
+        else
+            Bsnprintf(name, sizeof(name), "recorded-%03d.dmo", i);
+        if (unsigned(Bsnprintf(path, sizeof(path), "%s/%s", profile, name)) >= sizeof(path))
+            return false;
+        struct Bstat status;
+        if (Bstat(path, &status) == 0)
+            continue;
+        if (errno != ENOENT)
+            return false;
+        Bstrcpy(recordingName, name);
+        return true;
+    }
+    return false;
+}
+
 int recordDemo(osdcmdptr_t command)
 {
     if (command->numparms > 1)
@@ -44,15 +67,22 @@ int recordDemo(osdcmdptr_t command)
         return OSDCMD_OK;
     }
 
-    auto const *name = command->numparms ? command->parms[0] : "recorded.dmo";
-    size_t const length = Bstrlen(name);
-    if (length <= 4 || length >= sizeof(recordingName) - 5 ||
-        Bstrcasecmp(name + length - 4, ".dmo") || strspn(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.") != length ||
-        !Bstrncasecmp(name, "mydemo_", 7))
-        return OSDCMD_SHOWHELP;
-
-    Bstrcpy(recordingName, name);
-    OSD_Printf("Demo recording armed for the next new game on a shipped map.\n");
+    if (command->numparms)
+    {
+        auto const *name = command->parms[0];
+        size_t const length = Bstrlen(name);
+        if (length <= 4 || length >= sizeof(recordingName) - 5 ||
+            Bstrcasecmp(name + length - 4, ".dmo") || strspn(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-.") != length ||
+            !Bstrncasecmp(name, "mydemo_", 7))
+            return OSDCMD_SHOWHELP;
+        Bstrcpy(recordingName, name);
+    }
+    else if (!chooseRecordingName())
+    {
+        OSD_Printf("Could not find a free demo name in the user directory.\n");
+        return OSDCMD_OK;
+    }
+    OSD_Printf("Demo recording armed as %s for the next new game on a shipped map.\n", recordingName);
     return OSDCMD_OK;
 }
 
