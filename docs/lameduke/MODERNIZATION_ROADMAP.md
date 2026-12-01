@@ -460,8 +460,9 @@ oracle:
      The menu and console use the same zero-based slot numbers and filenames;
    * native demo recording from the fixed-update command stream.
 6. **LameMapster32.** In progress on the editor track above.
-7. **DEF and texture replacement.** Integrate the shared material and
-   replacement path.
+7. **DEF and texture replacement.** *Done.* The game mounts packs and
+     loads the shared DEF format, including Polymost replacement assets.
+     See [DEF files and replacement packs](../../README.md#def-files-and-replacement-packs).
 8. **Retire the standalone tree.** Resolve remaining validation dependencies
    on the standalone reference before removing it.
 9. **Linux.** Complete and validate the native Linux build.

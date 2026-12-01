@@ -11,7 +11,9 @@
 namespace lameduke
 {
 #include "game.h"
+#include "ld_savegame.h"
 extern player_struct ps[LD_MAXPLAYERS];
+extern short screenpeek;
 
 int32_t r_interpolate = 1;
 
@@ -19,6 +21,7 @@ namespace
 {
 constexpr int kReplayTile = MAXTILES - 1;
 constexpr int kCameraTile = MAXTILES - 2;
+constexpr int kSaveTile = MAXTILES - 3;
 ld_view_window viewWindow = {0, 0, 319, 199};
 int32_t viewPalette;
 bool presenting;
@@ -575,6 +578,58 @@ void ld_render_pass(ld_view_pass *pass, int logical, int smoothratio, short play
 }
 
 int ld_render_presentation_enabled() { return !ld_headless || renderPresentationTap; }
+
+bool ld_view_capture_thumbnail(uint8_t *pixels)
+{
+    if (ld_headless)
+        return false;
+    auto const player = playerView(screenpeek);
+    ld_view_pass pass{};
+    pass.x = player.pos.x;
+    pass.y = player.pos.y;
+    pass.z = player.pos.z;
+    pass.angle = player.angle;
+    pass.horizon = player.horizon;
+    pass.sector = player.sector;
+    pass.target = -1;
+    pass.clock = totalclock;
+    if (player.owner >= 0)
+    {
+        auto const &camera = sprite[player.owner];
+        pass.x = camera.x;
+        pass.y = camera.y;
+        pass.z = camera.z;
+        pass.angle = camera.ang;
+        pass.horizon = clamp<int>(camera.yvel, 0, 199);
+        pass.sector = camera.sectnum;
+    }
+    if ((unsigned)pass.sector >= (unsigned)numsectors)
+        return false;
+
+    if (!waloff[kSaveTile])
+        tileCreate(kSaveTile, LD_SAVE_THUMB_HEIGHT, LD_SAVE_THUMB_WIDTH);
+    if (!waloff[kSaveTile])
+        return false;
+
+    // Draw the current rooms without advancing logical view effects or drawing the menu.
+    snapshotSpriteAppearance(pass);
+    memcpy(pass.sprite_x, renderGet19941230SpriteX(), sizeof(pass.sprite_x));
+    auto const clock = ::totalclock;
+    auto const aspect = yxaspect, range = viewingrange;
+    uint8_t oldTiles[sizeof(::gotpic)];
+    memcpy(oldTiles, ::gotpic, sizeof(oldTiles));
+    auto *target = reinterpret_cast<uint8_t *>(waloff[kSaveTile]);
+    memset(target, 0, LD_SAVE_THUMB_BYTES);
+    renderSetTarget(kSaveTile, LD_SAVE_THUMB_HEIGHT, LD_SAVE_THUMB_WIDTH);
+    drawPass(pass);
+    renderRestoreTarget();
+    renderSetAspect(range, aspect);
+    ::totalclock = clock;
+    memcpy(::gotpic, oldTiles, sizeof(oldTiles));
+    memcpy(pixels, target, LD_SAVE_THUMB_BYTES);
+    return true;
+}
+
 void ld_render_reset_tile_use() { frameSeen = {}; }
 int ld_render_tile_used(short tile) { return (frameSeen.tiles[tile >> 3] >> (tile & 7)) & 1; }
 int ld_render_present_tile_used(short tile) { return bitmap_test(::gotpic, tile); }

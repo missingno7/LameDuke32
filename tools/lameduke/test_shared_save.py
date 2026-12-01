@@ -1,4 +1,4 @@
-"""Verify module save-v2 continuation and transactional rejection across processes."""
+"""Verify module save continuation and v2 compatibility across processes."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import struct
 import subprocess
 import tempfile
 
-from test_native_save import compare, controls
+from test_native_save import change_word, checksum, compare, controls
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "source/lameduke/tests/savegame_fixture.cpp"
@@ -83,14 +83,27 @@ def main():
     run(writer, profile, "save")
     run(reader, profile, "load")
     slot = (profile / SLOT).read_bytes()
-    assert slot[:8] == b"LDSAVE\0\0" and struct.unpack_from("<I", slot, 8)[0] == 2
-    assert len(slot) == 36 + struct.unpack_from("<I", slot, 16)[0] + 4
+    version, _, size = struct.unpack_from("<III", slot, 8)
+    assert slot[:8] == b"LDSAVE\0\0" and version == 3
+    assert len(slot) == 36 + size + 4 and slot[-5] == 0  # Headless writer
     assert not list(profile.glob("*.tmp"))
     frames = [compare(profile / f"save-{i:03}.lds", profile / f"load-{i:03}.lds") for i in range(41)]
     assert len(set(frames)) == len(frames)
 
+    # V3 appends the preview to the original v2 payload. Strip the trailer
+    # and recompute the existing header and checksum to exercise v2 decoding.
+    v2_slot = change_word(change_word(slot[:-5] + slot[-4:], 8, 2), 16, size - 1)
+    old = output / "version-2"
+    old.mkdir()
+    (old / SLOT).write_bytes(v2_slot)
+    run(reader, old, "load")
+    assert [compare(profile / f"save-{i:03}.lds", old / f"load-{i:03}.lds") for i in range(41)] == frames
+
     rejections = {}
-    for case, (data, error) in controls(slot).items():
+    cases = controls(v2_slot)
+    cases["thumbnail-flag"] = (checksum(slot[:-5] + b"\x02" + slot[-4:]), "Invalid save thumbnail flag")
+    cases["thumbnail-truncated"] = (checksum(slot[:-5] + b"\x01" + slot[-4:]), "Truncated save state")
+    for case, (data, error) in cases.items():
         negative = output / case
         negative.mkdir()
         if data is None:
@@ -118,7 +131,7 @@ def main():
         path.unlink()
     receipt = output / "receipt.json"
     receipt.write_text(json.dumps({"continuation": frames, "rejections": rejections, "audio": audio}, indent=2) + "\n")
-    print(f"Save checkpoint and 40 continued steps are identical. {len(rejections)} rejections preserved state.")
+    print(f"V2 and v3 save checkpoints and 40 continued steps are identical. {len(rejections)} rejections preserved state.")
     print(receipt)
 
 

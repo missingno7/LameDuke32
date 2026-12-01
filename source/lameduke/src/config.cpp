@@ -371,9 +371,11 @@ static void CONFIG_SetDefaults()
 #endif
     gSetup.fullscreen = 1;
     gSetup.forcesetup = 1;
+    gSetup.noautoload = 1;
     gSetup.usejoystick = 1;
     gSetup.usemouse = 1;
     Bstrcpy(gSetup.content, ".");
+    gSetup.defFile[0] = 0;
 
     gSetup.effects = 1;
     gSetup.mixRate = 44100;
@@ -457,10 +459,15 @@ int CONFIG_ReadSetup()
         return -1;
 
     CONFIG_ReadNumber("Setup", "ForceSetup", gSetup.forcesetup, 0, 1);
+    CONFIG_ReadNumber("Setup", "NoAutoLoad", gSetup.noautoload, 0, 1);
     char *content = NULL;
     if (!SCRIPT_GetStringPtr(scripthandle, "Setup", "ContentDirectory", &content) &&
         content && *content && Bstrlen(content) < sizeof(gSetup.content))
         Bstrncpyz(gSetup.content, content, sizeof(gSetup.content));
+    char *defFile;
+    if (!SCRIPT_GetStringPtr(scripthandle, "Setup", "DefFile", &defFile) &&
+        defFile && Bstrlen(defFile) < sizeof(gSetup.defFile))
+        Bstrncpyz(gSetup.defFile, defFile, sizeof(gSetup.defFile));
     Xfree(content);
 
     CONFIG_ReadNumber("Screen Setup", "ScreenBPP", gSetup.bpp, 8, 32);
@@ -737,7 +744,9 @@ void CONFIG_WriteSetup()
         return;
 
     SCRIPT_PutNumber(scripthandle, "Setup", "ForceSetup", gSetup.forcesetup, FALSE, FALSE);
+    SCRIPT_PutNumber(scripthandle, "Setup", "NoAutoLoad", gSetup.noautoload, FALSE, FALSE);
     SCRIPT_PutString(scripthandle, "Setup", "ContentDirectory", gSetup.content);
+    SCRIPT_PutString(scripthandle, "Setup", "DefFile", gSetup.defFile);
     SCRIPT_PutNumber(scripthandle, "Screen Setup", "ScreenBPP", gSetup.bpp, FALSE, FALSE);
     SCRIPT_PutNumber(scripthandle, "Screen Setup", "ScreenHeight", gSetup.ydim, FALSE, FALSE);
     SCRIPT_PutNumber(scripthandle, "Screen Setup", "ScreenMode", gSetup.fullscreen, FALSE, FALSE);

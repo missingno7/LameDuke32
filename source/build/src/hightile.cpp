@@ -146,6 +146,7 @@ int32_t hicsetsubsttex(int32_t picnum, int32_t palnum, const char *filen, float 
 
     if ((uint32_t)picnum >= (uint32_t)MAXTILES) return -1;
     if ((uint32_t)palnum >= (uint32_t)MAXPALOOKUPS) return -1;
+    if (tileIsEffect_19941230(picnum)) return 0;
     if (!hicinitcounter) hicinit();
     uint8_t const tfn = tilefilenum[picnum];
     for (hr = hicreplc[picnum]; hr; hr = hr->next)
@@ -206,6 +207,7 @@ int32_t hicsetskybox( int32_t picnum, int32_t palnum, char *faces[6], int32_t fl
 
     if ((uint32_t)picnum >= (uint32_t)MAXTILES) return -1;
     if ((uint32_t)palnum >= (uint32_t)MAXPALOOKUPS) return -1;
+    if (tileIsEffect_19941230(picnum)) return 0;
     for (j=5; j>=0; j--) if (!faces[j]) return -1;
     if (!hicinitcounter) hicinit();
     uint8_t const tfn = tilefilenum[picnum];

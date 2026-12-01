@@ -16,5 +16,6 @@ void ld_view_prepare_cameras();
 void ld_view_present_interpolated(short player, int ratio, fix16_t mouseYaw = 0, fix16_t mousePitch = -1,
                                   bool immediateYaw = false);
 void ld_view_request_screenshot();
+bool ld_view_capture_thumbnail(uint8_t *pixels);
 void ld_view_draw_menus();
 }
