@@ -1993,7 +1993,8 @@ static int32_t polymost_md3draw(md3model_t *m, tspriteptr_t tspr)
 
     const int32_t owner = tspr->owner;
     const spriteext_t *const sext = &spriteext[((unsigned)owner < MAXSPRITES+MAXUNIQHUDID) ? owner : MAXSPRITES+MAXUNIQHUDID-1];
-    const uint8_t lpal = ((unsigned)owner < MAXSPRITES) ? sprite[tspr->owner].pal : tspr->pal;
+    const uint8_t lpal = enginecompatibilitymode == ENGINE_19941230 || (unsigned)owner >= MAXSPRITES
+        ? tspr->pal : sprite[owner].pal;
     const int32_t sizyrep = tilesiz[tspr->picnum].y*tspr->yrepeat;
 
     buildgl_outputDebugMessage(3, "polymost_md3draw(m:%p, tspr:%p)", m, tspr);
@@ -2637,8 +2638,10 @@ int32_t polymost_mddraw(tspriteptr_t tspr)
         allocmodelverts = maxmodelverts;
     }
 
-    mdmodel_t *const vm = models[tile2model[Ptile2tile(tspr->picnum,
-    (tspr->owner >= MAXSPRITES) ? tspr->pal : sprite[tspr->owner].pal)].modelid];
+    const int32_t owner = tspr->owner;
+    const uint8_t pal = enginecompatibilitymode == ENGINE_19941230 || owner >= MAXSPRITES
+        ? tspr->pal : sprite[owner].pal;
+    mdmodel_t *const vm = models[tile2model[Ptile2tile(tspr->picnum, pal)].modelid];
     if (vm->mdnum == 1)
         return polymost_voxdraw((voxmodel_t *)vm,tspr);
     else if (vm->mdnum == 3)

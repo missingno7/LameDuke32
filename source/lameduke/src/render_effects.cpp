@@ -1,6 +1,8 @@
 #include "game_engine.h"
 #include "cache1d.h"
 
+uint8_t renderGet19941230SectorSpritePalette(int16_t sectnum);
+
 namespace lameduke
 {
 #include "ld_render_effects.h"
@@ -447,12 +449,39 @@ void ld_render_effect_no_apply(int enabled)
     no_apply = enabled;
 }
 
+uint8_t ld_render_sprite_palette(short index, short sectnum)
+{
+    uint8_t const palette = renderGet19941230SectorSpritePalette(sectnum);
+    if ((unsigned)index >= LD_MAXSPRITES)
+        return palette;
+
+    auto const &s = sprite[index];
+    if (!(s.xrepeat | s.yrepeat))
+        return palette;
+
+    // FUN_000139fc clears BULLET's scan palette before the actor-action branch.
+    if (s.picnum == 389)
+        return 0;
+    if (s.picnum != 283)
+        return palette;
+
+    // APLAYER's override is in the fallback branch for actors with no action.
+    auto const &action = *ld_actor_cell_type(index, 4);
+    if (ld_con_actor_header(s.picnum) && action.kind == LD_CON_SCRIPT_REFERENCE &&
+        action.value <= LD_CON_SCRIPT_WORDS - LD_ACTOR_ACTION_WORDS)
+        return palette;
+    if ((unsigned)s.sectnum >= (unsigned)numsectors || sector[s.sectnum].floorpal == 2)
+        return palette;
+
+    return s.owner >= 0 && (unsigned)s.yvel < ARRAY_SIZE(ps) ? ps[s.yvel].palookup : 0;
+}
+
 /* Choose rotation/animation frames for visible sprites. Duke Nukem 3D 1.5 keeps the name (Ken's analyzesprites). */
 static void animate_visible(short daang, const short *indices, int32_t count,
                             const ld_render_sprites *draw, bool apply)
 {
     apply = apply && !no_apply;
-    short j, k, sect;
+    short j, k;
     int32_t l;
 
     for (j = 0; j < count; j++) {
@@ -462,13 +491,11 @@ static void animate_visible(short daang, const short *indices, int32_t count,
         unsigned char flags = sprite[i].cstat;
         if ((sprite[i].xrepeat | sprite[i].yrepeat) == 0)
             continue;
-        sect = sprite[i].sectnum;
-        if (draw && sprite[i].picnum == 389)
-            draw->palettes[j] = 0;
-
-        const int32_t *action;
-        if (ld_con_actor_header(sprite[i].picnum) != NULL &&
-            (action = ld_actor_script_span(i, 4, LD_ACTOR_ACTION_WORDS)) != NULL) {
+        const int32_t *action = ld_con_actor_header(sprite[i].picnum)
+            ? ld_actor_script_span(i, 4, LD_ACTOR_ACTION_WORDS) : nullptr;
+        if (draw && draw->palettes)
+            draw->palettes[j] = ld_render_sprite_palette(i, sprite[i].sectnum);
+        if (action) {
             l = action[2];
             if (l < 0) {
                 flags |= 16;
@@ -553,13 +580,6 @@ static void animate_visible(short daang, const short *indices, int32_t count,
             }
             if (draw)
                 draw->picnums[j] = 1280 + k + l * 5;
-        } else if (sprite[i].picnum == 283) {
-            if (draw && sector[sect].floorpal != 2) {
-                if (sprite[i].owner >= 0 && (unsigned)sprite[i].yvel < ARRAY_SIZE(ps))
-                    draw->palettes[j] = ps[sprite[i].yvel].palookup;
-                else
-                    draw->palettes[j] = 0;
-            }
         } else if (sprite[i].picnum == 263 || sprite[i].picnum == 264) {
             if (hittype[i][0] != 0) {
                 k = (((sprite[i].ang + 3200 - daang) & 2047) >> 8) & 7;
