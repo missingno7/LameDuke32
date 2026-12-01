@@ -27,7 +27,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "input.h"
 #include "mouse.h"
 #include "osd.h"
+#include "osdcmds.h"
 #include "sndcards.h"
+#include "view.h"
 
 namespace lameduke
 {
@@ -68,7 +70,8 @@ static MenuMenuFormat_t MMF_Legacy = { { 100<<16, 40<<16 }, 190<<16 };
 static MenuMenuFormat_t MMF_Options = { { 80<<16, 40<<16 }, 190<<16 };
 static MenuMenuFormat_t MMF_Setup = { { 27<<16, 54<<16 }, 188<<16 };
 static MenuMenuFormat_t MMF_Keys = { { 27<<16, 69<<16 }, 187<<16 };
-static MenuMenuFormat_t MMF_Slots = { { 100<<16, 40<<16 }, 172<<16 };
+static MenuMenuFormat_t MMF_Slots = { { 161<<16, 40<<16 }, 172<<16 };
+static MenuEntryFormat_t MEF_Slot = { 4<<16, 0, -(148<<16) };
 static MenuMenuFormat_t MMF_FileSelectLeft = { { 40<<16, 69<<16 }, 188<<16 };
 static MenuMenuFormat_t MMF_FileSelectRight = { { 164<<16, 69<<16 }, 188<<16 };
 static MenuMenuFormat_t MMF_List = { { 38<<16, 52<<16 }, 184<<16 };
@@ -150,6 +153,7 @@ MAKE_MENUOPTION(VIDEOSETUP_RENDERER, "Renderer", MEOS_RENDERER, &newDepth);
 MAKE_MENUOPTION(VIDEOSETUP_FULLSCREEN, "Fullscreen", MEOS_OffOn, &newFullscreen);
 MAKE_MENUOPTION(VIDEOSETUP_VSYNC, "VSync", MEOS_VSYNC, &vsync);
 MAKE_MENUOPTION(VIDEOSETUP_FRAMELIMIT, "Frame Rate Limit", MEOS_FRAMELIMIT, &r_maxfps);
+MAKE_MENURANGE(VIDEOSETUP_OSDSCALE, "Console Text Size", &osdscale, 1.f, 4.f, 13, RangeFloat, DisplayTypeInteger);
 MAKE_MENULINK(VIDEOSETUP_APPLY, "Apply Changes", MF_Minifont, MEF_Link, MENU_NULL);
 
 static const char *MEOSN_MIDI[] = { "Automatic", "OPL3", "Windows MIDI", "SoundFont" };
@@ -210,8 +214,13 @@ static MenuLink_t MEO_LOAD = { MENU_NULL, MA_None };
 static MenuLink_t MEO_SAVE = { MENU_NULL, MA_None };
 static MenuEntry_t ME_LOAD[LD_SAVEGAME_SLOTS], ME_SAVE[LD_SAVEGAME_SLOTS];
 static MenuEntry_t *MEL_LOAD[LD_SAVEGAME_SLOTS + 1], *MEL_SAVE[LD_SAVEGAME_SLOTS + 1];
-MAKE_MENULINK(SLOTS_BACK, "Back", MF_Minifont, MEF_Link, MENU_MAIN);
+MAKE_MENULINK(SLOTS_BACK, "Back", MF_Minifont, MEF_Slot, MENU_MAIN);
 static char slotNames[LD_SAVEGAME_SLOTS][56], slotError[120];
+static uint8_t slotThumbnails[LD_SAVEGAME_SLOTS][LD_SAVE_THUMB_BYTES];
+static bool slotHasThumbnail[LD_SAVEGAME_SLOTS];
+static uint8_t saveThumbnail[LD_SAVE_THUMB_BYTES];
+static bool hasSaveThumbnail;
+static const uint8_t *displayedThumbnail;
 static int pendingSave;
 
 static MenuEntry_t *MEL_MAIN[] = { &ME_MAIN_NEWGAME, &ME_MAIN_LOAD, &ME_MAIN_HELP, &ME_MAIN_OPTIONS, &ME_MAIN_SCORES, &ME_MAIN_QUIT };
@@ -220,7 +229,7 @@ static MenuEntry_t *MEL_EPISODE[] = { &ME_EPISODE1, &ME_EPISODE2, &ME_EPISODE3, 
 static MenuEntry_t *MEL_SKILL[] = { &ME_SKILL1, &ME_SKILL2, &ME_SKILL3, &ME_SKILL4, &ME_SKILL_BACK };
 static MenuEntry_t *MEL_HELP[] = { &ME_HELP_BACK, &ME_HELP_ORDERING };
 static MenuEntry_t *MEL_OPTIONS[] = { &ME_OPTIONS_VIDEO, &ME_OPTIONS_SOUND, &ME_OPTIONS_MOUSE, &ME_OPTIONS_CONTROLLER, &ME_OPTIONS_KEYS, &ME_OPTIONS_BACK };
-static MenuEntry_t *MEL_VIDEOSETUP[] = { &ME_VIDEOSETUP_RESOLUTION, &ME_VIDEOSETUP_RENDERER, &ME_VIDEOSETUP_FULLSCREEN, &ME_VIDEOSETUP_VSYNC, &ME_VIDEOSETUP_FRAMELIMIT, &ME_VIDEOSETUP_APPLY };
+static MenuEntry_t *MEL_VIDEOSETUP[] = { &ME_VIDEOSETUP_RESOLUTION, &ME_VIDEOSETUP_RENDERER, &ME_VIDEOSETUP_FULLSCREEN, &ME_VIDEOSETUP_VSYNC, &ME_VIDEOSETUP_FRAMELIMIT, &ME_VIDEOSETUP_OSDSCALE, &ME_VIDEOSETUP_APPLY };
 static MenuEntry_t *MEL_SOUND[] = { &ME_SOUND_FXVOLUME, &ME_SOUND_MUSICVOLUME, &ME_SOUND_MIDIDEVICE, &ME_SOUND_MUSIC };
 static MenuEntry_t *MEL_MOUSESETUP[] = { &ME_MOUSESETUP_SENS, &ME_MOUSESETUP_AIMING, &ME_MOUSESETUP_INVERT, &ME_MOUSESETUP_AIMTYPE };
 static MenuEntry_t *MEL_KEYBOARDSETUP[] = { &ME_KEYBOARDSETUP_KEYS, &ME_KEYBOARDSETUP_DEFAULT, &ME_KEYBOARDSETUP_CLASSIC };
@@ -331,10 +340,11 @@ static MenuEntry_t *Menu_AdjustForCurrentEntryAssignmentBlind(MenuMenu_t *menu)
 
 static void Menu_ReadSaveGameHeaders()
 {
+    displayedThumbnail = nullptr;
     for (unsigned i = 0; i < LD_SAVEGAME_SLOTS; ++i)
     {
         ld_savegame_metadata info{};
-        switch (ld_savegame_slot_metadata(i, &info))
+        switch (ld_savegame_slot_metadata(i, &info, slotThumbnails[i]))
         {
             case LD_SLOT_VALID:
                 Bsnprintf(slotNames[i], sizeof(slotNames[i]), "%u  E%u L%u  %s",
@@ -347,6 +357,7 @@ static void Menu_ReadSaveGameHeaders()
                 Bsnprintf(slotNames[i], sizeof(slotNames[i]), "%u  Empty", i);
                 break;
         }
+        slotHasThumbnail[i] = info.hasThumbnail;
     }
 }
 
@@ -463,8 +474,8 @@ void Menu_Init()
     }
     for (int i = 0; i < LD_SAVEGAME_SLOTS; ++i)
     {
-        ME_LOAD[i] = MAKE_MENUENTRY(slotNames[i], &MF_Minifont, &MEF_Link, &MEO_LOAD, Link);
-        ME_SAVE[i] = MAKE_MENUENTRY(slotNames[i], &MF_Minifont, &MEF_Link, &MEO_SAVE, Link);
+        ME_LOAD[i] = MAKE_MENUENTRY(slotNames[i], &MF_Minifont, &MEF_Slot, &MEO_LOAD, Link);
+        ME_SAVE[i] = MAKE_MENUENTRY(slotNames[i], &MF_Minifont, &MEF_Slot, &MEO_SAVE, Link);
         MEL_LOAD[i] = &ME_LOAD[i];
         MEL_SAVE[i] = &ME_SAVE[i];
     }
@@ -498,8 +509,10 @@ static void Menu_AboutToStartDisplaying(Menu_t *m)
         case MENU_JOYSTICKAXIS:
             Menu_PrepareAxis();
             break;
-        case MENU_LOAD:
         case MENU_SAVE:
+            hasSaveThumbnail = (ps[myconnectindex].gm & MODE_GAME) && ld_view_capture_thumbnail(saveThumbnail);
+            fallthrough__;
+        case MENU_LOAD:
             Menu_ReadSaveGameHeaders();
             break;
     }
@@ -525,8 +538,7 @@ static void Menu_FileSelect(int32_t input)
 
 static void Menu_SaveSlot(int slot)
 {
-    saveplayer(slot);
-    if (!*ld_savegame_error())
+    if (ld_savegame_write_preview(slot, hasSaveThumbnail ? saveThumbnail : nullptr))
         current_menu = 0;
     else
         Bstrncpyz(slotError, ld_savegame_error(), sizeof(slotError));
@@ -573,13 +585,9 @@ static void Menu_EntryLinkActivate(MenuEntry_t *entry)
                 {
                     // The file selector uses a leading slash for the VFS
                     // root. ld_read_path takes paths relative to that root.
-                    auto const path = ld_read_path(boardfilename + (boardfilename[0] == '/'));
-                    if (!path || !buildvfs_exists(path))
-                    {
-                        Bstrncpyz(slotError, "Could not open this map", sizeof(slotError));
-                        return;
-                    }
-                    Bstrncpyz(activeMap, path, sizeof(activeMap));
+                    const char *const relative = boardfilename + (boardfilename[0] == '/');
+                    auto const path = ld_read_path(relative);
+                    Bstrncpyz(activeMap, path ? path : relative, sizeof(activeMap));
                     userMapFile = activeMap;
                 }
                 else
@@ -1048,6 +1056,25 @@ static void Menu_PreCustom2ColScreenDraw(MenuEntry_t *entry, const vec2_t origin
               "Delete clears   Escape cancels", MT_XCenter, 0, ydim - 1);
 }
 
+static void Menu_DrawSaveThumbnail(const uint8_t *pixels, vec2_t origin)
+{
+    if (!pixels)
+        return;
+    constexpr int tile = MAXTILES - 4;
+    if (pixels != displayedThumbnail)
+    {
+        if (!waloff[tile])
+            tileCreate(tile, LD_SAVE_THUMB_HEIGHT, LD_SAVE_THUMB_WIDTH);
+        if (!waloff[tile])
+            return;
+        memcpy(reinterpret_cast<void *>(waloff[tile]), pixels, LD_SAVE_THUMB_BYTES);
+        tileInvalidate(tile, -1, -1);
+        displayedThumbnail = pixels;
+    }
+    rotatesprite_fs(origin.x + (76<<16), origin.y + (102<<16), 7<<12, 512, tile,
+                    0, 0, RS_YFLIP | RS_AUTO | RS_NOCLIP | RS_NOMASK);
+}
+
 static void Menu_PreDraw(MenuID_t cm, MenuEntry_t *, vec2_t origin)
 {
     int tile = 1128, y = 40;
@@ -1078,6 +1105,14 @@ static void Menu_PreDraw(MenuID_t cm, MenuEntry_t *, vec2_t origin)
     }
     else if (cm == MENU_SCORES)
         ld_draw_high_scores(menuShade);
+    else if (cm == MENU_LOAD || cm == MENU_SAVE)
+    {
+        int const slot = cm == MENU_LOAD ? M_LOAD.currentEntry : M_SAVE.currentEntry;
+        if (slot < LD_SAVEGAME_SLOTS && slotHasThumbnail[slot])
+            Menu_DrawSaveThumbnail(slotThumbnails[slot], origin);
+        else if (cm == MENU_SAVE && slot < LD_SAVEGAME_SLOTS && hasSaveThumbnail)
+            Menu_DrawSaveThumbnail(saveThumbnail, origin);
+    }
     else if (cm == MENU_SAVEVERIFY)
         Menu_Text(160<<16, 100<<16, &MF_Minifont, "Overwrite this save?   Y or N", MT_XCenter, 0, ydim - 1);
     else if (cm == MENU_KEYBOARDKEYS)
@@ -2240,8 +2275,9 @@ static void Menu_RunInput_EntryRangeInt32_Movement(MenuEntry_t *entry, MenuRange
 
 static void Menu_RunInput_EntryRangeFloat_MovementVerify(MenuEntry_t *entry, MenuRangeFloat_t *object, float newValue)
 {
-    UNREFERENCED_PARAMETER(entry);
     *object->variable = newValue;
+    if (entry == &ME_VIDEOSETUP_OSDSCALE)
+        ld_osd_resize();
 }
 
 static void Menu_RunInput_EntryRangeFloat_MovementArbitrary(MenuEntry_t *entry, MenuRangeFloat_t *object, float newValue)
@@ -2835,6 +2871,11 @@ void Menu_Open(uint8_t playerID)
     M_MAIN.currentEntry = M_MAIN_INGAME.currentEntry = 3;
     M_EPISODE.currentEntry = M_SKILL.currentEntry = 3;
     Menu_Change(MENU_MAIN);
+}
+
+void Menu_ShowMapError(const char *filename, const char *reason)
+{
+    Bsnprintf(slotError, sizeof(slotError), "Unable to load %.40s: %s.", filename, reason);
 }
 
 void Menu_Close(uint8_t playerID)

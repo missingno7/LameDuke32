@@ -335,6 +335,7 @@ int Menu_Change(MenuID_t cm);
 void Menu_AnimateChange(int32_t cm, MenuAnimationType_t animtype);
 void Menu_Init();
 void Menu_Open(uint8_t playerID);
+void Menu_ShowMapError(const char *filename, const char *reason);
 void Menu_Close(uint8_t playerID);
 void M_DisplayMenus(uint32_t now);
 bool Menu_Fullscreen();
