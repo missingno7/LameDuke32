@@ -1786,6 +1786,21 @@ char const *renderGet19941230SpritePalettes()
     return classicSpritePal_19941230;
 }
 
+uint8_t renderGet19941230SectorSpritePalette(int16_t sectnum)
+{
+    if ((unsigned)sectnum >= (unsigned)numsectors)
+        return 0;
+    auto const &sec = sector[sectnum];
+    return (sec.ceilingstat & 1) ? sec.ceilingpal : sec.floorpal;
+}
+
+static uint8_t (*spritePaletteResolver_19941230)(int16_t index, int16_t sectnum);
+
+void renderSet19941230SpritePaletteResolver(uint8_t (*resolver)(int16_t index, int16_t sectnum))
+{
+    spritePaletteResolver_19941230 = resolver;
+}
+
 int32_t *renderGet19941230SpriteX()
 {
     return classicSpriteX_19941230;
@@ -10708,7 +10723,16 @@ static void PolymostDrawMasks(int32_t numSprites)
 
     for (int32_t i = 0; i < numMaskWalls; i++)
     {
-        if (polymost_maskWallHasTranslucency((uwalltype *) &wall[thewall[maskwall[i]]]))
+        int const scan = maskwall[i];
+        auto const *wal = (uwalltype const *) &wall[thewall[scan]];
+        uwalltype historical;
+        if (enginecompatibilitymode == ENGINE_19941230)
+        {
+            historical = *wal;
+            historical.pal = sector[thesector[scan]].floorpal;
+            wal = &historical;
+        }
+        if (polymost_maskWallHasTranslucency(wal))
         {
             maskwall[maskwallcnt] = maskwall[i];
             maskwallcnt++;
@@ -10891,6 +10915,18 @@ void renderDrawMasks(void)
 #else
 # define debugmask_add(dispidx, idx) do {} while (0)
 #endif
+    // The logical pass already resolved its palettes for the effect stream.
+    if (classicLogical_19941230)
+        classicScheduleMasks_19941230(false);
+    else if (enginecompatibilitymode == ENGINE_19941230)
+        for (int i = 0; i < spritesortcnt; ++i)
+        {
+            auto &candidate = tsprite[i];
+            candidate.pal = spritePaletteResolver_19941230
+                ? spritePaletteResolver_19941230(candidate.owner, candidate.sectnum)
+                : renderGet19941230SectorSpritePalette(candidate.sectnum);
+        }
+
     if (classicScan_19941230())
     {
         if (!classicLogical_19941230)
@@ -10901,7 +10937,6 @@ void renderDrawMasks(void)
             maskwallcnt = spritesortcnt = 0;
             return;
         }
-        classicScheduleMasks_19941230(false);
     }
 
     int32_t numSprites = spritesortcnt;
@@ -12071,6 +12106,29 @@ static spritetypev5 v4ToV5(spritetypev4 const &s)
             s.xvel, s.yvel, s.zvel, s.owner, s.sectnum, s.statnum, s.lotag, s.hitag, -1};
 }
 
+static void loadSprite19941230(spritetypev5 const &from, spritetype &to)
+{
+    // List initialization has already set the fields absent from v4/v5.
+    to.x = from.x;
+    to.y = from.y;
+    to.z = from.z;
+    to.cstat = uint8_t(from.cstat);
+    to.shade = from.shade;
+    to.xrepeat = from.xrepeat;
+    to.yrepeat = from.yrepeat;
+    to.picnum = from.picnum;
+    to.ang = from.ang;
+    to.xvel = from.xvel;
+    to.yvel = from.yvel;
+    to.zvel = from.zvel;
+    to.owner = from.owner;
+    to.sectnum = from.sectnum;
+    to.statnum = from.statnum;
+    to.lotag = from.lotag;
+    to.hitag = from.hitag;
+    to.extra = from.extra;
+}
+
 static bool validV4WallLoops()
 {
     uint8_t seen[V4_MAXWALLS] = {};
@@ -12093,6 +12151,8 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
                             v5board_t *v5board, bool captureV4Only)
 {
     Bassert(!v5board || enginecompatibilitymode == ENGINE_19941230);
+    // The game requests v4 sidecars here and reads its v5 sidecars separately.
+    bool const historicalGame = enginecompatibilitymode == ENGINE_19941230 && v5board && captureV4Only;
     buildvfs_kfd fil;
     bool v4 = false;
 
@@ -12206,7 +12266,7 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
                     v6sect.ceilingheinum = v6sect.floorheinum = 0;
                 }
                 convertv6sectv7(&v6sect, &sector[i]);
-                if (v4)
+                if (v4 || historicalGame)
                 {
                     sector[i].ceilingstat = uint8_t(v6sect.ceilingstat);
                     sector[i].floorstat = uint8_t(v6sect.floorstat);
@@ -12301,7 +12361,7 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
                            || (unsigned)v5wall.picnum >= V5_MAXTILES
                            || v5wall.overpicnum < -1 || v5wall.overpicnum >= V5_MAXTILES))
                     goto error;
-                convertv5wallv6(&v5wall, &v6wall, v4 ? 0 : sector[sectorofwallv5(i)].floorpal);
+                convertv5wallv6(&v5wall, &v6wall, v4 || historicalGame ? 0 : sector[sectorofwallv5(i)].floorpal);
                 convertv6wallv7(&v6wall, &wall[i]);
                 if (v5board)
                     v5board->walls[i] = {v5wall.nextsector2, v5wall.nextwall2};
@@ -12393,10 +12453,15 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
                     v5spr.extra = v5board->v4SpriteExtras.size();
                     v5board->v4SpriteExtras.push_back(v4Extra);
                 }
-                convertv5sprv6(&v5spr, &v6spr);
-                if (v4)
-                    v6spr.cstat = uint8_t(v5spr.cstat);
-                convertv6sprv7(&v6spr, &sprite[i]);
+                if (historicalGame)
+                    loadSprite19941230(v5spr, sprite[i]);
+                else
+                {
+                    convertv5sprv6(&v5spr, &v6spr);
+                    if (v4)
+                        v6spr.cstat = uint8_t(v5spr.cstat);
+                    convertv6sprv7(&v6spr, &sprite[i]);
+                }
                 check_sprite(i);
             }
             break;

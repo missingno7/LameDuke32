@@ -10,6 +10,9 @@
 
 #include "view.h"
 
+uint8_t renderGet19941230SectorSpritePalette(int16_t sectnum);
+void renderSet19941230SpritePaletteResolver(uint8_t (*resolver)(int16_t index, int16_t sectnum));
+
 namespace lameduke
 {
 #include "game.h"
@@ -180,12 +183,6 @@ struct ScopedInterpolations
     }
 };
 
-uint8_t spriteSectorPalette(int16_t sect)
-{
-    auto const &s = sector[sect];
-    return (s.ceilingstat & 1) ? s.ceilingpal : s.floorpal;
-}
-
 void snapshotSpriteAppearance(ld_view_pass &pass)
 {
     candidateCount = 0;
@@ -200,13 +197,12 @@ void snapshotSpriteAppearance(ld_view_pass &pass)
         int const j = candidateCount++;
         indices[j] = i;
         picnums[j] = spr.picnum;
-        palettes[j] = spriteSectorPalette(spr.sectnum);
         flags[j] = uint8_t(spr.cstat);
     }
 
-    ld_render_snapshot_sprites(pass.angle, {indices, candidateCount, picnums, palettes, flags});
+    ld_render_snapshot_sprites(pass.angle, {indices, candidateCount, picnums, nullptr, flags});
     for (int i = 0; i < candidateCount; ++i)
-        pass.appearance[indices[i]] = {picnums[i], palettes[i], flags[i], spriteGeneration[indices[i]]};
+        pass.appearance[indices[i]] = {picnums[i], flags[i], spriteGeneration[indices[i]]};
 }
 
 void drawPistolLaser(short player, vec3_t const &pos, int16_t sect, fix16_t angle, fix16_t horizon, bool classic)
@@ -259,7 +255,6 @@ void drawPistolLaser(short player, vec3_t const &pos, int16_t sect, fix16_t angl
         auto &dot = tsprite[slot];
         auto const &surface = sector[hit.sect];
         dot.sectnum = hit.sect;
-        dot.pal = spriteSectorPalette(hit.sect);
         dot.x = hit.x + (sinAngle(aim + F16(1536)) >> 8);
         dot.y = hit.y + (sinAngle(aim + F16(1024)) >> 8);
         dot.z = hit.z + 1024 + (sine[p.bobcounter & 2047] >> 8);
@@ -329,20 +324,18 @@ void drawPass(const ld_view_pass &pass, int ratio = 65536, short player = -1,
         auto const &appearance = pass.appearance[candidate.owner];
         if (appearance.picnum < 0 || appearance.generation != spriteGeneration[candidate.owner])
         {
-            // Fresh candidates still use their sector's palette in the v5 draw path.
-            if ((unsigned)candidate.sectnum < (unsigned)numsectors)
-                candidate.pal = spriteSectorPalette(candidate.sectnum);
             candidate.cstat &= ~CSTAT_SPRITE_YCENTER;
             continue;
         }
         candidate.picnum = appearance.picnum;
-        candidate.pal = appearance.palette;
         // The v5 renderer ignores bit 7, which the shared renderers use to center sprites vertically.
         candidate.cstat = (candidate.cstat & ~0xff) | (appearance.flags & ~CSTAT_SPRITE_YCENTER);
     }
     if (updateLaser)
         drawPistolLaser(player, pos, sect, angle, horizon, classic);
+    renderSet19941230SpritePaletteResolver(ld_render_sprite_palette);
     renderDrawMasks();
+    renderSet19941230SpritePaletteResolver(nullptr);
     if (classic)
         memcpy(spriteX, logicalX, sizeof(logicalX));
 }
@@ -788,8 +781,7 @@ void ld_render_pass(ld_view_pass *pass, int logical, int smoothratio, short play
     ::drawrooms(pass->x, pass->y, pass->z, pass->angle, pass->horizon, pass->sector);
     publishTiles(pass->rooms);
 
-    // Shared candidates carry the persistent sprite ID in owner. The
-    // legacy effect stream owns the palette, animation and flip updates.
+    // Shared candidates carry the persistent sprite ID in owner.
     candidateCount = 0;
     for (int i = 0; i < spritesortcnt; ++i)
     {
@@ -801,7 +793,7 @@ void ld_render_pass(ld_view_pass *pass, int logical, int smoothratio, short play
         indices[j] = index;
         picnums[j] = candidate.picnum;
         flags[j] = uint8_t(sprite[index].cstat);
-        palettes[j] = spriteSectorPalette(candidate.sectnum);
+        palettes[j] = renderGet19941230SectorSpritePalette(candidate.sectnum);
     }
 
     auto const view = ld_render_current_sprites();

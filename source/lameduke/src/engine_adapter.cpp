@@ -301,9 +301,6 @@ int loadboard(const char *name, int32_t *x, int32_t *y, int32_t *z, int16_t *ang
         return -1;
     if (v4)
         installV4Sidecars(v4Board);
-    // The converter supplies a palette for the standalone viewer. Game sprites use the draw sector.
-    for (int i = 0; i < Numsprites; ++i)
-        sprite[i].pal = 0;
     if (useUserMap)
         LOG_F(INFO, "Loaded user map %s", name);
 #ifdef YAX_ENABLE
@@ -392,6 +389,10 @@ void encodeWorld(uint8_t *sprites, uint8_t *sectors, uint8_t *walls, int16_t *se
 
 void restoreV5Sidecars(const v5_sectortype *sectors, const v5_walltype *walls)
 {
+    // The shared list reset and allocation use Build's neutral clip distance.
+    for (int i = 0; i < LD_MAXSPRITES; ++i)
+        sprite[i].clipdist = 32;
+
     memset(sectorHeights, 0, sizeof(sectorHeights));
     memset(sectorHeightFlags, 0, sizeof(sectorHeightFlags));
     memset(wallLinks, 0, sizeof(wallLinks));
@@ -430,6 +431,48 @@ void copybufbyte(intptr_t source, intptr_t dest, int32_t count)
 void ld_copybuf(intptr_t source, intptr_t dest, int32_t count) { copybufbyte(source, dest, count*4); }
 
 void ld_fatal(const char *message) { fprintf(stderr, "%s\n", message); exit(3); }
+
+void ld_check_world_extensions()
+{
+    static char const *const enabled = Bgetenv("LD_CHECK_WORLD_EXTENSIONS");
+    if (!enabled || *enabled != '1' || enginecompatibilitymode != ENGINE_19941230)
+        return;
+
+    static unsigned tic = 0;
+    ++tic;
+    auto const check = [](const char *kind, int slot, const char *field, int value, int expected)
+    {
+        if (value == expected)
+            return;
+        LOG_F(ERROR, "1994 world invariant: tic %u, %s[%d].%s = %d (expected %d)",
+              tic, kind, slot, field, value, expected);
+        exit(3);
+    };
+
+    for (int i = 0; i < MAXSPRITES; ++i)
+    {
+        auto const &s = sprite[i];
+        check("sprite", i, "pal", s.pal, 0);
+        check("sprite", i, "blend", s.blend, 0);
+        check("sprite", i, "xoffset", s.xoffset, 0);
+        check("sprite", i, "yoffset", s.yoffset, 0);
+        check("sprite", i, "clipdist", s.clipdist, 32);
+        check("sprite", i, "cstat & 0xff00", s.cstat & 0xff00, 0);
+    }
+    for (int i = 0; i < numsectors; ++i)
+    {
+        auto const &s = sector[i];
+        check("sector", i, "fogpal", s.fogpal, 0);
+        check("sector", i, "ceilingstat & 0xff00", s.ceilingstat & 0xff00, 0);
+        check("sector", i, "floorstat & 0xff00", s.floorstat & 0xff00, 0);
+    }
+    for (int i = 0; i < numwalls; ++i)
+        check("wall", i, "pal", wall[i].pal, 0);
+
+    if (tic == 1)
+        LOG_F(INFO, "1994 world invariant enabled");
+}
+
 void ld_pump_events() {}
 int ld_quit_requested() { return 0; }
 void ld_timer_start() {}

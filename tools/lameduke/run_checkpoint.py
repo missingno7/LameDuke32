@@ -70,8 +70,10 @@ def overlaps(left: Path, right: Path) -> bool:
         return False
 
 
-def run_logged(command, cwd: Path, log_path: Path, timeout: int):
+def run_logged(command, cwd: Path, log_path: Path, timeout: int, *, check_world_extensions=False):
     environment = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
+    if check_world_extensions:
+        environment["LD_CHECK_WORLD_EXTENSIONS"] = "1"
     started = time.monotonic()
     record = {"command": [str(part) for part in command], "cwd": str(cwd),
               "log": str(log_path.resolve()), "timeout_seconds": timeout}
@@ -363,7 +365,8 @@ def module_main(argv) -> int:
                    "--jobs", str(args.jobs), "--all", "--discard-traces"]
         if mode:
             command.extend(("--presentation", "--mode", mode))
-        record = run_logged(command, ROOT, output / "logs" / f"{stage}.log", 83 * 2 * 180 + 60)
+        record = run_logged(command, ROOT, output / "logs" / f"{stage}.log", 83 * 2 * 180 + 60,
+                            check_world_extensions=True)
         receipt = replay_dir / "results.json"
         results = load_json(receipt) if receipt.is_file() else {}
         equal = {name for name, report in results.items() if report["status"] == "equal"
@@ -380,6 +383,24 @@ def module_main(argv) -> int:
         write_json(summary_path, summary)
         print(f"{stage}: {shipped}/8 shipped, {additional}/75 additional", flush=True)
     passed = all(result["passed"] for result in summary["profiles"].values())
+    # The canonical replays exercise every simulated tic in both profiles.
+    # A missing marker also fails the stage, so an unchecked build cannot pass.
+    summary["world_extensions"] = {}
+    for profile in ("debug", "release"):
+        replay_dir = output / profile
+        logs = sorted(replay_dir.glob("*/port.log"))
+        failures = []
+        for log in logs:
+            data = log.read_bytes()
+            if b"1994 world invariant enabled" not in data or b"1994 world invariant: " in data:
+                failures.append(log.parent.name)
+        stage_passed = len(logs) == 83 and not failures
+        summary["world_extensions"][profile] = {
+            "passed": stage_passed, "cases": len(logs), "failures": failures,
+        }
+        passed &= stage_passed
+        print(f"{profile} world extensions: {len(logs) - len(failures)}/83 passed", flush=True)
+    write_json(summary_path, summary)
     fixture = ROOT / "tools/lameduke/fixtures/can-shot.DMO"
     summary["presentation_fixtures"] = {}
     for mode in ("classic", "polymost"):
@@ -390,7 +411,8 @@ def module_main(argv) -> int:
                    "--assets", str(assets), "--reference-work", str(reference_work),
                    "--output", str(target), "--recording", str(fixture), "--discard-traces",
                    "--presentation", "--mode", mode]
-        record = run_logged(command, ROOT, output / "logs" / f"{stage}.log", 2 * 180 + 60)
+        record = run_logged(command, ROOT, output / "logs" / f"{stage}.log", 2 * 180 + 60,
+                            check_world_extensions=True)
         receipt = target / "results.json"
         stage_passed = record["exit_code"] == 0
         summary["presentation_fixtures"][stage] = {
@@ -417,7 +439,7 @@ def module_main(argv) -> int:
                 if path:
                     command.extend((flag, str(path.resolve())))
             record = run_logged(command, ROOT, output / "logs" / f"framebuffer-{profile}.log",
-                                expected * 2 * 180 + 60)
+                                expected * 2 * 180 + 60, check_world_extensions=True)
             receipt = target / "results.json"
             outcomes = load_json(receipt) if receipt.is_file() else {}
             failures = sorted(name for name, result in outcomes.items() if result["status"] != "pass")
@@ -435,7 +457,8 @@ def module_main(argv) -> int:
         command = [sys.executable, "-B", str(ROOT / "tools/lameduke/live_diff.py"),
                    "--port", builds["debug"]["path"], "--reference", builds["oracle"]["path"],
                    "--assets", str(assets), "--output", str(live_output)]
-        record = run_logged(command, ROOT, output / "logs" / "live.log", 1800)
+        record = run_logged(command, ROOT, output / "logs" / "live.log", 1800,
+                            check_world_extensions=True)
         receipt = live_output / "results.json"
         results = load_json(receipt) if receipt.is_file() else {}
         live_passed = record["exit_code"] == 0 and results.get("status") == "equal"

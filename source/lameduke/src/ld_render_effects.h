@@ -26,7 +26,6 @@ typedef struct {
  * Geometry and actor data are read from the current simulation step. */
 struct ld_sprite_appearance {
     short picnum;
-    char palette;
     unsigned char flags;
     uint32_t generation;
 };
@@ -67,6 +66,7 @@ void ld_render_draw_view_overlay(const ld_overlay_draw *commands, unsigned count
 void ld_render_pass(ld_view_pass *pass, int logical, int smoothratio = 65536, short player = -1,
                     int32_t mouseYaw = 0, int32_t mousePitch = -1, bool immediateYaw = false);
 void ld_render_snapshot_sprites(short angle, const ld_render_sprites &view);
+uint8_t ld_render_sprite_palette(short index, short sectnum);
 void ld_render_set_presenting(int enabled);
 /* These two bytes are also covered by the effect replay and purity proofs. */
 extern unsigned char ld_logical_art, ld_lava_evolved;
