@@ -43,8 +43,8 @@ is removed. The Windows file resolver remains scheduled for the VFS cutover.
 | Player song and HUD chat pointers | Retired. Song IDs identify table entries and the chat source ID selects the shared typing buffer. Legacy raw validation projects their historical addresses. |
 | CON actor roots, interpreter cursor and compiler write pointers | Retired. Actor roots, compiler destinations and fixups, and the interpreter cursor use checked script IDs. Compiler label scratch stores IDs for references. |
 | Process-address CON bytecode words and actor cells | Retired. `int32_t` words/cells hold historical values projected at the fixed original script base `0x0026B6C8`; identity is the provenance tag; dereferences resolve tags only. |
-| `paths_win32.c`, CRT asset macros and map alias | Remain until production VFS/content/level-request integration; remove together after byte/precedence/write-isolation checks. |
-| Pointer-bearing records and trace export | Retired for Windows: host addresses use `intptr_t`/typed pointers, and LDC0001 canonical traces are identical on x86 and x64 for all 83 recordings in both profiles. Linux LP64 needs the legacy engine `long` arithmetic/API migration, then its replay gate. |
+| `paths_win32.c`, CRT asset macros and map alias | `paths_win32.c` remains in the Windows reference. The shared module uses the VFS for maps and ART and its loose-file case lookup for legacy profile and asset reads. The unused map alias is removed from the shared module. |
+| Pointer-bearing records and trace export | Host addresses use `intptr_t`/typed pointers. LDC0001 canonical traces are identical on x86 and x64 Windows for all 83 recordings in both profiles. The shared module uses fixed-width gameplay and v5 wire types. The Linux LP64 replay gate is pending. |
 | Actor historical-long binding and untyped-restore hook | Retired with typed actor storage and the raw save path. Explicit store/copy/update semantics remain; no inferred-reference fallback. |
 | Raw native saves | Retired. Versioned native save v1 (`.LDS`, content identities, CRC, transactional load) is the only save path; DOS import remains deferred. |
 | Packed legacy settings | Remain until a single-owner settings model replaces them; no second persistent format. |
@@ -465,7 +465,14 @@ oracle:
      See [DEF files and replacement packs](../../README.md#def-files-and-replacement-packs).
 8. **Retire the standalone tree.** Resolve remaining validation dependencies
    on the standalone reference before removing it.
-9. **Linux.** Complete and validate the native Linux build.
+9. **Linux.** Portability changes implemented for the shared SDL2 game and
+   editor, including loose-file case lookup and the Linux profile and save
+   paths. The Windows regression run passed 83/83 byte-exact canonical comparisons,
+   8/8 Classic presentation comparisons and 29/29 shipped v5 map round trips.
+   WSL returned `Wsl/Service/E_ACCESSDENIED` before Ubuntu started. Linux
+   builds, link checks, 83 canonical comparisons, 8 Classic presentation
+   comparisons, the smoke runs and editor round trips are pending.
+   See the [repeatable Linux checks](../../tools/lameduke/README.md#linux-validation-from-windows).
 
 ### Historical engine compatibility (non-blocking, requested 2026-12-01)
 

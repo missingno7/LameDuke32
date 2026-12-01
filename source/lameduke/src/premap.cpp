@@ -537,7 +537,7 @@ void spawn(int32_t j, short pn)
                     LD_ACTOR_SCALAR(hittype[i][3]) = wall[s].shade;
             break;
         case 9:
-            if ((sector[sect].lotag & 32767) && labs(sector[sect].ceilingz - sprite[i].z) > 1024)
+            if ((sector[sect].lotag & 32767) && klabs(sector[sect].ceilingz - sprite[i].z) > 1024)
                 sector[sect].lotag |= 32768;
             /* fall through */
         case 8:

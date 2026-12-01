@@ -14,18 +14,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <fcntl.h>
-#include <io.h>
 #include <sys/stat.h>
-#include <direct.h>
 #ifdef _WIN32
-#include <windows.h>
+# include <io.h>
+# include <windows.h>
+#else
+# include <unistd.h>
 #endif
 
-#ifndef O_BINARY
-#define O_BINARY 0
-#endif
-#define filelength _filelength
-#define chsize _chsize
 #define __interrupt
 #define __far
 #define _disable() ((void)0)
@@ -63,6 +59,9 @@ inline const unsigned char *textBytes(const char *text)
 
 enum { LD_MAXSECTORS = 1024, LD_MAXWALLS = 8192, LD_MAXSPRITES = 4096,
        LD_MAXSTATUS = 1024, LD_MAXTILES = 4096, LD_MAXPLAYERS = 17, MAXEXTRAS = 4096 };
+
+uint32_t processId();
+bool publishFile(const char *source, const char *destination, bool replace);
 
 #include "ld_host.h"
 #include "pragmas.h"

@@ -77,6 +77,53 @@ recording selection it runs the eight shipped demos. For a reference
 relocation check, pass the rebuilt `lameduke32-reference.exe` as `--port`
 and the archived reference as `--oracle`.
 
+### Linux validation from Windows
+
+Build the Linux game and editor in WSL as described in the
+[Linux build instructions](../../README.md#linux). Build the Windows
+module from the same revision and select it as the oracle. From PowerShell,
+use Windows Python and pass the Linux executable's absolute path.
+
+```powershell
+$replay = @(
+  '--wsl-distro', 'Ubuntu',
+  '--wsl-port', '/home/YOUR_USER/LameDuke32-linux/lameduke32',
+  '--oracle', './lameduke32.exe',
+  '--assets', 'D:/Prog/lameduke_recon/assets',
+  '--reference-work', 'D:/Prog/lameduke_recon/build/workers/exeval/f2',
+  '--discard-traces'
+)
+python -B tools/lameduke/replay_shared.py @replay --all --output obj/linux-canonical
+python -B tools/lameduke/replay_shared.py @replay --presentation --output obj/linux-classic
+```
+
+The first command requires byte-identical LDC0001 traces and replay schedules
+for 83 recordings. The second requires byte-identical Classic LDP0003 traces
+and schedules for the eight shipped demos. The runner stages the original
+capture overlays in separate writable profiles, translates the Windows drive
+paths for WSL, and writes reports to each output directory. Omit
+`--discard-traces` to retain the traces.
+
+Run the map test and smoke checks from the Linux checkout.
+
+```sh
+assets=/mnt/d/Prog/lameduke_recon/assets
+python3 -B tools/lameduke/test_map_roundtrip.py --exe ./lamemapster32 --assets "$assets"
+./lameduke32 --data "$assets" --windowed --classic --smoke "$PWD/obj/smoke-linux-classic"
+./lameduke32 --data "$assets" --windowed --polymost --smoke "$PWD/obj/smoke-linux-polymost"
+```
+
+The windowed checks require a working SDL display such as WSLg. Polymost
+also requires OpenGL. Without a display, run the indexed headless smoke.
+
+```sh
+mkdir -p obj/smoke-linux-headless
+./lameduke32 --headless --data "$assets" --userdir "$PWD/obj/smoke-linux-headless/user" \
+    --demo "$assets/MYDEMO_0.DMO" --presentation-out "$PWD/obj/smoke-linux-headless/classic.ldp"
+```
+
+When finished, `wsl --terminate Ubuntu` stops the distribution used for the checks.
+
 ### Classic framebuffers
 
 With NumPy, Pillow and SciPy installed in the Python that runs the runner,

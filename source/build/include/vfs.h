@@ -147,6 +147,10 @@ static FORCE_INLINE int buildvfs_exists(char const* path)
 #endif
 }
 
+// Try the original spelling, then lowercase and uppercase on Unix.
+// Only the relative name at nameOffset is case-folded.
+bool buildvfs_findcase(char *path, size_t nameOffset);
+
 static FORCE_INLINE int buildvfs_isdir(char const *path)
 {
     struct Bstat st;

@@ -52,6 +52,5 @@ int ld_rand(void);
 void ld_srand(unsigned seed);
 int ld_getch(void);
 int ld_kbhit(void);
-void ld_set_map_alias(const char *path, const char *legacy_name);
 
 #endif

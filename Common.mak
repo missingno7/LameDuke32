@@ -335,6 +335,14 @@ CPLUSPLUS := 1
 # Feature toggles
 STANDALONE ?= 0
 NETCODE ?= 1
+ifeq ($(PLATFORM),LINUX)
+    ifneq (,$(filter $(lameduke_goals),$(MAKECMDGOALS)))
+        ifeq (,$(filter-out $(lameduke_goals),$(MAKECMDGOALS)))
+            STARTUP_WINDOW ?= 0
+            lameduke_no_gtk := 1
+        endif
+    endif
+endif
 STARTUP_WINDOW ?= 1
 RETAIL_MENU ?= 0
 POLYMER ?= 1
@@ -344,7 +352,8 @@ SDL_STATIC ?= 0
 NOONE_EXTENSIONS ?= 1
 
 # Library toggles
-HAVE_GTK2 := 1
+# GTK initializes SDL video before the game can select its headless driver.
+HAVE_GTK2 := $(if $(lameduke_no_gtk),0,1)
 USE_LIBVPX ?= 1
 HAVE_VORBIS := 1
 HAVE_FLAC := 1

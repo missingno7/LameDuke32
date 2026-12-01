@@ -26,6 +26,7 @@ ifeq ($(FURY),1)
 endif
 
 ### Platform and Toolchain Configuration
+lameduke_goals := lameduke lameduke32 lameduke32.exe lamemapster32 lamemapster32.exe
 include Common.mak
 
 ### File Extensions
@@ -1257,6 +1258,10 @@ lameduke_game_deps := audiolib mact
 lameduke_game_nobundle := 1
 lameduke_cflags := -DLAMEDUKE_NATIVE=1 -fwrapv -Wno-write-strings -Wno-unused-variable -Wno-unknown-pragmas
 
+ifeq ($(PLATFORM),LINUX)
+    $(lameduke_obj)/content.$o $(lameduke_obj)/paths.$o: lameduke_cflags += -std=gnu++17
+endif
+
 lameduke_editor_objs := astub.cpp content.cpp editor_content.cpp grpscan.cpp sounds_mapster32.cpp
 $(lameduke_obj)/astub.$o $(lameduke_obj)/sounds_mapster32.$o: lameduke_cflags += -I$(duke3d_src)
 
@@ -1304,9 +1309,12 @@ ifeq ($(PLATFORM),WINDOWS)
     lameduke_editor_rsrc_objs := buildres.rc build_icon.c
     lameduke_game_objs += startwin.game.cpp
 endif
-ifneq (,$(filter lameduke $(lameduke_game)$(EXESUFFIX) $(lameduke_editor) $(lameduke_editor)$(EXESUFFIX),$(MAKECMDGOALS)))
-    ifneq ($(PLATFORM)/$(RENDERTYPE)/$(SDL_TARGET),WINDOWS/SDL/2)
-        $(error LameDuke currently requires Windows and SDL2)
+ifneq (,$(filter $(lameduke_goals),$(MAKECMDGOALS)))
+    ifeq (,$(filter $(PLATFORM)/$(RENDERTYPE)/$(SDL_TARGET),WINDOWS/SDL/2 LINUX/SDL/2))
+        $(error LameDuke requires SDL2 on Windows or Linux)
+    endif
+    ifeq ($(PLATFORM)/$(HAVE_GTK2)/$(STARTUP_WINDOW),LINUX/1/1)
+        $(error Set STARTUP_WINDOW=0 to build LameDuke with the shared no-startwin path on Linux)
     endif
 endif
 

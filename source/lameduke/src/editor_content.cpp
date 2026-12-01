@@ -47,6 +47,7 @@ int32_t saveEditorBoard(const char *name, const vec3_t *where, int16_t angle, in
                         const v5board_t &board, char *error, size_t errorSize)
 {
     char destination[BMAX_PATH], temp[BMAX_PATH];
+#ifdef _WIN32
     char *filename;
     auto const length = GetFullPathNameA(name, sizeof(destination), destination, &filename);
     if (length == 0 || length >= sizeof(destination) || !filename)
@@ -56,6 +57,18 @@ int32_t saveEditorBoard(const char *name, const vec3_t *where, int16_t angle, in
     }
     std::string const directory(destination, filename - destination);
     if (!GetTempFileNameA(directory.c_str(), "m32", 0, temp))
+#else
+    if (!absolutePath(name, destination, sizeof(destination)))
+    {
+        Bsnprintf(error, errorSize, "Invalid map output path: %s.", name);
+        return -1;
+    }
+    int const tempLength = Bsnprintf(temp, sizeof(temp), "%s.XXXXXX", destination);
+    int const fd = unsigned(tempLength) < sizeof(temp) ? mkstemp(temp) : -1;
+    if (fd >= 0)
+        close(fd);
+    else
+#endif
     {
         Bsnprintf(error, errorSize, "Could not create temporary v5 output for %s.", name);
         return -1;
@@ -64,11 +77,21 @@ int32_t saveEditorBoard(const char *name, const vec3_t *where, int16_t angle, in
     int const result = engineSaveBoardV5(temp, where, angle, sect, board, error, errorSize);
     if (result == 0)
     {
+#ifdef _WIN32
         if (MoveFileExA(temp, destination, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
             return 0;
         Bsnprintf(error, errorSize, "Could not replace v5 map %s (Windows error %lu).", name, GetLastError());
+#else
+        if (rename(temp, destination) == 0)
+            return 0;
+        Bsnprintf(error, errorSize, "Could not replace v5 map %s: %s.", name, strerror(errno));
+#endif
     }
+#ifdef _WIN32
     DeleteFileA(temp);
+#else
+    unlink(temp);
+#endif
     return -1;
 }
 
@@ -94,6 +117,9 @@ static bool testSaveRejection(const char *path, const vec3_t *where, int16_t ang
 
 int runEditorRoundTrip(const char *const *paths, bool testGuards)
 {
+#ifndef _WIN32
+    SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
+#endif
     enginecompatibilitymode = ENGINE_19941230;
     if (enginePreInit())
         return 1;

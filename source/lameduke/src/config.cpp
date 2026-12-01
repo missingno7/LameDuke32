@@ -41,6 +41,7 @@ namespace lameduke
 #include "scriplib.h"
 
 #include "config.h"
+#include "content.h"
 
 #include <string>
 
@@ -410,19 +411,29 @@ static void CONFIG_SetDefaults()
 bool CONFIG_SetUserDirectory(const char *directory)
 {
     std::string requested;
+#ifndef _WIN32
+    auto const *xdg = getenv("XDG_CONFIG_HOME");
+#endif
     if (directory)
         requested = directory;
+#ifndef _WIN32
+    else if (xdg && xdg[0] == '/')
+        requested = std::string(xdg) + "/lameduke32";
+#endif
     else if (auto *home = Bgethomedir())
     {
+#ifdef _WIN32
         requested = std::string(home) + "/lameduke32";
+#else
+        requested = std::string(home) + "/.config/lameduke32";
+#endif
         Xfree(home);
     }
     if (requested.empty())
         return false;
 
     char absolute[4096];
-    auto const length = GetFullPathNameA(requested.c_str(), sizeof(absolute), absolute, nullptr);
-    if (!length || length >= sizeof(absolute))
+    if (!absolutePath(requested.c_str(), absolute, sizeof(absolute)))
         return false;
     userDirectory = absolute;
     setupfilename = userDirectory + "/" kSetupFilename;
@@ -540,8 +551,11 @@ void CONFIG_MapKey(int which, kb_scancode key1, kb_scancode key2)
 
 static bool readLegacy(const char *assets, const char *name, uint8_t *bytes, size_t length)
 {
-    auto const path = std::string(assets) + "/" + name;
-    auto *file = fopen(path.c_str(), "rb");
+    char path[4096];
+    int const pathLength = Bsnprintf(path, sizeof(path), "%s/%s", assets, name);
+    if (unsigned(pathLength) >= sizeof(path) || !buildvfs_findcase(path, strlen(assets) + 1))
+        return false;
+    auto *file = fopen(path, "rb");
     if (!file)
         return false;
     bool const complete = fread(bytes, 1, length, file) == length;

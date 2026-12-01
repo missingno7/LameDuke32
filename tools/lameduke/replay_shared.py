@@ -1,9 +1,12 @@
 """Compare shared Build LameDuke replays with the standalone oracle."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import filecmp
 from hashlib import sha256
 import json
-from pathlib import Path
+import locale
+import os
+from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
 import sys
@@ -84,22 +87,45 @@ def recording_cases(parser, args, assets, capture_root):
     return cases
 
 
-def replay_command(exe, assets, user, case):
+def replay_command(exe, assets, user, case, *, path_arg=str):
     _, demo, aliases, debug = case
     user.mkdir(parents=True, exist_ok=True)
     for alias in aliases:
         shutil.copyfile(demo.parent / alias, user / alias)
-    command = [str(exe.resolve()), "--headless", "--data", str(assets),
-               "--demo", str(user / demo.name if aliases else demo), "--userdir", str(user)]
+    command = [str(exe.resolve() if isinstance(exe, Path) else exe), "--headless",
+               "--data", path_arg(assets), "--demo", path_arg(user / demo.name if aliases else demo),
+               "--userdir", path_arg(user)]
     if debug:
         command.append("--debug")
     return command
+
+
+def wsl_drive_mounts(wsl, paths):
+    mounts = {}
+    for drive in sorted({path.anchor for path in paths}):
+        if not drive or drive.startswith("\\\\"):
+            raise ValueError(f"expected a WSL-mounted Windows drive, got {drive!r}")
+        result = subprocess.run([*wsl, "wslpath", "-u", Path(drive).as_posix()],
+                                capture_output=True, timeout=30,
+                                env={**os.environ, "WSL_UTF8": "1"})
+        if result.returncode:
+            message = (result.stderr or result.stdout).decode(locale.getpreferredencoding(False),
+                                                            errors="replace").strip()
+            raise ValueError(f"wslpath failed for {drive}: {message}")
+        mount = PurePosixPath(result.stdout.decode("utf-8").strip())
+        if not mount.is_absolute():
+            raise ValueError(f"wslpath returned an invalid mount for {drive}: {mount}")
+        mounts[drive] = mount
+    return mounts
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=Path, default=Path("lameduke32.exe"))
     parser.add_argument("--oracle", type=Path)
+    parser.add_argument("--wsl-port", type=PurePosixPath,
+                        help="absolute Linux port path for an exact comparison with a Windows --oracle")
+    parser.add_argument("--wsl-distro", default="Ubuntu", help="distribution for --wsl-port")
     parser.add_argument("--assets", type=Path, required=True)
     parser.add_argument("--reference-work", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -133,12 +159,29 @@ def main():
         parser.error("--no-debug requires --recording")
     if not args.interpolated and args.oracle is None:
         parser.error("--oracle is required for baseline comparison")
+    if args.wsl_port and (os.name != "nt" or not args.wsl_port.is_absolute()):
+        parser.error("--wsl-port requires Windows Python and an absolute Linux executable path")
+    if args.wsl_port and (args.interpolated or args.mode != "classic"):
+        parser.error("--wsl-port supports exact canonical and Classic presentation comparisons")
     capture_root = (args.capture_root or reference_work / "replay").resolve()
     if any(out.is_relative_to(path) or path.is_relative_to(out)
            for path in (assets, reference_work, capture_root)):
         parser.error("--output must be separate from assets and reference work")
     fields = None if args.presentation else load_fields(reference_work)
     cases = recording_cases(parser, args, assets, capture_root)
+
+    if args.wsl_port:
+        # WSL_AUTOMOUNT paths can be configured per distro. Translate the drives
+        # once, and share the Windows-staged overlays and output across both runs.
+        wsl = ["wsl.exe", "-d", args.wsl_distro, "--exec"]
+        try:
+            mounts = wsl_drive_mounts(wsl, [assets, out, *(case[1] for case in cases)])
+            subprocess.run([*wsl, "test", "-x", str(args.wsl_port)], timeout=30, check=True)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            parser.error(f"cannot run Linux port in {args.wsl_distro}: {error}")
+
+        def linux_path(path):
+            return str(mounts[path.anchor].joinpath(*path.parts[1:]))
 
     def run(case):
         name, demo, _, _ = case
@@ -162,21 +205,28 @@ def main():
                 for path in (trace, schedule):
                     path.unlink(missing_ok=True)
                 user = root / f"{side}-user"
-                command = replay_command(exe, assets, user, case)
+                linux = bool(args.wsl_port and side == "port")
+                if linux:
+                    port = replay_command(args.wsl_port, assets, user, case, path_arg=linux_path)
+                    command = [*wsl, "timeout", "--kill-after=5s", "180s", *port]
+                    trace_arg, schedule_arg = linux_path(trace), linux_path(schedule)
+                else:
+                    command = replay_command(exe, assets, user, case)
+                    trace_arg, schedule_arg = str(trace), str(schedule)
                 if args.no_debug:
                     # The older reference accepts the debug setting in its legacy profile.
                     profile = bytearray((assets / "USERDEFS.TMP").read_bytes())
                     profile[5:7] = b"\0\0"
                     (user / "userdefs.tmp").write_bytes(profile)
                 command.extend(("--presentation-out" if args.presentation else "--canonical-out",
-                                str(trace), "--schedule-out", str(schedule)))
+                                trace_arg, "--schedule-out", schedule_arg))
                 if ratio is not None:
                     command.extend(("--smoothratio", str(ratio)))
                 if side != "oracle" and args.mode == "polymost":
                     command.append("--polymost")
                 with (root / f"{side}.log").open("wb") as log:
                     subprocess.run(command, stdout=log, stderr=subprocess.STDOUT,
-                                   timeout=180, check=True)
+                                   timeout=195 if linux else 180, check=True)
                 if side == "oracle":
                     marker.touch()
             if args.interpolated:
@@ -185,6 +235,11 @@ def main():
                 report = compare_presentation(*traces, diagnostics=True, mode=args.mode)
             else:
                 report = compare(*traces, demo, *schedules, fields)
+            if args.wsl_port:
+                report["trace_bytes_equal"] = filecmp.cmp(*traces, shallow=False)
+                if report["status"] == "equal" and not report["trace_bytes_equal"]:
+                    report["status"] = "divergent"
+                    report["error"] = "trace bytes differ"
             expected_schedule = schedules[0].read_bytes()
             report["schedule_bytes_equal"] = all(path.read_bytes() == expected_schedule for path in schedules[1:])
             if report["status"] == "equal" and not report["schedule_bytes_equal"]:

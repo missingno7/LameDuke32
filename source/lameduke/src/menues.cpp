@@ -251,7 +251,7 @@ int32_t probe(struct menu m)
 int32_t draw_and_probe(struct menu m, unsigned char shade)
 {
         menu_zoom = min(8192, menu_zoom + 348);
-        rotatesprite(160L << 16, ((m).y - tilesiz[(m).tile].y / 2L - 8) << 16,
+        rotatesprite(160 << 16, ((m).y - tilesiz[(m).tile].y / 2 - 8) << 16,
             ((int32_t)menu_zoom << 3) - 4096, menu_zoom, (m).tile);
     menutext(m.x, m.y, m.text, shade, menu_y);
     return probe(m);
@@ -446,7 +446,7 @@ void draw_pause_sign(void)
 {
     short phase = ld_render_effect_pause_sign();
 
-    rotatesprite(160L << 16, (100L - tilesiz[1139].y / 2L - 8) << 16,
+    rotatesprite(160 << 16, (100 - tilesiz[1139].y / 2 - 8) << 16,
         ((int32_t)phase << 3) - 4096, phase, 1139);
 }
 

@@ -304,7 +304,10 @@ int runFrontend(int argc, const char *const *argv)
 {
     const char *assetsOverride = nullptr, *userdirOverride = nullptr, *startupScript = nullptr;
     const char *smokeDir = nullptr;
-    int depthOverride = 0, fullscreenOverride = -1, launcherOverride = -1;
+    int depthOverride = 0, fullscreenOverride = -1;
+#ifdef STARTUP_SETUP_WINDOW
+    int launcherOverride = -1;
+#endif
     bool debugOverride = false;
     for (int i = 1; i < argc; ++i)
     {
@@ -353,7 +356,11 @@ int runFrontend(int argc, const char *const *argv)
         else if (!strcmp(arg, "-noinstancechecking"))
             continue; // Passed by Mapster32's playtest launcher.
         else if (!strcmp(arg, "--setup") || !strcmp(arg, "--no-setup"))
+#ifdef STARTUP_SETUP_WINDOW
             launcherOverride = !strcmp(arg, "--setup");
+#else
+            continue;
+#endif
         else
         {
             LOG_F(ERROR, "Unknown option %s", arg);
@@ -397,7 +404,11 @@ int runFrontend(int argc, const char *const *argv)
     FreeGroups();
     if (assets.empty())
     {
-        LOG_F(ERROR, "Game data not found in %s. Use --data DIR or --setup.", assetsOverride ? assetsOverride : gSetup.content);
+        LOG_F(ERROR, "Game data not found in %s. Use --data DIR"
+#ifdef STARTUP_SETUP_WINDOW
+                     " or --setup"
+#endif
+                     ".", assetsOverride ? assetsOverride : gSetup.content);
         engineUnInit();
         return 1;
     }

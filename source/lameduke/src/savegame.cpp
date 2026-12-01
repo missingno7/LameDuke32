@@ -772,35 +772,49 @@ static int write_slot(const char *name, const uint8_t *data, size_t length)
     char temp[64], source[4096], destination[4096];
     int fd = -1;
     for (unsigned attempt = 0; attempt < 256; ++attempt) {
-        snprintf(temp, sizeof(temp), "%s.%lu.%u.tmp", name, (unsigned long)GetCurrentProcessId(), attempt);
+        snprintf(temp, sizeof(temp), "%s.%" PRIu32 ".%u.tmp", name, processId(), attempt);
         fd = ld_open(temp, O_WRONLY | O_CREAT | O_EXCL | O_BINARY, S_IREAD | S_IWRITE);
         if (fd >= 0 || errno != EEXIST)
             break;
     }
     if (fd < 0)
         return reject("Cannot create temporary save in user directory");
-    DWORD resolved = GetFinalPathNameByHandleA((HANDLE)_get_osfhandle(fd), source, sizeof(source),
-                                              FILE_NAME_OPENED | VOLUME_NAME_DOS);
-    if (resolved < strlen(temp) || resolved >= sizeof(source)) {
+#ifdef _WIN32
+    auto const resolved = GetFinalPathNameByHandleA((HANDLE)_get_osfhandle(fd), source, sizeof(source),
+                                                  FILE_NAME_OPENED | VOLUME_NAME_DOS);
+    bool const pathsOkay = resolved >= strlen(temp) && resolved < sizeof(source);
+    if (pathsOkay) {
+        strcpy(destination, source);
+        strcpy(destination + resolved - strlen(temp), name);
+    }
+#else
+    int const sourceLength = snprintf(source, sizeof(source), "%s/%s", CONFIG_UserDirectory(), temp);
+    int const destLength = snprintf(destination, sizeof(destination), "%s/%s", CONFIG_UserDirectory(), name);
+    bool const pathsOkay = unsigned(sourceLength) < sizeof(source) && unsigned(destLength) < sizeof(destination);
+#endif
+    if (!pathsOkay) {
         close(fd);
         ld_unlink(temp);
         return reject("Cannot resolve temporary save path");
     }
 
-    strcpy(destination, source);
-    strcpy(destination + resolved - strlen(temp), name);
-    FILE *file = _fdopen(fd, "wb");
+    FILE *file = fdopen(fd, "wb");
     if (!file) {
         close(fd);
         ld_unlink(temp);
         return reject("Cannot open temporary save stream");
     }
-    int written = fwrite(data, 1, length, file) == length && fflush(file) == 0 && _commit(fd) == 0;
+    bool const written = fwrite(data, 1, length, file) == length && fflush(file) == 0 &&
+#ifdef _WIN32
+                         _commit(fd) == 0;
+#else
+                         fsync(fd) == 0;
+#endif
     if (fclose(file) || !written) {
         ld_unlink(temp);
         return reject("Cannot write complete temporary save");
     }
-    if (!MoveFileExA(source, destination, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    if (!publishFile(source, destination, true)) {
         ld_unlink(temp);
         return reject("Cannot replace save slot in user directory");
     }

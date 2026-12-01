@@ -158,7 +158,7 @@ void closedemowrite()
     auto const *profile = CONFIG_UserDirectory();
     char destination[BMAX_PATH];
     int const length = Bsnprintf(destination, sizeof(destination), "%s/%s", profile, recordingName);
-    if (written && closed && path && unsigned(length) < sizeof(destination) && MoveFileExA(source, destination, 0))
+    if (written && closed && path && unsigned(length) < sizeof(destination) && publishFile(source, destination, false))
         OSD_Printf("Recorded %d commands to %s.\n", reccnt, recordingName);
     else
     {
@@ -213,7 +213,11 @@ unsigned ld_load_attract_demo(unsigned slot)
 static bool initializeHeadlessFrontend(const char *assets, const char *userdir, int width, int height, bool polymost)
 {
     if (!polymost)
+#ifdef SDL_HINT_VIDEODRIVER
         SDL_SetHintWithPriority(SDL_HINT_VIDEODRIVER, "dummy", SDL_HINT_OVERRIDE);
+#else
+        SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
+#endif
     if (!initializeContent(assets, userdir))
         return false;
     int const upscale = !polymost && (width < 640 || height < 400) ? 2 : 1;

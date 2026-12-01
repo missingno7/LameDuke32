@@ -3,8 +3,31 @@
 #include "palette.h"
 #include "vfs.h"
 
+#ifndef _WIN32
+# include <filesystem>
+#endif
+
 namespace lameduke
 {
+bool absolutePath(const char *path, char *result, size_t size)
+{
+#ifdef _WIN32
+    auto const length = GetFullPathNameA(path, size, result, nullptr);
+    return length && length < size;
+#else
+    std::error_code error;
+    auto const absolute = std::filesystem::absolute(path, error);
+    if (error)
+        return false;
+    // Resolve existing ancestors even when the profile or output is new.
+    auto const canonical = std::filesystem::weakly_canonical(absolute, error);
+    if (error || canonical.native().size() >= size)
+        return false;
+    Bstrcpy(result, canonical.c_str());
+    return true;
+#endif
+}
+
 bool loadTables()
 {
     auto const file = kopen4load("TABLES.DAT", 0);

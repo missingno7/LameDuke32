@@ -109,7 +109,6 @@ int ld_platform_init(const char *data, const char *userdir, int headless);
 int ld_rand(void);
 const char *ld_read_path(const char *path);
 ld_world_ref ld_sector_ref(int32_t index, uint32_t field);
-void ld_set_map_alias(const char *path, const char *legacy_name);
 void ld_sound_capture(struct ld_sound_snapshot *state);
 void ld_sound_restore(const struct ld_sound_snapshot *state);
 int ld_sound_validate(const struct ld_sound_snapshot *state);

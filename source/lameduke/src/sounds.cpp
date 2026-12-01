@@ -398,10 +398,11 @@ void loadsounds(void)
         fp = ld_open(sound_names[i], O_RDWR | O_BINARY, S_IREAD);
 #endif
         if (fp != -1) {
-            l = filelength(fp);
+            auto const length = buildvfs_length(fp);
 #ifdef LAMEDUKE_NATIVE
-            if (l <= 0) gameexit("Invalid sound file length.");
+            if (length <= 0 || length > INT32_MAX) gameexit("Invalid sound file length.");
 #endif
+            l = static_cast<int32_t>(length);
             data = bootleg_cache_alloc(l);
 #ifdef LAMEDUKE_NATIVE
             if (read(fp, data, l) != l) gameexit("Cannot read complete sound file.");

@@ -499,7 +499,12 @@ char parsecommand(void)
         tempbuf[j] = 0;
         printf("    Loading include file %s\n", tempbuf);
         fp = ld_open(tempbuf, O_BINARY | O_RDWR, S_IREAD);
-        j = filelength(fp);
+        {
+            auto const length = buildvfs_length(fp);
+            if (length < 0 || length >= INT32_MAX)
+                ld_fatal("Cannot read CON include");
+            j = static_cast<int32_t>(length);
+        }
         temp_line_number = line_number;
         temp_ifelse_check = checking_ifelse;
         checking_ifelse = 0;
@@ -688,9 +693,12 @@ void loadefs(void)
     int32_t fs;
 
     fp = ld_open("game.con", O_BINARY | O_RDWR, S_IREAD);
-    if (fp) {
+    if (fp >= 0) {
         puts("\nLoading script...");
-        fs = filelength(fp);
+        auto const length = buildvfs_length(fp);
+        if (length < 2 || length >= INT32_MAX)
+            ld_fatal("Invalid GAME.CON length");
+        fs = static_cast<int32_t>(length);
         textptr = bootleg_cache_alloc(fs);
         label = bootleg_cache_alloc(MAXLABELS * LABELSIZE);
         label_payloads = reinterpret_cast<int32_t *>(bootleg_cache_alloc(MAXLABELS * sizeof(*label_payloads)));
@@ -738,7 +746,7 @@ short furthestangle(short i, short angs)
     int32_t hx, hy, hz, d, greatestd;
 
     angincs = 2048 / angs;
-    greatestd = (-2147483647L - 1);
+    greatestd = INT32_MIN;
     for (j = 0; j < 2048; j += angincs) {
         hitscan(sprite[i].x, sprite[i].y, sprite[i].z - (8 << 8),
             sprite[i].sectnum, engineGetSineTable()[(j + 512) & 2047], engineGetSineTable()[j & 2047], 0,
@@ -1274,7 +1282,8 @@ case CON_ENDS:
     CON_STOP();
 
 default:
-    gameexit(ltoa(sprite[i].picnum, tempbuf, 10));
+    Bsprintf(tempbuf, "%d", sprite[i].picnum);
+    gameexit(tempbuf);
     CON_STOP();
 }
 return 0;

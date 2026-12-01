@@ -252,6 +252,30 @@ void removesearchpaths_withuser(int32_t usermask)
     }
 }
 
+bool buildvfs_findcase(char *path, size_t nameOffset)
+{
+    if (buildvfs_exists(path))
+        return true;
+#ifndef _WIN32
+    char *const name = path + nameOffset;
+    char *const original = Xstrdup(name);
+    Bstrtolower(name);
+    bool found = buildvfs_exists(path);
+    if (!found)
+    {
+        Bstrupr(name);
+        found = buildvfs_exists(path);
+    }
+    if (!found)
+        Bstrcpy(name, original);
+    Xfree(original);
+    return found;
+#else
+    UNREFERENCED_PARAMETER(nameOffset);
+    return false;
+#endif
+}
+
 int32_t findfrompath(const char *fn, char **where)
 {
     // pathsearchmode == 0: tests current dir and then the dirs of the path stack
@@ -317,45 +341,15 @@ int32_t findfrompath(const char *fn, char **where)
 
     for (searchpath_t *sp = searchpathhead; sp; sp = sp->next)
     {
-        char *tfn = Xstrdup(ffn);
-
         strcpy(pfn, sp->path);
         strcat(pfn, ffn);
         //initprintf("Trying %s\n", pfn);
-        if (buildvfs_exists(pfn))
+        if (buildvfs_findcase(pfn, strlen(sp->path)))
         {
             *where = pfn;
             Xfree(ffn);
-            Xfree(tfn);
             return 0;
         }
-
-#ifndef _WIN32
-        //Check with all lowercase
-        strcpy(pfn, sp->path);
-        Bstrtolower(tfn);
-        strcat(pfn, tfn);
-        if (buildvfs_exists(pfn))
-        {
-            *where = pfn;
-            Xfree(ffn);
-            Xfree(tfn);
-            return 0;
-        }
-
-        //Check again with uppercase
-        strcpy(pfn, sp->path);
-        Bstrupr(tfn);
-        strcat(pfn, tfn);
-        if (buildvfs_exists(pfn))
-        {
-            *where = pfn;
-            Xfree(ffn);
-            Xfree(tfn);
-            return 0;
-        }
-#endif
-        Xfree(tfn);
     }
 
     Xfree(pfn); Xfree(ffn);

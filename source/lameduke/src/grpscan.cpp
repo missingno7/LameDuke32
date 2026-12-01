@@ -22,9 +22,9 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include "baselayer.h"
 #include "compat.h"
+#include "content.h"
 #include "grpscan.h"
 #include "vfs.h"
-#include "windows_inc.h"
 
 namespace lameduke
 {
@@ -34,18 +34,23 @@ grpfile_t const *g_selectedGrp = NULL;
 grpfile_t const *AddGroup(const char *directory)
 {
     char path[BMAX_PATH];
-    auto const length = GetFullPathNameA(directory, sizeof(path), path, NULL);
-    if (!length || length >= sizeof(path))
+    if (!absolutePath(directory, path, sizeof(path)))
         return NULL;
 
+#ifdef _WIN32
     // GetFullPathName preserves the trailing slash on directory arguments.
-    size_t end = length;
+    size_t end = Bstrlen(path);
     while (end > 3 && path[end-1] == '\\')
         path[--end] = 0;
+#endif
 
     grpfile_t **link = &foundgrps;
     for (; *link; link = &(*link)->next)
+#ifdef _WIN32
         if (!Bstrcasecmp((*link)->filename, path))
+#else
+        if (!Bstrcmp((*link)->filename, path))
+#endif
             return *link;
 
     // Test all signatures in the same directory, independently of the VFS
@@ -54,9 +59,10 @@ grpfile_t const *AddGroup(const char *directory)
     for (auto file : files)
     {
         char name[BMAX_PATH + 16];
-        Bsnprintf(name, sizeof(name), "%s/%s", path, file);
+        int const length = Bsnprintf(name, sizeof(name), "%s/%s", path, file);
         struct Bstat st;
-        if (Bstat(name, &st) || (st.st_mode & S_IFMT) != S_IFREG)
+        if (unsigned(length) >= sizeof(name) || !buildvfs_findcase(name, strlen(path) + 1) ||
+            Bstat(name, &st) || (st.st_mode & S_IFMT) != S_IFREG)
             return NULL;
     }
 

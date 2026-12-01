@@ -132,6 +132,38 @@ The reference build (`source/lameduke/reference`) is the validation reference:
 
 Keep writable user directories outside the original asset directory.
 
+### Linux
+
+On Ubuntu, run these commands from the root of a Linux checkout.
+
+```sh
+sudo -n apt-get update
+sudo -n apt-get install build-essential pkg-config git python3 \
+    libsdl2-dev libgl-dev libasound2-dev libflac-dev libvpx-dev
+make -j"$(nproc)" lameduke lamemapster32
+./lameduke32 --data /path/to/lameduke --windowed --classic
+./lamemapster32 --data /path/to/lameduke L1.MAP
+```
+
+The x86-64 build uses the shared C rasterizer. Install `nasm` for an x86
+build that uses assembly. Vorbis support is bundled. The Linux LameDuke
+targets use the shared build with the startup window disabled. The game
+accepts the same data, profile and video switches as on Windows. The
+Linux profile defaults to `$XDG_CONFIG_HOME/lameduke32` or
+`~/.config/lameduke32`.
+
+To link-check the other NBlood ports with their GTK startup windows, install
+`libgtk2.0-dev` and use a separate object directory.
+
+```sh
+sudo -n apt-get install libgtk2.0-dev
+make -j"$(nproc)" duke3d rr exhumed blood obj=obj/linux-nblood
+```
+
+WSL2 can build in a clone under the Linux home directory and read the
+original data through `/mnt/d`. See the [WSL replay, smoke and editor
+checks](tools/lameduke/README.md#linux-validation-from-windows) for validation.
+
 ## DEF files and replacement packs
 
 LameDuke loads `lameduke.def` through the shared Build filesystem. Use

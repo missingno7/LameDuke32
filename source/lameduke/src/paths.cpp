@@ -1,18 +1,18 @@
+#include "content.h"
 #include "game_engine.h"
+
+#ifndef _WIN32
+# include <filesystem>
+#endif
 
 namespace lameduke
 {
-/* Bootstrap path policy pending the shared VFS/content cutover. No window,
- * presentation, input or timing implementation belongs in this file. */
-#define LD_PLATFORM_IMPLEMENTATION
-#define WIN32_LEAN_AND_MEAN
-
 int ld_headless;
-static char data_root[4096], user_root[4096], map_alias[4096];
-static char map_alias_name[16];
+static char data_root[4096], user_root[4096];
 
-static void make_directories(const char *path)
+static int make_directories(const char *path)
 {
+#ifdef _WIN32
     char copy[4096]; size_t i;
     snprintf(copy, sizeof(copy), "%s", path);
     for (i = 3; copy[i]; ++i) {
@@ -22,19 +22,37 @@ static void make_directories(const char *path)
         }
     }
     CreateDirectoryA(copy, NULL);
+    return 0;
+#else
+    std::error_code error;
+    std::filesystem::create_directories(path, error);
+    if (!error)
+        return 0;
+    errno = error.value();
+    return -1;
+#endif
 }
 
-static int absolute_path(const char *path)
+static bool absolute_path(const char *path)
 {
+#ifdef _WIN32
     return path[0] == '/' || path[0] == '\\' || (path[0] && path[1] == ':');
+#else
+    return path[0] == '/';
+#endif
 }
 
-static int within_directory(const char *path, const char *directory)
+static bool within_directory(const char *path, const char *directory)
 {
     size_t length = strlen(directory);
-    if (_strnicmp(path, directory, length)) return 0;
+#ifdef _WIN32
+    if (Bstrncasecmp(path, directory, length)) return 0;
     if (length && (directory[length-1] == '\\' || directory[length-1] == '/')) return 1;
     return path[length] == 0 || path[length] == '\\' || path[length] == '/';
+#else
+    if (strncmp(path, directory, length)) return false;
+    return (length && directory[length-1] == '/') || !path[length] || path[length] == '/';
+#endif
 }
 
 static int join_path(char *output, size_t size, const char *directory, const char *path)
@@ -51,60 +69,70 @@ static int join_path(char *output, size_t size, const char *directory, const cha
 
 static int resolve_path(char *result, size_t size, const char *path, int writing)
 {
-    char candidate[4096], full[4096];
-    DWORD resolved;
+    char candidate[4096];
     if (!path || !path[0]) { errno = EINVAL; return -1; }
     if (absolute_path(path)) {
         if (strlen(path) >= sizeof(candidate)) { errno = ENAMETOOLONG; return -1; }
         strcpy(candidate, path);
     } else if (join_path(candidate, sizeof(candidate), writing ? user_root : data_root, path)) return -1;
-    resolved = GetFullPathNameA(candidate, sizeof(full), full, NULL);
-    if (!resolved || resolved >= sizeof(full)) { errno = ENAMETOOLONG; return -1; }
+    if (!absolutePath(candidate, result, size)) { errno = ENAMETOOLONG; return -1; }
     if (writing) {
-        if (within_directory(full, data_root)) {
+        if (within_directory(result, data_root)) {
             errno = EACCES; return -1;
         }
         if (!absolute_path(path)) {
-            if (!within_directory(full, user_root) || !_stricmp(full, user_root)) {
+#ifdef _WIN32
+            bool const is_root = !Bstrcasecmp(result, user_root);
+#else
+            bool const is_root = !strcmp(result, user_root);
+#endif
+            if (!within_directory(result, user_root) || is_root) {
                 errno = EACCES; return -1;
             }
         }
     }
-    if (strlen(full) >= size) { errno = ENAMETOOLONG; return -1; }
-    strcpy(result, full); return 0;
+    return 0;
 }
 
 const char *ld_read_path(const char *path)
 {
     static char result[4096];
     char overlay[4096];
-    if (map_alias[0] && !_stricmp(path, map_alias_name)) path = map_alias;
+    if (!path || !path[0]) { errno = EINVAL; return NULL; }
     if (!absolute_path(path)) {
         if (join_path(overlay, sizeof(overlay), user_root, path)) return NULL;
-        if (GetFileAttributesA(overlay) != INVALID_FILE_ATTRIBUTES) {
+        if (buildvfs_findcase(overlay, strlen(user_root) + 1)) {
             snprintf(result, sizeof(result), "%s", overlay); return result;
         }
     }
     if (resolve_path(result, sizeof(result), path, 0)) return NULL;
+#ifndef _WIN32
+    // Keep the installed root's spelling and apply the shared loose-file lookup.
+    size_t const rootLength = strlen(data_root);
+    size_t const nameOffset = !absolute_path(path) && strlen(result) > rootLength && within_directory(result, data_root)
+        ? rootLength + (data_root[rootLength - 1] != '/')
+        : size_t(strrchr(result, '/') + 1 - result);
+    buildvfs_findcase(result, nameOffset);
+#endif
     return result;
 }
 
 int ld_open(const char *path, int flags, ...)
 {
     char result[4096]; const char *readpath;
-    int mode = _S_IREAD | _S_IWRITE;
+    int mode = BS_IREAD | BS_IWRITE;
     int writing = flags & (O_CREAT | O_TRUNC | O_APPEND | O_WRONLY);
     if (flags & O_CREAT) {
         va_list ap; va_start(ap, flags); mode = va_arg(ap, int); va_end(ap);
     }
     if (writing) {
         if (resolve_path(result, sizeof(result), path, 1)) return -1;
-        return _open(result, flags | O_BINARY, mode);
+        return Bopen(result, flags | O_BINARY, mode);
     }
     readpath = ld_read_path(path);
     if (!readpath) return -1;
     /* DOS source uses O_RDWR for read-only asset loads. */
-    return _open(readpath, (flags & ~O_RDWR) | O_RDONLY | O_BINARY);
+    return Bopen(readpath, (flags & ~O_RDWR) | O_RDONLY | O_BINARY);
 }
 
 FILE *ld_fopen(const char *path, const char *mode)
@@ -122,28 +150,40 @@ int ld_unlink(const char *path)
 {
     char result[4096];
     if (resolve_path(result, sizeof(result), path, 1)) return -1;
-    return _unlink(result);
+    return unlink(result);
 }
 
-void ld_set_map_alias(const char *path, const char *legacy_name)
+uint32_t processId()
 {
-    if (!path) { map_alias[0] = map_alias_name[0] = 0; return; }
-    if (!legacy_name || strlen(path) >= sizeof(map_alias) ||
-        strlen(legacy_name) >= sizeof(map_alias_name)) ld_fatal("selected map path is too long");
-    strcpy(map_alias, path); strcpy(map_alias_name, legacy_name);
+#ifdef _WIN32
+    return GetCurrentProcessId();
+#else
+    return static_cast<uint32_t>(getpid());
+#endif
+}
+
+bool publishFile(const char *source, const char *destination, bool replace)
+{
+#ifdef _WIN32
+    return MoveFileExA(source, destination, replace ? MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH : 0);
+#else
+    if (replace)
+        return rename(source, destination) == 0;
+    // Publish a completed recording without overwriting an existing one.
+    if (link(source, destination) != 0)
+        return false;
+    unlink(source);
+    return true;
+#endif
 }
 
 int ld_platform_init(const char *data, const char *userdir, int headless)
 {
-    DWORD data_length, user_length;
     ld_headless = headless;
-    data_length = GetFullPathNameA(data, sizeof(data_root), data_root, NULL);
-    user_length = GetFullPathNameA(userdir, sizeof(user_root), user_root, NULL);
-    if (!data_length || data_length >= sizeof(data_root) ||
-        !user_length || user_length >= sizeof(user_root)) { errno = ENAMETOOLONG; return -1; }
+    if (!absolutePath(data, data_root, sizeof(data_root)) ||
+        !absolutePath(userdir, user_root, sizeof(user_root))) { errno = ENAMETOOLONG; return -1; }
     if (within_directory(user_root, data_root)) { errno = EINVAL; return -1; }
-    make_directories(user_root);
-    return 0;
+    return make_directories(user_root);
 }
 
 } // namespace lameduke

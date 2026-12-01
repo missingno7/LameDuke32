@@ -63,8 +63,13 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 const char* AppProperName = "LameMapster32";
 const char* AppTechnicalName = "lamemapster32";
 
+#ifdef _WIN32
 const char* DefaultGameExec = "lameduke32.exe";
 const char* DefaultGameLocalExec = "lameduke32.exe";
+#else
+const char* DefaultGameExec = "lameduke32";
+const char* DefaultGameLocalExec = "./lameduke32";
+#endif
 
 static int EditorTileLimit()
 {

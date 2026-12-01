@@ -704,7 +704,7 @@ int32_t minitext(int32_t x, int32_t y, const unsigned char *t, unsigned char s)
 /* Big-font number. Later Duke: gamenumber(). */
 void gamenumber(int32_t x, int32_t sy, int32_t n, unsigned char s)
 {
-    ltoa(n, tempbuf, 10);
+    Bsprintf(tempbuf, "%" PRId32, n);
     gametext(x, sy - 1, (unsigned char *)tempbuf, s);
 }
 
@@ -1079,7 +1079,7 @@ void genspriteremaps(void)
 /* Small-font number (minitext counterpart of gamenumber). */
 void numtext(int32_t x, int32_t sy, int32_t n, unsigned char s)
 {
-    ltoa(n, tempbuf, 10);
+    Bsprintf(tempbuf, "%" PRId32, n);
     minitext(x, sy, (unsigned char *)tempbuf, s);
 }
 
@@ -1088,7 +1088,7 @@ void numtext_fixed(int32_t x, int32_t y, int32_t n, unsigned char s)
 {
     short i, offset;
 
-    ltoa(n, tempbuf, 10);
+    Bsprintf(tempbuf, "%" PRId32, n);
     i = strlen(tempbuf);
     offset = 0;
     while (i != 0) {
@@ -1176,7 +1176,7 @@ void ld_view_capture_camera(int32_t x, int32_t y, int32_t z, short angle, short 
     /* The 1:1 rotation also used the destination ART tile historically. */
     ld_overlay_draw rotate;
     ld_render_capture_overlay(&rotate, 1);
-    rotatesprite(47L << 16, 47L << 16, 1L << 16, 0, tile);
+    rotatesprite(47 << 16, 47 << 16, 1 << 16, 0, tile);
     ld_render_end_overlay();
     ld_render_set_window(view_frame.reference);
 }
@@ -2172,7 +2172,7 @@ void read_userdefs(void)
 void write_userdefs(void)
 {
     char temp[64];
-    snprintf(temp, sizeof(temp), "%s.%lu.tmp", userdefs_filename, (unsigned long)GetCurrentProcessId());
+    snprintf(temp, sizeof(temp), "%s.%" PRIu32 ".tmp", userdefs_filename, processId());
     auto *file = ld_fopen(temp, "wb");
     if (file)
     {
@@ -2183,7 +2183,7 @@ void write_userdefs(void)
         char source[4096], destination[4096];
         snprintf(source, sizeof(source), "%s/%s", CONFIG_UserDirectory(), temp);
         snprintf(destination, sizeof(destination), "%s/%s", CONFIG_UserDirectory(), userdefs_filename);
-        if (written && closed && MoveFileExA(source, destination, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        if (written && closed && publishFile(source, destination, true))
             return;
         ld_unlink(temp);
     }
