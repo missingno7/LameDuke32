@@ -45,7 +45,7 @@ is removed. The Windows file resolver remains scheduled for the VFS cutover.
 | CON actor roots, interpreter cursor and compiler write pointers | Retired. Actor roots, compiler destinations and fixups, and the interpreter cursor use checked script IDs. Compiler label scratch stores IDs for references. |
 | Process-address CON bytecode words and actor cells | Retired. `int32_t` words/cells hold historical values projected at the fixed original script base `0x0026B6C8`; identity is the provenance tag; dereferences resolve tags only. |
 | `paths_win32.c`, CRT asset macros and map alias | Retired from production. The test oracle uses these for isolated asset overlays, map validation and live fixtures. |
-| Pointer-bearing records and trace export | Retired for Windows: host addresses use `intptr_t`/typed pointers, and LDC0001 canonical traces are identical on x86 and x64 for all 83 recordings in both profiles. The shared module uses fixed-width gameplay and v5 wire types; the Linux LP64 replay gate is pending. |
+| Pointer-bearing records and trace export | Retired for Windows: host addresses use `intptr_t`/typed pointers, and LDC0001 canonical traces are identical on x86 and x64 for all 83 recordings in both profiles. Retired for Linux: the shared module uses fixed-width gameplay and v5 wire types, and the Linux x86-64 build reproduces all 83 canonical traces byte for byte. |
 | Actor historical-long binding and untyped-restore hook | Retired with typed actor storage and the raw save path. Explicit store/copy/update semantics remain; no inferred-reference fallback. |
 | Raw native saves | Retired. Versioned native save v1 (`.LDS`, content identities, CRC, transactional load) is the only save path; DOS import remains deferred. |
 | Packed legacy settings | Remain until a single-owner settings model replaces them; no second persistent format. |
@@ -471,14 +471,16 @@ oracle:
    headless replay and exports, map checks, and explicit live test entry.
    The production module owns the shared v5 wire definitions. Product,
    default and distribution builds use the shared-engine module.
-9. **Linux.** Portability changes implemented for the shared SDL2 game and
-   editor, including loose-file case lookup and the Linux profile and save
-   paths. The Windows regression run passed 83/83 byte-exact canonical comparisons,
-   8/8 Classic presentation comparisons and 29/29 shipped v5 map round trips.
-   WSL returned `Wsl/Service/E_ACCESSDENIED` before Ubuntu started. Linux
-   builds, link checks, 83 canonical comparisons, 8 Classic presentation
-   comparisons, the smoke runs and editor round trips are pending.
-   See the [repeatable Linux checks](../../tools/lameduke/README.md#linux-validation-from-windows).
+9. **Linux.** *Done (2026-12-01).* Native Linux builds of `lameduke32` and
+   `lamemapster32` (GCC 15.2, SDL2, no-startwin path) under WSL2 Ubuntu.
+   The shared SDL window icon is now linked on every SDL platform, as in the
+   other ports. Validation against the Windows build of the same revision:
+   83/83 LDC0001 canonical traces and schedules byte-identical, 8/8 Classic
+   LDP presentation traces byte-identical, 2/2 v4 and 29/29 v5 map round
+   trips plus the extras and guard fixtures with the Linux editor, a
+   headless presentation export, and windowed Classic and Polymost smoke
+   runs under WSLg. See the
+   [repeatable Linux checks](../../tools/lameduke/README.md#linux-validation-from-windows).
 
 ### Historical engine compatibility (non-blocking, requested 2026-12-01)
 

@@ -1306,9 +1306,13 @@ lameduke_game_objs := \
 
 ifeq ($(PLATFORM),WINDOWS)
     lameduke_game_ldflags := -Wl,--subsystem,console
-    lameduke_game_rsrc_objs := gameres.rc game_icon.c
-    lameduke_editor_rsrc_objs := buildres.rc build_icon.c
+    lameduke_game_rsrc_objs := gameres.rc
+    lameduke_editor_rsrc_objs := buildres.rc
     lameduke_game_objs += startwin.game.cpp
+endif
+ifeq ($(RENDERTYPE),SDL)
+    lameduke_game_rsrc_objs += game_icon.c
+    lameduke_editor_rsrc_objs += build_icon.c
 endif
 ifneq (,$(filter $(lameduke_goals),$(MAKECMDGOALS)))
     ifeq (,$(filter $(PLATFORM)/$(RENDERTYPE)/$(SDL_TARGET),WINDOWS/SDL/2 LINUX/SDL/2))

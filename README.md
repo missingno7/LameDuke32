@@ -128,8 +128,8 @@ edits, and undo and redo restore the historical fields with the geometry.
 On Ubuntu, run these commands from the root of a Linux checkout.
 
 ```sh
-sudo -n apt-get update
-sudo -n apt-get install build-essential pkg-config git python3 \
+sudo apt-get update
+sudo apt-get install build-essential pkg-config git python3 \
     libsdl2-dev libgl-dev libasound2-dev libflac-dev libvpx-dev
 make -j"$(nproc)" lameduke lamemapster32
 ./lameduke32 --data /path/to/lameduke --windowed --classic
@@ -147,7 +147,7 @@ To link-check the other NBlood ports with their GTK startup windows, install
 `libgtk2.0-dev` and use a separate object directory.
 
 ```sh
-sudo -n apt-get install libgtk2.0-dev
+sudo apt-get install libgtk2.0-dev
 make -j"$(nproc)" duke3d rr exhumed blood obj=obj/linux-nblood
 ```
 
