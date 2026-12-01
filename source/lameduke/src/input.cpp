@@ -26,6 +26,7 @@ extern player_struct ps[];
 
 int32_t user_defs::mouseaiming = 0;
 int32_t user_defs::mouseflip = 1;
+int32_t user_defs::auto_run = 0;
 int32_t MouseBias;
 int32_t aimmode = 1;
 
@@ -33,7 +34,7 @@ namespace
 {
 constexpr struct { GameFunction function; uint32_t bit; } commands[] = {
     {gamefunc_Jump, SB_JUMP}, {gamefunc_Crouch, SB_CROUCH},
-    {gamefunc_Fire, SB_FIRE}, {gamefunc_Open, SB_OPEN}, {gamefunc_Run, SB_RUN},
+    {gamefunc_Fire, SB_FIRE}, {gamefunc_Open, SB_OPEN},
     {gamefunc_Look_Left, SB_LOOK_LEFT}, {gamefunc_Look_Right, SB_LOOK_RIGHT},
     {gamefunc_Weapon_1, SB_WEAPON_1}, {gamefunc_Weapon_2, SB_WEAPON_2},
     {gamefunc_Weapon_3, SB_WEAPON_3}, {gamefunc_Weapon_4, SB_WEAPON_4},
@@ -56,6 +57,8 @@ int64_t cursorRemainderX, cursorRemainderY;
 bool movementActive;
 bool keysDown[NUMKEYS];
 uint64_t deviceMovement;
+uint32_t runQuoteTime;
+const char *runQuote;
 
 bool mappedKeyDown(GameFunction function)
 {
@@ -298,6 +301,19 @@ static int legacyMouseAxis(int axis)
     return (Blrintf(axis / defaultGain) * (ud.mouse_sensitivity + 129)) >> 7;
 }
 
+static bool effectiveRun()
+{
+    return bool(BUTTON(gamefunc_Run)) != bool(ud.auto_run);
+}
+
+void ld_input_draw_run_quote()
+{
+    if (runQuote && uint32_t(totalclock) - runQuoteTime >= 2 * LD_CLOCK_HZ)
+        runQuote = nullptr;
+    if (runQuote)
+        minitext(8, 151, reinterpret_cast<const unsigned char *>(runQuote), 0);
+}
+
 // Inspect the same relative motion MACT will consume at the next game update.
 MouseViewInput ld_input_preview_mouse()
 {
@@ -309,7 +325,7 @@ MouseViewInput ld_input_preview_mouse()
     if (ld_input_mouse_aiming())
         return mouseViewMotion(pending.mousex, pending.mousey);
     int const turn = commandByte(angvel + legacyMouseAxis(pending.mousex)) - commandByte(angvel);
-    int const tics = BUTTON(gamefunc_Run) && !BUTTON(gamefunc_Crouch) ? 2 * LD_LIVE_TICS : LD_LIVE_TICS;
+    int const tics = effectiveRun() && !BUTTON(gamefunc_Crouch) ? 2 * LD_LIVE_TICS : LD_LIVE_TICS;
     return {turn * tics * fix16_one / 24, 0};
 }
 
@@ -326,6 +342,13 @@ void ld_input_sample(short player)
         syncvel[player] = syncsvel[player] = syncangvel[player] = 0;
         angvel = svel = 0;
         return;
+    }
+
+    if (ld_input_take_action(gamefunc_AutoRun))
+    {
+        ud.auto_run = !ud.auto_run;
+        runQuote = ud.auto_run ? "Run mode ON" : "Run mode OFF";
+        runQuoteTime = totalclock;
     }
 
     int mouseX = axes.mousex, mouseY = axes.mousey;
@@ -345,7 +368,7 @@ void ld_input_sample(short player)
 
     mouseView[player] = aiming ? mouseViewMotion(mouseX, mouseY) : MouseViewInput{};
 
-    uint32_t bits = 0;
+    uint32_t bits = effectiveRun() ? SB_RUN : 0;
     for (auto const &command : commands)
         if (BUTTON(command.function))
             bits |= command.bit;

@@ -401,7 +401,8 @@ def main():
                    "--args", str(exe.resolve()), "--data", str(assets), "--userdir", str(profile)]
         if port:
             settings = profile / "startup.cfg"
-            settings.write_text("ld_keys_classic\nwarp 1 1 2\n", encoding="ascii")
+            # Match the reference's Shift-to-run input for the command comparisons.
+            settings.write_text("ld_keys_classic\ncl_autorun 0\nwarp 1 1 2\n", encoding="ascii")
             command += ["--no-setup", "--windowed", "--classic", "--exec", str(settings)]
         else:
             command += ["--live-test", "--load-map", str(assets / "L1.MAP")]

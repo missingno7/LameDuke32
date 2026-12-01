@@ -54,6 +54,7 @@ int32_t m_mouselastactivity = -M_MOUSETIMEOUT;
 int32_t m_mousewake_watchpoint, m_menuchange_watchpoint;
 static uint32_t menuStart, menuClock;
 static int32_t menuShade;
+static int32_t menuWheel;
 static bool menuMouse, mousePressed, mouseReturn, clickPending, pagePending;
 
 static MenuFont_t MF_Redfont = { { 5<<16, 16<<16 }, {}, 65536, 8<<16, 0, 0, 65536, 65536, 0, 0, 4, 12, 0, 0, 0, 0, 0, 0, 0 };
@@ -125,6 +126,7 @@ MAKE_MENULINK(OPTIONS_BACK, "Back", MF_Redfont, MEF_Main, MENU_MAIN);
 
 static const char *MEOSN_OffOn[] = { "Off", "On" };
 static MenuOptionSet_t MEOS_OffOn = MAKE_MENUOPTIONSET(MEOSN_OffOn, nullptr, 2, 2);
+MAKE_MENUOPTION(OPTIONS_AUTORUN, "Always run", MEOS_OffOn, &user_defs::auto_run);
 
 static char resolutionNames[MAXVALIDMODES + 1][24];
 static const char *MEOSN_RESOLUTION[MAXVALIDMODES + 1];
@@ -227,7 +229,8 @@ static MenuEntry_t *MEL_MAIN_INGAME[] = { &ME_PAUSE_RETURN, &ME_PAUSE_HELP, &ME_
 static MenuEntry_t *MEL_EPISODE[] = { &ME_EPISODE1, &ME_EPISODE2, &ME_EPISODE3, &ME_EPISODE4, &ME_EPISODE_BACK, &ME_EPISODE_USERMAP };
 static MenuEntry_t *MEL_SKILL[] = { &ME_SKILL1, &ME_SKILL2, &ME_SKILL3, &ME_SKILL4, &ME_SKILL_BACK };
 static MenuEntry_t *MEL_HELP[] = { &ME_HELP_BACK, &ME_HELP_ORDERING };
-static MenuEntry_t *MEL_OPTIONS[] = { &ME_OPTIONS_VIDEO, &ME_OPTIONS_SOUND, &ME_OPTIONS_MOUSE, &ME_OPTIONS_CONTROLLER, &ME_OPTIONS_KEYS, &ME_OPTIONS_BACK };
+static MenuEntry_t *MEL_OPTIONS[] = { &ME_OPTIONS_VIDEO, &ME_OPTIONS_SOUND, &ME_OPTIONS_MOUSE, &ME_OPTIONS_CONTROLLER,
+                                    &ME_OPTIONS_KEYS, &ME_OPTIONS_AUTORUN, &ME_OPTIONS_BACK };
 static MenuEntry_t *MEL_VIDEOSETUP[] = { &ME_VIDEOSETUP_RESOLUTION, &ME_VIDEOSETUP_RENDERER, &ME_VIDEOSETUP_FULLSCREEN, &ME_VIDEOSETUP_VSYNC, &ME_VIDEOSETUP_FRAMELIMIT, &ME_VIDEOSETUP_APPLY };
 static MenuEntry_t *MEL_SOUND[] = { &ME_SOUND_FXVOLUME, &ME_SOUND_MUSICVOLUME, &ME_SOUND_MIDIDEVICE, &ME_SOUND_MUSIC };
 static MenuEntry_t *MEL_MOUSESETUP[] = { &ME_MOUSESETUP_SENS, &ME_MOUSESETUP_AIMING, &ME_MOUSESETUP_INVERT, &ME_MOUSESETUP_AIMTYPE };
@@ -1138,8 +1141,15 @@ static bool Menu_RunInput_MouseReturn()
 static bool I_AdvanceTrigger() { return ld_menu_take_key(MenuKey::Accept); }
 static bool I_ReturnTrigger() { return ld_menu_take_key(MenuKey::Back); }
 static bool I_EscapeTrigger() { return ld_menu_take_key(MenuKey::Back); }
-static bool I_MenuUp() { return ld_menu_take_key(MenuKey::Up); }
-static bool I_MenuDown() { return ld_menu_take_key(MenuKey::Down); }
+static bool Menu_TakeWheel(int32_t button)
+{
+    bool const pressed = (menuWheel & button) != 0;
+    menuWheel &= ~button;
+    return pressed;
+}
+
+static bool I_MenuUp() { return ld_menu_take_key(MenuKey::Up) || Menu_TakeWheel(M_WHEELUP); }
+static bool I_MenuDown() { return ld_menu_take_key(MenuKey::Down) || Menu_TakeWheel(M_WHEELDOWN); }
 static bool I_MenuLeft() { return ld_menu_take_key(MenuKey::Left); }
 static bool I_MenuRight() { return ld_menu_take_key(MenuKey::Right); }
 static bool I_SliderLeft() { return I_MenuLeft(); }
@@ -2757,6 +2767,20 @@ static void Menu_RunInput(Menu_t *cm)
     }
 }
 
+void Menu_PollWheel(bool active)
+{
+    if (!active)
+    {
+        menuWheel = 0;
+        return;
+    }
+
+    // SDL can clear these pulses on a subsequent event pump before the next menu frame.
+    constexpr int32_t wheel = M_WHEELUP | M_WHEELDOWN;
+    menuWheel |= MOUSE_GetButtons() & wheel;
+    MOUSE_ClearButton(wheel);
+}
+
 // This function MUST NOT RECURSE. That is why Menu_Run is separate.
 void M_DisplayMenus(uint32_t now)
 {
@@ -2853,6 +2877,7 @@ void M_DisplayMenus(uint32_t now)
         mousePressed = false;
     m_mousewake_watchpoint = 0;
     m_menuchange_watchpoint = 0;
+    menuWheel = 0;
 }
 
 void Menu_Open(uint8_t playerID)

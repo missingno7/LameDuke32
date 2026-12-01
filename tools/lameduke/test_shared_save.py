@@ -1,4 +1,4 @@
-"""Verify module save continuation and v2 compatibility across processes."""
+"""Verify module save continuation, detached sprites and v2 compatibility across processes."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import struct
 import subprocess
@@ -16,6 +17,31 @@ from test_native_save import change_word, checksum, compare, controls
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = ROOT / "source/lameduke/tests/savegame_fixture.cpp"
 SLOT = "game0000.lds"
+
+SECTOR_HEADS_OFFSET = struct.calcsize(
+    "<36x"                        # LDS header
+    "hh"                          # WORLD_FIELDS
+    "hhiiB"                       # LIVE_FIELDS
+    "iB"                          # RNG_FIELDS
+    "IhiiiIBhhhhhihhIhhBBiiiii"    # SESSION_FIELDS
+)
+LIST_HEAD_BYTES = 2 * (1024 + 1)
+SPRITE_LINK_BYTES = 2 * 4096
+SECTOR_PREV_OFFSET = SECTOR_HEADS_OFFSET + 2 * LIST_HEAD_BYTES
+SECTOR_NEXT_OFFSET = SECTOR_PREV_OFFSET + 2 * SPRITE_LINK_BYTES
+
+
+def detached_controls(slot, head, tail):
+    def replace_link(offset, sprite, value):
+        edited = bytearray(slot)
+        struct.pack_into("<h", edited, offset + 2 * sprite, value)
+        return checksum(edited)
+
+    return {
+        "detached-two-heads": replace_link(SECTOR_PREV_OFFSET, tail, -1),
+        "detached-no-head": replace_link(SECTOR_PREV_OFFSET, head, tail),
+        "detached-cycle": replace_link(SECTOR_NEXT_OFFSET, tail, head),
+    }
 
 
 def build_fixture(log: Path, port: str, output: Path):
@@ -78,6 +104,7 @@ def main():
         (profile / f"{argv[0]}.log").write_bytes(result.stdout + result.stderr)
         if result.returncode:
             raise RuntimeError(result.stdout.decode(errors="replace") + result.stderr.decode(errors="replace"))
+        return result.stdout.decode(errors="replace")
 
     profile = output / "profile"
     run(writer, profile, "save")
@@ -99,10 +126,22 @@ def main():
     run(reader, old, "load")
     assert [compare(profile / f"save-{i:03}.lds", old / f"load-{i:03}.lds") for i in range(41)] == frames
 
+    detached = output / "detached"
+    witness = run(writer, detached, "detached-save")
+    head, tail = map(int, re.search(r"Detached tracers (\d+) (\d+)", witness).groups())
+    run(reader, detached, "detached-load")
+    detached_trace = compare(detached / "detached-before.ldc", detached / "detached-after.ldc")
+    detached_slot = (detached / SLOT).read_bytes()
+    assert struct.unpack_from("<I", detached_slot, 8)[0] == 3
+    assert struct.unpack_from("<h", detached_slot, SECTOR_PREV_OFFSET + tail * 2)[0] == head
+    assert struct.unpack_from("<h", detached_slot, SECTOR_NEXT_OFFSET + head * 2)[0] == tail
+
     rejections = {}
     cases = controls(v2_slot)
     cases["thumbnail-flag"] = (checksum(slot[:-5] + b"\x02" + slot[-4:]), "Invalid save thumbnail flag")
     cases["thumbnail-truncated"] = (checksum(slot[:-5] + b"\x01" + slot[-4:]), "Truncated save state")
+    cases.update({name: (data, "Invalid save sprite sector list")
+                  for name, data in detached_controls(detached_slot, head, tail).items()})
     for case, (data, error) in cases.items():
         negative = output / case
         negative.mkdir()
@@ -130,8 +169,10 @@ def main():
     for path in output.glob("*/*-???.lds"):
         path.unlink()
     receipt = output / "receipt.json"
-    receipt.write_text(json.dumps({"continuation": frames, "rejections": rejections, "audio": audio}, indent=2) + "\n")
+    receipt.write_text(json.dumps({"continuation": frames, "detached_canonical": detached_trace,
+                                   "rejections": rejections, "audio": audio}, indent=2) + "\n")
     print(f"V2 and v3 save checkpoints and 40 continued steps are identical. {len(rejections)} rejections preserved state.")
+    print("Detached tracer canonical state matched before save, after load and after the tracer update.")
     print(receipt)
 
 

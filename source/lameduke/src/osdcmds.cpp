@@ -394,6 +394,7 @@ void registerosdcommands(void)
     OSD_SetParameters(0, 0, 0, 0, 0, 0, "^10", "^11", "^12", 0);
     static osdcvardata_t cvars_game[] =
     {
+        { "cl_autorun", "enable/disable autorun", (void *)&ud.auto_run, CVAR_BOOL, 0, 1 },
         { "r_interpolate", "interpolate the game view between simulation updates", (void *)&r_interpolate, CVAR_BOOL, 0, 1 },
         { "in_joystick","enables input from the joystick if it is present",(void *)&gSetup.usejoystick, CVAR_BOOL|CVAR_FUNCPTR|CVAR_NOSAVE, 0, 1 },
         { "in_mouse","enables input from the mouse if it is present",(void *)&gSetup.usemouse, CVAR_BOOL|CVAR_FUNCPTR|CVAR_NOSAVE, 0, 1 },

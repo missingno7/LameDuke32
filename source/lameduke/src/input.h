@@ -35,6 +35,7 @@ fix16_t ld_player_preview_pitch(short player, fix16_t pitchDelta);
 void ld_reset_mouse_view();
 void ld_input_local_keys(bool inGame);
 bool ld_input_take_action(GameFunction function);
+void ld_input_draw_run_quote();
 
 enum class MenuKey { Up, Down, Left, Right, PageUp, PageDown, Accept, Back, Quit };
 bool ld_menu_take_key(MenuKey key);

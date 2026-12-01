@@ -394,7 +394,7 @@ void restoreV5Sidecars(const v5_sectortype *sectors, const v5_walltype *walls)
         ld_v5_encode_sector(legacySectorTail, &sectors[LD_MAXSECTORS - 1]);
     else
         memset(legacySectorTail, 0, sizeof(legacySectorTail));
-    detachedTailTouched = false;
+    detachedTailTouched = headspritesect_19941230(-1) >= 0;
     detachedTailRealPrev = prevspritesect[kHistoricalDetachedTail];
 }
 

@@ -43,6 +43,10 @@ extern ld_quote_source user_quote_source;
 extern short user_quote_time;
 extern unsigned char typemessage[80], typemessageleng;
 
+bool canonicalOpen(const char *path, uint32_t count);
+bool canonicalStep(uint32_t cursor, const uint8_t input[8]);
+bool canonicalClose();
+
 namespace
 {
 constexpr int checkpoint = 24;
@@ -111,6 +115,66 @@ void checkCheckpoint()
             "Expected the checkpoint song and quote IDs");
 }
 
+void runDetachedFixture(bool writing)
+{
+    constexpr int laserSite = 214;
+    newgame(0, 0, 1);
+    enterlevel(MODE_GAME);
+    require(headspritesect_19941230(-1) == -1, "The fixture must start with an empty detached list");
+    if (writing)
+    {
+        auto const player = ps[0];
+        // Just inside E1L1's east wall. Facing east puts the pistol muzzle
+        // across the wall while the player and ray start sector are valid.
+        ps[0].posx = 35824;
+        ps[0].posy = 26500;
+        ps[0].ang = 16;
+        ps[0].horiz = 100;
+        ps[0].weapon_pos = 6;
+        require(inside(ps[0].posx, ps[0].posy, ps[0].cursectnum) > 0, "Invalid tracer fixture position");
+        spawn_pistol_tracer(0);
+        ++ps[0].posy;
+        spawn_pistol_tracer(0);
+        ps[0] = player;
+    }
+    else
+    {
+        ld_savegame_metadata metadata{};
+        require(ld_savegame_slot_metadata(0, &metadata) == LD_SLOT_VALID, "Detached tracer slot is invalid");
+        loadplayer(0);
+        require(!*ld_savegame_error(), ld_savegame_error());
+    }
+
+    int const head = headspritesect_19941230(-1);
+    require(head >= 0 && sprite[head].picnum == laserSite && sprite[head].sectnum == -1 &&
+            sprite[head].statnum == STAT_MISC && prevspritesect[head] == -1, "Missing detached tracer head");
+    int const tail = nextspritesect[head];
+    require(tail >= 0 && sprite[tail].picnum == laserSite && sprite[tail].sectnum == -1 &&
+            sprite[tail].statnum == STAT_MISC && prevspritesect[tail] == head && nextspritesect[tail] == -1,
+            "Missing detached tracer tail");
+    printf("Detached tracers %d %d\n", head, tail);
+
+    std::string const path = std::string(CONFIG_UserDirectory()) +
+        (writing ? "/detached-before.ldc" : "/detached-after.ldc");
+    uint8_t const input[8] = {};
+    require(canonicalOpen(path.c_str(), 2) && canonicalStep(0, input), "Cannot capture detached tracer state");
+    if (writing)
+    {
+        saveplayer(0);
+        require(!*ld_savegame_error(), ld_savegame_error());
+    }
+    else
+    {
+        // Exercise the first update after a load without a preceding trace projection.
+        loadplayer(0);
+        require(!*ld_savegame_error(), ld_savegame_error());
+    }
+    moveexplosions();
+    require(headspritesect_19941230(-1) == -1 && sprite[head].sectnum == MAXSECTORS &&
+            sprite[tail].sectnum == MAXSECTORS, "The tracer update did not retire both detached sprites");
+    require(canonicalStep(1, input) && canonicalClose(), "Cannot capture retired tracer state");
+}
+
 int runAudioFixture(bool expectDevice)
 {
     gSetup.effects = 1;
@@ -152,20 +216,30 @@ int runAudioFixture(bool expectDevice)
 
 int runSaveFixture(int argc, char const *const *argv)
 {
-    require(argc >= 4, "usage: savegame-fixture ASSETS PROFILE save|load|reject [diagnostic]");
+    require(argc >= 4, "usage: savegame-fixture ASSETS PROFILE save|load|detached-save|detached-load|reject [diagnostic]");
     require(CONFIG_SetUserDirectory(argv[2]), "Cannot resolve the profile");
     const char *operation = argv[3];
     bool const audio = !strcmp(operation, "audio") || !strcmp(operation, "audio-unavailable");
     require(ld_platform_init(argv[1], CONFIG_UserDirectory(), !audio) == 0, "Cannot initialize profile");
-    if (audio)
-        CONFIG_ApplyGameSettings();
     SDL_SetHintWithPriority(SDL_HINT_VIDEODRIVER, "dummy", SDL_HINT_OVERRIDE);
+    if (audio)
+    {
+        CONFIG_ReadSetup();
+        CONFIG_ApplyGameSettings();
+    }
     require(initializeContent(argv[1], CONFIG_UserDirectory()), "Cannot initialize Build content");
     require(videoSetGameMode(0, 640, 480, 8, 1) == 0, "Cannot initialize dummy video");
     require(ld_game_init() == 0, "Cannot initialize LameDuke");
     ud.debug = 1;
     if (audio)
         return runAudioFixture(!strcmp(operation, "audio"));
+
+    if (!strcmp(operation, "detached-save") || !strcmp(operation, "detached-load"))
+    {
+        runDetachedFixture(!strcmp(operation, "detached-save"));
+        engineUnInit();
+        return 0;
+    }
 
     if (!strcmp(operation, "save"))
     {
