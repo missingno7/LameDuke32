@@ -153,7 +153,6 @@ MAKE_MENUOPTION(VIDEOSETUP_RENDERER, "Renderer", MEOS_RENDERER, &newDepth);
 MAKE_MENUOPTION(VIDEOSETUP_FULLSCREEN, "Fullscreen", MEOS_OffOn, &newFullscreen);
 MAKE_MENUOPTION(VIDEOSETUP_VSYNC, "VSync", MEOS_VSYNC, &vsync);
 MAKE_MENUOPTION(VIDEOSETUP_FRAMELIMIT, "Frame Rate Limit", MEOS_FRAMELIMIT, &r_maxfps);
-MAKE_MENURANGE(VIDEOSETUP_OSDSCALE, "Console Text Size", &osdscale, 1.f, 4.f, 13, RangeFloat, DisplayTypeInteger);
 MAKE_MENULINK(VIDEOSETUP_APPLY, "Apply Changes", MF_Minifont, MEF_Link, MENU_NULL);
 
 static const char *MEOSN_MIDI[] = { "Automatic", "OPL3", "Windows MIDI", "SoundFont" };
@@ -229,7 +228,7 @@ static MenuEntry_t *MEL_EPISODE[] = { &ME_EPISODE1, &ME_EPISODE2, &ME_EPISODE3, 
 static MenuEntry_t *MEL_SKILL[] = { &ME_SKILL1, &ME_SKILL2, &ME_SKILL3, &ME_SKILL4, &ME_SKILL_BACK };
 static MenuEntry_t *MEL_HELP[] = { &ME_HELP_BACK, &ME_HELP_ORDERING };
 static MenuEntry_t *MEL_OPTIONS[] = { &ME_OPTIONS_VIDEO, &ME_OPTIONS_SOUND, &ME_OPTIONS_MOUSE, &ME_OPTIONS_CONTROLLER, &ME_OPTIONS_KEYS, &ME_OPTIONS_BACK };
-static MenuEntry_t *MEL_VIDEOSETUP[] = { &ME_VIDEOSETUP_RESOLUTION, &ME_VIDEOSETUP_RENDERER, &ME_VIDEOSETUP_FULLSCREEN, &ME_VIDEOSETUP_VSYNC, &ME_VIDEOSETUP_FRAMELIMIT, &ME_VIDEOSETUP_OSDSCALE, &ME_VIDEOSETUP_APPLY };
+static MenuEntry_t *MEL_VIDEOSETUP[] = { &ME_VIDEOSETUP_RESOLUTION, &ME_VIDEOSETUP_RENDERER, &ME_VIDEOSETUP_FULLSCREEN, &ME_VIDEOSETUP_VSYNC, &ME_VIDEOSETUP_FRAMELIMIT, &ME_VIDEOSETUP_APPLY };
 static MenuEntry_t *MEL_SOUND[] = { &ME_SOUND_FXVOLUME, &ME_SOUND_MUSICVOLUME, &ME_SOUND_MIDIDEVICE, &ME_SOUND_MUSIC };
 static MenuEntry_t *MEL_MOUSESETUP[] = { &ME_MOUSESETUP_SENS, &ME_MOUSESETUP_AIMING, &ME_MOUSESETUP_INVERT, &ME_MOUSESETUP_AIMTYPE };
 static MenuEntry_t *MEL_KEYBOARDSETUP[] = { &ME_KEYBOARDSETUP_KEYS, &ME_KEYBOARDSETUP_DEFAULT, &ME_KEYBOARDSETUP_CLASSIC };
@@ -2275,9 +2274,8 @@ static void Menu_RunInput_EntryRangeInt32_Movement(MenuEntry_t *entry, MenuRange
 
 static void Menu_RunInput_EntryRangeFloat_MovementVerify(MenuEntry_t *entry, MenuRangeFloat_t *object, float newValue)
 {
+    UNREFERENCED_PARAMETER(entry);
     *object->variable = newValue;
-    if (entry == &ME_VIDEOSETUP_OSDSCALE)
-        ld_osd_resize();
 }
 
 static void Menu_RunInput_EntryRangeFloat_MovementArbitrary(MenuEntry_t *entry, MenuRangeFloat_t *object, float newValue)

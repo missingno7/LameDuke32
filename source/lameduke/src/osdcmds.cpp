@@ -38,51 +38,8 @@ extern user_defs ud;
 extern player_struct ps[];
 extern const char *userMapFile;
 
-float osdscale = 1.f;
-
 namespace
 {
-constexpr int kConsoleWidth = 8, kConsoleHeight = 12;
-
-int consoleScale(int value)
-{
-    return Blrintf(value * osdscale);
-}
-
-void consoleChar(int x, int y, char ch, int shade, int pal)
-{
-    if (ch <= ' ' || ch > '~')
-        return;
-    int const tile = 991 + ch;
-    int const descender = ch >= 'a' && ch <= 'z' ? 2 : 0;
-    rotatesprite_fs(consoleScale((4 + x * kConsoleWidth) * 65536),
-                    consoleScale((y * kConsoleHeight + descender) * 65536),
-                    consoleScale(65536), 0, tile, shade, pal, 8 | 16);
-}
-
-void consoleString(int x, int y, const char *text, int len, int shade, int pal)
-{
-    for (int i = 0; i < len; ++i)
-    {
-        OSD_GetShadePal(text + i, &shade, &pal);
-        consoleChar(x + i, y, text[i], shade, pal);
-    }
-}
-
-void consoleCursor(int x, int y, int type, int lastkeypress)
-{
-    if (!((BGetTime() - lastkeypress) & 0x40))
-        consoleChar(x, y, type ? '#' : '_', 0, 0);
-}
-
-int consoleColumns(int width) { return max(1, int(width / (kConsoleWidth * osdscale)) - 1); }
-int consoleRows(int height) { return max(3, int(height / (kConsoleHeight * osdscale))); }
-
-void consoleBackground(int cols, int rows)
-{
-    COMMON_clearbackground(cols, (consoleScale((rows + 1) * kConsoleHeight) - 1) / 8);
-}
-
 bool parseNumber(const char *text, int minimum, int maximum, int &value)
 {
     char *end;
@@ -411,8 +368,6 @@ static int osdcmd_cvar_set_game(osdcmdptr_t parm)
     {
         CONTROL_JoystickEnabled = (gSetup.usejoystick && CONTROL_JoyPresent);
     }
-    else if (!Bstrcasecmp(parm->name, "osdscale"))
-        ld_osd_resize();
     else if (!Bstrcasecmp(parm->name, "snd_fxvolume") || !Bstrcasecmp(parm->name, "mus_volume"))
     {
         ud.sound_volume = gSetup.effectsVolume;
@@ -430,20 +385,6 @@ void GAME_clearbackground(int numcols, int numrows)
     COMMON_clearbackground(numcols, numrows);
 }
 
-void ld_osd_configure()
-{
-    int const textMode = OSD_GetTextMode();
-    OSD_SetFunctions(consoleChar, consoleString, consoleCursor, consoleColumns, consoleRows,
-                     consoleBackground, BGetTime, nullptr);
-    OSD_SetTextMode(textMode);
-}
-
-void ld_osd_resize()
-{
-    if (in3dmode())
-        OSD_ResizeDisplay(xdim, ydim);
-}
-
 void registerosdcommands(void)
 {
     ld_demo_register_commands();
@@ -453,7 +394,6 @@ void registerosdcommands(void)
     OSD_SetParameters(0, 0, 0, 0, 0, 0, "^10", "^11", "^12", 0);
     static osdcvardata_t cvars_game[] =
     {
-        { "osdscale", "console text size", (void *)&osdscale, CVAR_FLOAT|CVAR_FUNCPTR, 1, 4 },
         { "r_interpolate", "interpolate the game view between simulation updates", (void *)&r_interpolate, CVAR_BOOL, 0, 1 },
         { "in_joystick","enables input from the joystick if it is present",(void *)&gSetup.usejoystick, CVAR_BOOL|CVAR_FUNCPTR|CVAR_NOSAVE, 0, 1 },
         { "in_mouse","enables input from the mouse if it is present",(void *)&gSetup.usemouse, CVAR_BOOL|CVAR_FUNCPTR|CVAR_NOSAVE, 0, 1 },

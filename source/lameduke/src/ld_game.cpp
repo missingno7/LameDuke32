@@ -85,8 +85,6 @@ int ld_game_init(void)
     option[4] = option[5] = 0;
     initmultiplayers(0, 0);
     loadpics(ld_tiles_file);
-    if (!ld_headless)
-        ld_osd_configure();
     initlava();
     genspriteremaps();
     ld_audio_init(ld_sound_enabled);
