@@ -172,7 +172,7 @@ def main():
     receipt.write_text(json.dumps({"continuation": frames, "detached_canonical": detached_trace,
                                    "rejections": rejections, "audio": audio}, indent=2) + "\n")
     print(f"V2 and v3 save checkpoints and 40 continued steps are identical. {len(rejections)} rejections preserved state.")
-    print("Detached tracer canonical state matched before save, after load and after the tracer update.")
+    print("Detached tracer canonical state matched on manual, quick and automatic slots and after the tracer update.")
     print(receipt)
 
 

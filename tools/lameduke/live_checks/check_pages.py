@@ -14,9 +14,10 @@ import sys
 
 MENU_PAGES = (
     ("main", 0), ("pause", 50), ("episode", 100), ("user-map", 101), ("skill", 110),
-    ("options", 202), ("video", 203), ("keyboard-setup", 204), ("mouse", 205),
+    ("options", 202), ("options-main", 202), ("video", 203), ("keyboard-setup", 204), ("mouse", 205),
     ("controller", 206), ("controller-buttons", 207), ("controller-axes", 208),
     ("configure-keys", 209), ("controller-advanced", 212), ("controller-axis", 213),
+    ("demos", 120), ("display", 214), ("color", 215),
     ("load", 300), ("save", 351), ("help", 401), ("ordering", 402),
     ("menu-scores", 403), ("sound", 500), ("overwrite-save", 2000),
 )
@@ -45,6 +46,13 @@ def probe(request):
         event = bytearray(56)
         struct.pack_into("<IIIB", event, 0, 0x300 if down else 0x301, 0, window, down)
         struct.pack_into("<i", event, 16, scan)
+        push(event)
+
+    def mouse_event(kind, *fields):
+        event = bytearray(56)
+        struct.pack_into("<III", event, 0, kind, 0, window)
+        for offset, fmt, value in fields:
+            struct.pack_into("<" + fmt, event, offset, value)
         push(event)
 
     def push(event):
@@ -80,8 +88,8 @@ def probe(request):
             gdb.execute("run")
             if (get("KeyboardKeys[0][0]"), get("KeyboardKeys[0][1]")) != (0x42, 0x43):
                 raise RuntimeError("The bindings changed after restart")
-            if float(evaluate("lameduke::osdscale")) != 1.25:
-                raise RuntimeError("Console Text Size changed after restart")
+            if int(call("OSD_GetCols")) != int(evaluate("xdim")) // 8 - 1:
+                raise RuntimeError("The engine console font changed after restart")
             (directory / "bindings-reloaded.txt").write_text("Move Forward: F8 / F9\n")
             return
         gdb.execute("tbreak lameduke::ld_bonus_frame")
@@ -132,8 +140,13 @@ def probe(request):
         # A visible mouse pointer is allowed in the margins. Check the pages
         # themselves with the pointer outside the SDL client area.
         gdb.execute("set variable g_mouseInsideWindow = false")
+        # Populate long lists through the normal menu builder on hosts without a controller.
+        original_buttons = int(evaluate("joystick.numButtons"))
+        original_axes = int(evaluate("joystick.numAxes"))
+        gdb.execute("set variable joystick.numButtons = 16")
+        gdb.execute("set variable joystick.numAxes = 12")
         for name, page in MENU_PAGES:
-            put("ps[0].gm", 3 if page == 0 else 5)
+            put("ps[0].gm", 3 if page == 0 or name == "options-main" else 5)
             if page == 2000:
                 call("lameduke::Menu_Change", "351")
             if int(call("lameduke::Menu_Change", str(page))) != 0:
@@ -177,17 +190,105 @@ def probe(request):
                 call("lameduke::ld_input_poll")
                 call("lameduke::ld_draw_live_menus", str(menu_clock))
 
-        put("ps[0].gm", 5)
-        call("lameduke::Menu_Change", "203")
-        put("M_VIDEOSETUP.currentEntry", 0)
-        cols = int(call("OSD_GetCols"))
-        for _ in range(5):
-            tap(81)  # Down
+        def pointer_frame():
+            call("handleevents")
+            gdb.execute("set variable g_mouseInsideWindow = true")
+            call("lameduke::Menu_PollWheel", "true")
+            call("lameduke::ld_input_poll")
+            call("lameduke::ld_draw_live_menus", str(menu_clock))
+
+        def move(x, y):
+            mouse_event(0x400, (20, "i", x), (24, "i", y))
+            pointer_frame()
+
+        def wheel(direction):
+            mouse_event(0x403, (20, "i", direction))
+            pointer_frame()
+
+        put("ps[0].gm", 3)
+        call("lameduke::Menu_Change", "0")
+        # The main menu's first row spans logical y 46–61.
+        move(resolution[0] // 2, resolution[1] // 4)
+        if get("M_MAIN.currentEntry") != 0:
+            raise RuntimeError("The absolute pointer missed the first main-menu entry")
+        tap(81)  # Keyboard Down should hide the stationary cursor.
+        if get("M_MAIN.currentEntry") != 1 or get("totalclock") - get("m_mouselastactivity") < 210:
+            raise RuntimeError("Keyboard navigation did not hide the menu pointer")
+        move(resolution[0] // 2 + 5, resolution[1] // 4)
+        mouse_event(0x401, (16, "B", 1), (17, "B", 1))
+        pointer_frame()
+        mouse_event(0x402, (16, "B", 1), (17, "B", 0))
+        pointer_frame()
+        pointer_frame()  # The menu dispatches selection on button release.
+        if get("g_currentMenu") != 100:
+            raise RuntimeError("The absolute pointer click missed Begin a New Game")
+        move(24, resolution[1] - 25)
+
+        for page, menu in ((0, "M_MAIN"), (50, "M_MAIN_INGAME"), (202, "M_OPTIONS")):
+            put("ps[0].gm", 3 if page == 0 else 5)
+            call("lameduke::Menu_Change", str(page))
+            tap(74)
+            start_entry = get(f"{menu}.currentEntry")
+            wheel(-1)
+            if get(f"{menu}.currentEntry") != start_entry + 1:
+                raise RuntimeError(f"The wheel did not move to the next entry in {menu}")
+            wheel(1)
+            if get(f"{menu}.currentEntry") != start_entry:
+                raise RuntimeError(f"The wheel did not return to the first entry in {menu}")
+        for page, menu in ((209, "M_KEYBOARDKEYS"), (207, "M_JOYSTICKBTNS"),
+                           (208, "M_JOYSTICKAXES"), (300, "M_LOAD"), (351, "M_SAVE")):
+            call("lameduke::Menu_Change", str(page))
+            tap(74)  # Home
+            start_entry = get(f"{menu}.currentEntry")
+            last_entry = get(f"{menu}.numEntries") - 1
+            distance = min(9, last_entry - start_entry)
+            for _ in range(distance):
+                wheel(-1)
+            if distance < 1 or get(f"{menu}.currentEntry") != start_entry + distance:
+                raise RuntimeError(f"The wheel did not scroll {menu}")
+            entry_bottom = get(f"{menu}.entrylist[{start_entry + distance}]->ybottom")
+            if entry_bottom > get(f"{menu}.format->bottomcutoff") and get(f"{menu}.scrollPos") <= 0:
+                raise RuntimeError(f"The wheel did not reveal the selected row in {menu}")
+            wheel(1)
+            if get(f"{menu}.currentEntry") != start_entry + distance - 1:
+                raise RuntimeError(f"The wheel did not scroll back in {menu}")
+        call("lameduke::Menu_Change", "101")
+        put("M_USERMAP.currentList", 1)
+        tap(74)
+        original_map = int(evaluate("lameduke::M_USERMAP.findhigh[1]"))
+        for _ in range(8):
+            wheel(-1)
+        if int(evaluate("lameduke::M_USERMAP.findhigh[1]")) == original_map or get("M_USERMAP.scrollPos[1]") <= 0:
+            raise RuntimeError("The wheel did not scroll the user-map browser")
+        call("lameduke::Menu_Change", "403")
+        for _ in range(9):
+            wheel(-1)
+        if get("scoreSelection") != 9:
+            raise RuntimeError("The wheel did not scroll high scores")
+        call("lameduke::Menu_Change", "215")
+        before_gamma = float(evaluate("g_videoGamma"))
         tap(79)  # Right
-        if float(evaluate("lameduke::osdscale")) != 1.25 or int(call("OSD_GetCols")) >= cols:
-            raise RuntimeError("The Video menu did not enlarge the console text")
+        if float(evaluate("g_videoGamma")) <= before_gamma:
+            raise RuntimeError("Color Correction did not update the shared gamma cvar")
+        call("lameduke::Menu_Change", "203")
+        put("M_VIDEOSETUP.currentEntry", 4)
+        tap(40)
+        choice = get("MEOS_FRAMELIMIT.currentEntry")
+        wheel(-1)
+        if get("MEOS_FRAMELIMIT.currentEntry") != (choice + 1) % get("MEOS_FRAMELIMIT.numOptions"):
+            raise RuntimeError("The wheel did not scroll the frame-rate dropdown")
+        tap(41)  # Escape the dropdown
+        gdb.execute(f"set variable joystick.numButtons = {original_buttons}")
+        gdb.execute(f"set variable joystick.numAxes = {original_axes}")
+        gdb.execute("set variable g_mouseInsideWindow = false")
+        (directory / "menu-navigation.txt").write_text("Absolute pointer, click, cursor hide and wheel lists verified\n")
+
+        put("ps[0].gm", 5)
+        if int(call("OSD_GetCols")) != resolution[0] // 8 - 1:
+            raise RuntimeError("The console does not use the engine's 8-pixel font")
 
         call("lameduke::Menu_Change", "209")
+        tap(74)
         for scan in (40, 65, 79, 40, 66):
             tap(scan)
         if (get("KeyboardKeys[0][0]"), get("KeyboardKeys[0][1]")) != (0x42, 0x43):
@@ -221,7 +322,7 @@ def main():
     parser.add_argument("--port", type=Path, required=True)
     parser.add_argument("--assets", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--resolution", choices=("2560x1080", "640x400"), default="2560x1080")
+    parser.add_argument("--resolution", choices=("2560x1080", "2560x1440", "640x400"), default="2560x1080")
     parser.add_argument("--gdb", default="C:/msys64/mingw64/bin/gdb.exe")
     args = parser.parse_args()
     width, height = map(int, args.resolution.split("x"))
@@ -239,6 +340,7 @@ def main():
             "[Sound Setup]\nSoundEnabled = 0\nMusicEnabled = 0\n", encoding="ascii")
         startup = directory / "startup.cfg"
         startup.write_text("ld_keys_classic\nwarp 1 1 2\n", encoding="ascii")
+        (directory / "lameduke32_cvars.cfg").write_text('osdscale "1.25"\n', encoding="ascii")
         environment = dict(os.environ, LD_PAGE_CHECK=json.dumps(
             {"directory": str(directory), "render_mode": render_mode, "resolution": [width, height]}),
             SDL_AUDIODRIVER="dummy")
@@ -250,6 +352,8 @@ def main():
         captures = json.loads((directory / "captures.json").read_text())
         if len(captures) != 24 + int(widescreen) + 2 * len(MENU_PAGES):
             raise RuntimeError(f"Incomplete {mode} captures. See {directory / 'host.log'}")
+        if not (directory / "menu-navigation.txt").is_file():
+            raise RuntimeError(f"Could not verify menu navigation in {mode}. See {directory / 'host.log'}")
         color = None
         pulse_frames = set()
         for name, filename in captures.items():
@@ -285,7 +389,7 @@ def main():
         if not (directory / "bindings-reloaded.txt").is_file():
             raise RuntimeError(f"Could not verify persisted bindings in {mode}")
         print(f"{mode}: {len(captures)} captures at {args.resolution}, "
-              f"{len(pulse_frames)} pulse shades, save previews and persisted console size verified")
+              f"{len(pulse_frames)} pulse shades, save previews, engine console and persisted bindings verified")
 
 
 if "LD_PAGE_CHECK" in os.environ:

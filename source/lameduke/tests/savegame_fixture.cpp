@@ -157,13 +157,18 @@ void runDetachedFixture(bool writing)
     std::string const path = std::string(CONFIG_UserDirectory()) +
         (writing ? "/detached-before.ldc" : "/detached-after.ldc");
     uint8_t const input[8] = {};
-    require(canonicalOpen(path.c_str(), 2) && canonicalStep(0, input), "Cannot capture detached tracer state");
+    require(canonicalOpen(path.c_str(), 4) && canonicalStep(0, input), "Cannot capture detached tracer state");
     if (writing)
     {
         saveplayer(0);
         require(!*ld_savegame_error(), ld_savegame_error());
     }
-    else
+    for (unsigned slot = LD_SAVEGAME_QUICK; slot <= LD_SAVEGAME_AUTO; ++slot)
+    {
+        require(writing ? ld_savegame_write(slot) : ld_savegame_read(slot), ld_savegame_error());
+        require(canonicalStep(slot - LD_SAVEGAME_QUICK + 1, input), "Cannot verify a dedicated save slot");
+    }
+    if (!writing)
     {
         // Exercise the first update after a load without a preceding trace projection.
         loadplayer(0);
@@ -172,7 +177,7 @@ void runDetachedFixture(bool writing)
     moveexplosions();
     require(headspritesect_19941230(-1) == -1 && sprite[head].sectnum == MAXSECTORS &&
             sprite[tail].sectnum == MAXSECTORS, "The tracer update did not retire both detached sprites");
-    require(canonicalStep(1, input) && canonicalClose(), "Cannot capture retired tracer state");
+    require(canonicalStep(3, input) && canonicalClose(), "Cannot capture retired tracer state");
 }
 
 int runAudioFixture(bool expectDevice)

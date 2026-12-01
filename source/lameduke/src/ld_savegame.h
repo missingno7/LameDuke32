@@ -1,7 +1,8 @@
 #ifndef LAMEDUKE_LD_SAVEGAME_H
 #define LAMEDUKE_LD_SAVEGAME_H
 
-enum { LD_SAVEGAME_VERSION = 3, LD_SAVEGAME_SLOTS = 8,
+enum { LD_SAVEGAME_VERSION = 3, LD_SAVEGAME_MANUAL_SLOTS = 8,
+       LD_SAVEGAME_QUICK = LD_SAVEGAME_MANUAL_SLOTS, LD_SAVEGAME_AUTO, LD_SAVEGAME_SLOTS,
        LD_SAVE_THUMB_WIDTH = 320, LD_SAVE_THUMB_HEIGHT = 200,
        LD_SAVE_THUMB_BYTES = LD_SAVE_THUMB_WIDTH * LD_SAVE_THUMB_HEIGHT };
 
@@ -9,6 +10,7 @@ enum { LD_SAVEGAME_VERSION = 3, LD_SAVEGAME_SLOTS = 8,
 int ld_savegame_write(unsigned slot);
 int ld_savegame_write_preview(unsigned slot, const uint8_t *thumbnail);
 int ld_savegame_read(unsigned slot);
+extern int32_t cl_autosave;
 const char *ld_savegame_error(void);
 
 enum ld_savegame_slot_status { LD_SLOT_EMPTY, LD_SLOT_VALID, LD_SLOT_INVALID };

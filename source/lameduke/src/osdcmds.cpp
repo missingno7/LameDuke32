@@ -40,6 +40,85 @@ extern const char *userMapFile;
 
 namespace
 {
+bool godMode, noClipping;
+
+short fullHealth()
+{
+    auto const *player = ld_con_actor_header(283); // APLAYER
+    return player ? short(player[0]) : 100;
+}
+
+bool cheatAllowed()
+{
+    if (frontendReady() && ld_game_live_singleplayer() && ps[0].health > 0)
+        return true;
+    OSD_Printf("Cheats require a live single-player game.\n");
+    return false;
+}
+
+int osdcmd_god(osdcmdptr_t command)
+{
+    if (command->numparms)
+        return OSDCMD_SHOWHELP;
+    if (cheatAllowed())
+    {
+        godMode = !godMode;
+        auto const *text = godMode ? "God mode ON" : "God mode OFF";
+        OSD_Printf("%s\n", text);
+        ld_input_show_quote(text);
+    }
+    return OSDCMD_OK;
+}
+
+int osdcmd_noclip(osdcmdptr_t command)
+{
+    if (command->numparms)
+        return OSDCMD_SHOWHELP;
+    if (cheatAllowed())
+    {
+        noClipping = !noClipping;
+        auto const *text = noClipping ? "Clipping OFF" : "Clipping ON";
+        OSD_Printf("%s\n", text);
+        ld_input_show_quote(text);
+    }
+    return OSDCMD_OK;
+}
+
+int osdcmd_give(osdcmdptr_t command)
+{
+    static const char *const names[] = {"all", "health", "weapons", "ammo", "armor", "keys", "inventory"};
+    enum { All, Health, Weapons, Ammo, Armor, Keys, Inventory };
+    if (command->numparms != 1)
+        return OSDCMD_SHOWHELP;
+    int item = 0;
+    while (item < ARRAY_SSIZE(names) && Bstrcasecmp(command->parms[0], names[item]))
+        ++item;
+    if (item == ARRAY_SSIZE(names))
+        return OSDCMD_SHOWHELP;
+    if (!cheatAllowed())
+        return OSDCMD_OK;
+
+    auto &player = ps[0];
+    if (item == All || item == Health)
+        player.health = fullHealth();
+    if (item == All || item == Weapons)
+        memset(player.gotweapon, 1, sizeof(player.gotweapon));
+    if (item == All || item == Ammo)
+        player.ammo_amount = player.ammo_bat_amount = player.ammo_h_amount = player.ammo_r_amount = 99;
+    if (item == All || item == Inventory)
+        memset(player.inventory, 1, sizeof(player.inventory));
+    if (item == All || item == Armor)
+    {
+        player.inventory[3] = 1;
+        player.shield_amount = 32;
+    }
+    if (item == Keys)
+        OSD_Printf("This prototype has no access-card inventory.\n");
+    else
+        OSD_Printf("Granted %s.\n", names[item]);
+    return OSDCMD_OK;
+}
+
 bool parseNumber(const char *text, int minimum, int maximum, int &value)
 {
     char *end;
@@ -74,13 +153,14 @@ int osdcmd_warp(osdcmdptr_t command)
 
 int osdcmd_saveload(osdcmdptr_t command)
 {
+    bool const saving = !Bstrcasecmp(command->name, "save");
     int slot;
-    if (command->numparms != 1 || !parseNumber(command->parms[0], 0, LD_SAVEGAME_SLOTS - 1, slot))
+    if (command->numparms != 1 ||
+        !parseNumber(command->parms[0], 0, (saving ? LD_SAVEGAME_MANUAL_SLOTS : LD_SAVEGAME_SLOTS) - 1, slot))
         return OSDCMD_SHOWHELP;
     if (!frontendReady())
         return OSDCMD_OK;
 
-    bool const saving = !Bstrcasecmp(command->name, "save");
     if (!saving)
         ld_demo_end_level();
     if (saving ? ld_savegame_write(slot) : ld_savegame_read(slot))
@@ -380,6 +460,17 @@ static int osdcmd_cvar_set_game(osdcmdptr_t parm)
 
 } // namespace
 
+bool ld_cheat_noclip()
+{
+    return noClipping && ld_game_live_singleplayer();
+}
+
+void ld_cheat_refresh_god()
+{
+    if (godMode && ld_game_live_singleplayer())
+        ps[0].health = max(ps[0].health, fullHealth());
+}
+
 void GAME_clearbackground(int numcols, int numrows)
 {
     COMMON_clearbackground(numcols, numrows);
@@ -395,6 +486,7 @@ void registerosdcommands(void)
     static osdcvardata_t cvars_game[] =
     {
         { "cl_autorun", "enable/disable autorun", (void *)&ud.auto_run, CVAR_BOOL, 0, 1 },
+        { "cl_autosave", "save at the beginning of each level", &cl_autosave, CVAR_BOOL, 0, 1 },
         { "r_interpolate", "interpolate the game view between simulation updates", (void *)&r_interpolate, CVAR_BOOL, 0, 1 },
         { "in_joystick","enables input from the joystick if it is present",(void *)&gSetup.usejoystick, CVAR_BOOL|CVAR_FUNCPTR|CVAR_NOSAVE, 0, 1 },
         { "in_mouse","enables input from the mouse if it is present",(void *)&gSetup.usemouse, CVAR_BOOL|CVAR_FUNCPTR|CVAR_NOSAVE, 0, 1 },
@@ -424,7 +516,10 @@ void registerosdcommands(void)
 
     OSD_RegisterFunction("warp", "warp <episode> <level> [skill]: start a built-in level (1-based)", osdcmd_warp);
     OSD_RegisterFunction("save", "save <0-7>: save the current game", osdcmd_saveload);
-    OSD_RegisterFunction("load", "load <0-7>: load a game", osdcmd_saveload);
+    OSD_RegisterFunction("load", "load <0-9>: load a game (8 quicksave, 9 autosave)", osdcmd_saveload);
+    OSD_RegisterFunction("god", "god: toggle god mode", osdcmd_god);
+    OSD_RegisterFunction("noclip", "noclip: toggle clipping", osdcmd_noclip);
+    OSD_RegisterFunction("give", "give <all|health|weapons|ammo|armor|keys|inventory>", osdcmd_give);
     OSD_RegisterFunction("bindkey", "bindkey <gamefunc> <key|none> [secondary key]", osdcmd_bindkey);
     OSD_RegisterFunction("ld_debug", "ld_debug [0|1]: original /d debug controls", osdcmd_debug);
     OSD_RegisterFunction("restartsound", "restartsound: reinitialize the sound and music devices", osdcmd_restartsound);

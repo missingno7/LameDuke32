@@ -7,6 +7,7 @@ namespace lameduke
 extern struct user_defs ud;
 extern int32_t lockclock;
 extern short numplayers;
+extern player_struct ps[];
 extern struct fx_device fx_device;
 
 volatile unsigned char keystatus[256];
@@ -61,6 +62,20 @@ int32_t setsprite(int16_t i, int32_t x, int32_t y, int32_t z)
 int32_t clipmove(int32_t *x, int32_t *y, int32_t *z, int16_t *sect, int32_t dx, int32_t dy,
                  int32_t radius, int32_t ceil, int32_t floor, int32_t type)
 {
+    if (sect == &ps[0].cursectnum && ld_cheat_noclip())
+    {
+        int32_t const nextX = *x + (dx >> 14), nextY = *y + (dy >> 14);
+        int16_t nextSector = *sect;
+        updatesector(nextX, nextY, &nextSector);
+        // The prototype requires the player to stay inside the board.
+        if (nextSector >= 0)
+        {
+            *x = nextX;
+            *y = nextY;
+            *sect = nextSector;
+        }
+        return 0;
+    }
     vec3_t pos = {*x, *y, *z};
     int32_t const hit = ::clipmove(&pos, sect, dx, dy, radius, ceil, floor, ClipType19941230(type));
     *x = pos.x; *y = pos.y;

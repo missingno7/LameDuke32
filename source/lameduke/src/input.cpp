@@ -46,7 +46,7 @@ constexpr struct { GameFunction function; uint32_t bit; } commands[] = {
     {gamefunc_Map, SB_MAP}, {gamefunc_Debug_Doors, SB_DEBUG_DOORS},
     {gamefunc_Steroids, SB_STEROIDS}, {gamefunc_Shield, SB_SHIELD},
     {gamefunc_Scuba, SB_SCUBA}, {gamefunc_Holo_Duke, SB_HOLODUKE},
-    {gamefunc_Jetpack, SB_JETPACK}, {gamefunc_Reserved_F6, SB_UNUSED29},
+    {gamefunc_Jetpack, SB_JETPACK},
     {gamefunc_Holster_Weapon, SB_HOLSTER}, {gamefunc_Menu, SB_ESCAPE},
 };
 
@@ -57,8 +57,9 @@ int64_t cursorRemainderX, cursorRemainderY;
 bool movementActive;
 bool keysDown[NUMKEYS];
 uint64_t deviceMovement;
-uint32_t runQuoteTime;
-const char *runQuote;
+uint32_t quoteTime;
+const char *frontendQuote;
+int32_t pendingWheel;
 
 bool mappedKeyDown(GameFunction function)
 {
@@ -203,6 +204,7 @@ void ld_input_clear()
     memset(mouseView, 0, sizeof(mouseView));
     memset(keysDown, 0, sizeof(keysDown));
     deviceMovement = 0;
+    pendingWheel = 0;
     ld_reset_mouse_view();
     cursorRemainderX = cursorRemainderY = 0;
     menu_drag = menu_previous_buttons = menu_mouse = 0;
@@ -233,8 +235,15 @@ void ld_input_set_movement(bool active)
     movementActive = active;
 }
 
+void ld_input_latch_wheel()
+{
+    pendingWheel |= MOUSE_GetButtons() & (M_WHEELUP | M_WHEELDOWN);
+}
+
 void ld_input_poll()
 {
+    g_mouseBits |= pendingWheel;
+    pendingWheel = 0;
     CONTROL_ProcessBinds();
     CONTROL_GetInput(&axes);
 
@@ -306,12 +315,38 @@ static bool effectiveRun()
     return bool(BUTTON(gamefunc_Run)) != bool(ud.auto_run);
 }
 
-void ld_input_draw_run_quote()
+void ld_input_show_quote(const char *text)
 {
-    if (runQuote && uint32_t(totalclock) - runQuoteTime >= 2 * LD_CLOCK_HZ)
-        runQuote = nullptr;
-    if (runQuote)
-        minitext(8, 151, reinterpret_cast<const unsigned char *>(runQuote), 0);
+    frontendQuote = text;
+    quoteTime = totalclock;
+}
+
+void ld_input_draw_quote()
+{
+    if (frontendQuote && uint32_t(totalclock) - quoteTime >= 2 * LD_CLOCK_HZ)
+        frontendQuote = nullptr;
+    if (frontendQuote)
+        minitext(8, 151, frontendQuote, 0);
+}
+
+static uint32_t cycleWeapon(short player, int direction)
+{
+    // Same tile order and ownership checks as the direct keys in cheatkeys().
+    // Direct selection can equip an empty gun. The club needs no ammo.
+    constexpr short tiles[] = {1230, 191, 389, 721, 563};
+    constexpr int count = ARRAY_SIZE(tiles);
+    auto const &p = ps[player];
+    int current = 0;
+    for (int i = 0; i < count; ++i)
+        if (p.current_weapon == tiles[i] || (i == 3 && p.current_weapon == 1140))
+            current = i;
+    for (int offset = 1; offset < count; ++offset)
+    {
+        int const candidate = (current + count + direction * offset) % count;
+        if (!candidate || p.gotweapon[candidate] || ud.debug)
+            return SB_WEAPON_1 << candidate;
+    }
+    return 0;
 }
 
 // Inspect the same relative motion MACT will consume at the next game update.
@@ -347,8 +382,7 @@ void ld_input_sample(short player)
     if (ld_input_take_action(gamefunc_AutoRun))
     {
         ud.auto_run = !ud.auto_run;
-        runQuote = ud.auto_run ? "Run mode ON" : "Run mode OFF";
-        runQuoteTime = totalclock;
+        ld_input_show_quote(ud.auto_run ? "Run mode ON" : "Run mode OFF");
     }
 
     int mouseX = axes.mousex, mouseY = axes.mousey;
@@ -372,6 +406,11 @@ void ld_input_sample(short player)
     for (auto const &command : commands)
         if (BUTTON(command.function))
             bits |= command.bit;
+
+    bool const next = ld_input_take_action(gamefunc_Next_Weapon);
+    bool const previous = ld_input_take_action(gamefunc_Previous_Weapon);
+    if (!(bits & (SB_WEAPON_1 | SB_WEAPON_2 | SB_WEAPON_3 | SB_WEAPON_4 | SB_WEAPON_5)) && next != previous)
+        bits |= cycleWeapon(player, next ? 1 : -1);
 
     // Preserve the controller's existing digital pitch mapping.
     if (!(bits & (SB_LOOK_UP | SB_LOOK_DOWN)))

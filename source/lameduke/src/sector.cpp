@@ -688,6 +688,8 @@ void cheatkeys(short snum)
 {
     short i;
 
+    if (snum == 0)
+        ld_cheat_refresh_god();
     if ((syncbits[snum] & SB_KNUCKLES) && ps[snum].knuckle_incs == 0)
         ps[snum].knuckle_incs = 1;
     if (ps[snum].dimensionmode == 2) {
