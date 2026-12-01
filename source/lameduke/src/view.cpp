@@ -15,7 +15,6 @@ void renderSet19941230SpritePaletteResolver(uint8_t (*resolver)(int16_t index, i
 
 namespace lameduke
 {
-#include "game.h"
 #include "ld_savegame.h"
 #include "player.h"
 
@@ -960,13 +959,20 @@ void ld_render_draw_view_overlay(const ld_overlay_draw *commands, unsigned count
 
 void ld_view_request_screenshot() { screenshotRequested = true; }
 
-void ld_view_draw_menus()
+/* Apply player snum's screen size to the view window (setview with a screen_size margin). */
+void vscrn(short snum)
 {
-    ld_overlay_draw commands[256];
-    ld_render_capture_overlay(commands, ARRAY_SIZE(commands));
-    menus();
-    unsigned const count = ld_render_end_overlay();
-    ld_render_draw_overlay(commands, count);
+    ld_view_window window;
+    ld_view_reference_window(snum, &window);
+    if (snum == screenpeek)
+        ld_render_set_window(ld_render_scale_window(window));
+}
+
+void ld_view_reference_window(short snum, ld_view_window *window)
+{
+    int32_t margin = ps[snum].screen_size;
+    if (margin < 0) margin = 0;
+    *window = (ld_view_window){margin, margin, LD_CLASSIC_WIDTH - 1 - margin, LD_CLASSIC_HEIGHT - 1 - margin};
 }
 
 void setview(int32_t x1, int32_t y1, int32_t x2, int32_t y2) { viewWindow = {x1, y1, x2, y2}; }

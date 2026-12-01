@@ -99,7 +99,6 @@ int ld_unlink(const char *path);
 void ld_view_camera_icon(int presented);
 void ld_view_capture_camera(int32_t x, int32_t y, int32_t z, short angle, short sect, short tile);
 int ld_view_collecting(void);
-void ld_view_configure_presentation(unsigned extra, unsigned skip, const ld_view_window *window);
 void ld_view_demo_hud(short player);
 void ld_view_finish_page(int presented);
 void ld_view_logical_frame(short snum);

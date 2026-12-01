@@ -8,7 +8,6 @@ extern struct user_defs ud;
 extern int32_t lockclock;
 extern short numplayers;
 extern player_struct ps[];
-extern struct fx_device fx_device;
 
 volatile unsigned char keystatus[256];
 unsigned char keys[17], option[6], visibility = 13;
@@ -430,7 +429,7 @@ void copybufbyte(intptr_t source, intptr_t dest, int32_t count)
 }
 void ld_copybuf(intptr_t source, intptr_t dest, int32_t count) { copybufbyte(source, dest, count*4); }
 
-void ld_fatal(const char *message) { fprintf(stderr, "%s\n", message); exit(3); }
+void ld_fatal(const char *message) { LOG_F(ERROR, "%s", message); exit(3); }
 
 void ld_check_world_extensions()
 {
@@ -473,26 +472,16 @@ void ld_check_world_extensions()
         LOG_F(INFO, "1994 world invariant enabled");
 }
 
-void ld_pump_events() {}
-int ld_quit_requested() { return 0; }
 void ld_timer_start() {}
 void ld_timer_stop() {}
 void ld_timer_tick() { timerhandler(); }
-void ld_timer_set_bios_chain(int) {}
-void getmousevalues(short *x, short *y, short *buttons) { *x = *y = *buttons = 0; }
 int ld_getch() { return 0; }
-int ld_kbhit() { return 0; }
 
 void loadtile(int32_t tile) { if ((unsigned)tile < LD_MAXTILES) tileLoad(tile); }
 void setbrightness(char) {}
 void initengine() { option[0] = 1; }
-void uninitengine() {}
-void loadpics(const char *) {}
 void setgamemode() { qsetmode = LD_LINEAR_MODE; }
-void setvmode(int32_t) {}
-void qsetmode640480() {}
 void qsetmode640350() {}
-void screencapture() {}
 
 void precache()
 {

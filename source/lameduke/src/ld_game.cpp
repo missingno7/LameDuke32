@@ -63,7 +63,6 @@ uint32_t liveNow()
 }
 }
 
-static char ld_tiles_file[] = "tiles000.art";
 int ld_game_init(void)
 {
     read_userdefs();
@@ -77,7 +76,6 @@ int ld_game_init(void)
        for game settings while legacy serial/IPX selections stay disabled. */
     option[4] = option[5] = 0;
     initmultiplayers(0, 0);
-    loadpics(ld_tiles_file);
     initlava();
     genspriteremaps();
     ld_audio_init(ld_sound_enabled);
@@ -157,7 +155,6 @@ void ld_game_render_frame(void)
 {
     short view = screenpeek;
 
-    ld_pump_events();
     ld_view_set_ui(ld_view_demo_hud);
     ld_view_logical_frame(view);
     int presented = 0;

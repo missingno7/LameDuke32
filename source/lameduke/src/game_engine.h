@@ -22,8 +22,6 @@
 # include <unistd.h>
 #endif
 
-#define __interrupt
-#define __far
 
 namespace lameduke
 {
@@ -94,8 +92,6 @@ extern extratype extra[MAXEXTRAS];
 extern int32_t qsetmode;
 extern int ld_sound_enabled;
 
-unsigned outp(unsigned port, unsigned value);
-void ld_timer_set_bios_chain(int enabled);
 void ld_audio_init(int enabled);
 bool readReplaySetup();
 int runHeadlessReplay(int argc, const char *const *argv);
@@ -117,22 +113,15 @@ void getzrange(int32_t x, int32_t y, int32_t z, int16_t sectnum, int32_t *cz, in
 void neartag(int32_t x, int32_t y, int32_t z, int16_t sectnum, int16_t ang,
              int16_t *tagsector, int16_t *tagwall, int16_t *tagsprite, int32_t *distance, int32_t range);
 void fill_dwords(void *dest, uint32_t value, uint32_t count);
-void getmousevalues(int16_t *x, int16_t *y, int16_t *buttons);
 int loadboard(const char *name, int32_t *x, int32_t *y, int32_t *z, int16_t *ang, int16_t *sect);
 int loadMapForView(const char *name, vec3_t *pos, int16_t *angle, int16_t *sect);
 void initengine();
-void uninitengine();
-void loadpics(const char *filename);
 void loadtile(int32_t tile);
 void setgamemode();
-void setvmode(int32_t mode);
-void qsetmode640480();
 void resetparallax();
 void makepalookup(int32_t index, char *remap, int8_t r, int8_t g, int8_t b);
 void setbrightness(char brightness);
 void setview(int32_t x1, int32_t y1, int32_t x2, int32_t y2);
-void drawrooms(int32_t x, int32_t y, int32_t z, int32_t angle, int32_t horizon, int32_t sect);
-void drawmasks();
 void draw2dscreen(int32_t x, int32_t y, int32_t angle, int32_t zoom, int32_t grid);
 void rotatesprite(int32_t x, int32_t y, int32_t zoom, int16_t angle, int16_t tile);
 void overwritesprite(int32_t x, int32_t y, int32_t tile, int32_t shade, int32_t flags, int32_t pal);

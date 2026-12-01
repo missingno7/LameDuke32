@@ -9860,7 +9860,6 @@ void ExtPostInit(void)
 void ExtUnInit(void)
 {
 //    int32_t i;
-    // setvmode(0x03);
     writesetup(setupfilename);
 
     S_SoundShutdown();

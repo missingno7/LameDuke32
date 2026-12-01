@@ -97,7 +97,6 @@ short bonus_xy[3][16] = {
 #define warp_title "Warp Mode"
 #define warp_episode "Episode"
 #define warp_level "Level"
-extern void screencapture(void);
 
 extern void MUSIC_Pause(void), MUSIC_Continue(void);
 extern void qsetmode640350(void);
@@ -767,9 +766,7 @@ static struct {
 } view_frame;
 static const ld_view_window camera_window = {0, 0, LD_CAMERA_SIZE - 1, LD_CAMERA_SIZE - 1};
 static void (*view_ui)(short);
-static int collecting_view, custom_window;
-static unsigned extra_presents, present_every = 1, present_cursor;
-static ld_view_window present_window;
+static int collecting_view;
 
 void ld_view_set_ui(void (*update)(short))
 {
@@ -779,15 +776,6 @@ void ld_view_set_ui(void (*update)(short))
 int ld_view_collecting(void)
 {
     return collecting_view;
-}
-
-void ld_view_configure_presentation(unsigned extra, unsigned skip, const ld_view_window *window)
-{
-    extra_presents = extra;
-    present_every = skip;
-    custom_window = window != NULL;
-    if (window)
-        present_window = *window;
 }
 
 void ld_view_capture_camera(int32_t x, int32_t y, int32_t z, short angle, short sect, short tile)
@@ -924,7 +912,7 @@ void ld_view_present_interpolated(short player, int ratio, fix16_t mouseYaw, fix
 {
     ld_view_window previous_window = ld_render_get_window();
     int32_t previous_palette = ld_render_get_pal();
-    auto window = ld_render_scale_window(custom_window ? present_window : view_frame.reference);
+    auto window = ld_render_scale_window(view_frame.reference);
     bool statusBar = false;
     if (!hud_statusbarmode || hud_stats)
         for (unsigned i = 0; i < view_frame.overlay_count; ++i)
@@ -954,15 +942,7 @@ void ld_view_present(short)
 
 int ld_view_present_requested(short snum)
 {
-    if (++present_cursor % present_every != 0) {
-        draw_camera_views();
-        return 0;
-    }
     ld_view_present(snum);
-    for (unsigned i = 0; i < extra_presents; ++i) {
-        ld_render_present_page();
-        ld_view_present(snum);
-    }
     return 1;
 }
 
@@ -1011,8 +991,6 @@ void ld_view_finish_page(int presented)
 {
     if (presented)
         nextpage();
-    else if (qsetmode == LD_LINEAR_MODE)
-        ld_render_effect_present_events();
 }
 
 /* myos's body, written out where the overlay draws. */
@@ -1031,32 +1009,14 @@ void draw_pause_sign(void)
         ((int32_t)phase << 3) - 4096, phase, 1139);
 }
 
-/* Apply player snum's screen size to the view window (setview with a screen_size margin). */
-void vscrn(short snum)
-{
-    ld_view_window window;
-    ld_view_reference_window(snum, &window);
-    if (snum == screenpeek)
-        ld_render_set_window(ld_render_scale_window(window));
-}
-
-void ld_view_reference_window(short snum, ld_view_window *window)
-{
-    int32_t margin = ps[snum].screen_size;
-    if (margin < 0) margin = 0;
-    *window = (ld_view_window){margin, margin, LD_CLASSIC_WIDTH - 1 - margin, LD_CLASSIC_HEIGHT - 1 - margin};
-}
-
 /* Local (non-synchronised) function keys and the debug warp screen. Duke Nukem 3D 1.5 keeps the name. */
 void nonsharedkeys(void)
 {
     /* COMPILER_STEERED: read each ordinary and extended arrow before combining them. */
     int normal_key, extended_key;
 
-    if (keystatus[0x58]) {
+    if (keystatus[0x58])
         keystatus[0x58] = 0;
-        screencapture();
-    }
     if (keystatus[0x44]) {
         keystatus[0x44] = 0;
         ud.brightness++;

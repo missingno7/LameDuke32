@@ -106,7 +106,6 @@ void drawpixel(intptr_t address, int32_t value);
 void drawpixels(intptr_t address, int32_t value);
 void drawpixeles(intptr_t address, int32_t value);
 void setcolor16(int32_t value);
-unsigned outp(unsigned port, unsigned value);
 void koutp(int32_t port, int32_t value);
 void koutpw(int32_t port, int32_t value);
 unsigned kinp(int32_t port);

@@ -182,11 +182,6 @@ struct animwalltype {
     int32_t tag;
 };
 
-/* The Apogee Sound System FX device record filled by FX_SetupCard (FX_MAN.H's fx_device). */
-struct fx_device {
-    int32_t MaxVoices, MaxSampleBits, MaxChannels;
-};
-
 #pragma pack()
 
 #endif

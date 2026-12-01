@@ -68,7 +68,6 @@ void ld_render_pass(ld_view_pass *pass, int logical, int smoothratio = 65536, sh
 void ld_render_snapshot_sprites(short angle, const ld_render_sprites &view);
 uint8_t ld_render_sprite_palette(short index, short sectnum);
 void ld_render_set_presenting(int enabled);
-/* These two bytes are also covered by the effect replay and purity proofs. */
 extern unsigned char ld_logical_art, ld_lava_evolved;
 int ld_render_art_resident(short tile);
 void ld_render_mark_logical_art(short tile);
@@ -95,11 +94,9 @@ void ld_view_finish_page(int presented);
 void ld_view_set_ui(void (*update)(short));
 void ld_view_logical_frame(short player);
 void ld_view_present(short player);
-void ld_render_configure_fov(double degrees);
 void ld_render_use_logical_target(int enabled);
 ld_view_window ld_render_scale_window(ld_view_window window);
 int ld_view_present_requested(short player);
-void ld_view_configure_presentation(unsigned extra, unsigned skip, const ld_view_window *window);
 int ld_view_collecting(void);
 void ld_view_reference_window(short player, ld_view_window *window);
 void ld_view_capture_camera(int32_t x, int32_t y, int32_t z, short angle, short sector, short tile);
@@ -130,19 +127,4 @@ void ld_render_effect_sound_request(short number, short source);
 void ld_render_effect_sound_started(short number, short source, int32_t voice,
                                     int32_t x, int32_t y, int32_t z);
 void ld_render_effect_sound_finished(int32_t number);
-void ld_render_effect_present_events(void);
-
-/* Validation hooks. An ordinary frame never allocates or appends a log. */
-typedef struct {
-    uint64_t events, rng_calls, sprite_visits, sound_requests;
-} ld_render_effect_counts;
-void ld_render_effect_record(void);
-ld_render_effect_counts ld_render_effect_record_end(void);
-int ld_render_effect_replay(void);
-void ld_render_effect_no_apply(int enabled);
-void ld_render_probe_begin(void);
-int ld_render_probe_lava_unchanged(void);
-void ld_render_probe_reset(void);
-void ld_render_probe_end(void);
-
 #endif
