@@ -148,6 +148,12 @@ struct ScopedInterpolations
     }
 };
 
+uint8_t spriteSectorPalette(int16_t sect)
+{
+    auto const &s = sector[sect];
+    return (s.ceilingstat & 1) ? s.ceilingpal : s.floorpal;
+}
+
 void snapshotSpriteAppearance(ld_view_pass &pass)
 {
     candidateCount = 0;
@@ -159,11 +165,10 @@ void snapshotSpriteAppearance(ld_view_pass &pass)
             pass.appearance[i].picnum = -1;
             continue;
         }
-        auto const &sec = sector[spr.sectnum];
         int const j = candidateCount++;
         indices[j] = i;
         picnums[j] = spr.picnum;
-        palettes[j] = (sec.ceilingstat & 1) ? sec.ceilingpal : sec.floorpal;
+        palettes[j] = spriteSectorPalette(spr.sectnum);
         flags[j] = uint8_t(spr.cstat);
     }
 
@@ -222,7 +227,7 @@ void drawPistolLaser(short player, vec3_t const &pos, int16_t sect, fix16_t angl
         auto &dot = tsprite[slot];
         auto const &surface = sector[hit.sect];
         dot.sectnum = hit.sect;
-        dot.pal = (surface.ceilingstat & 1) ? surface.ceilingpal : surface.floorpal;
+        dot.pal = spriteSectorPalette(hit.sect);
         dot.x = hit.x + (sinAngle(aim + F16(1536)) >> 8);
         dot.y = hit.y + (sinAngle(aim + F16(1024)) >> 8);
         dot.z = hit.z + 1024 + (sine[p.bobcounter & 2047] >> 8);
@@ -292,6 +297,9 @@ void drawPass(const ld_view_pass &pass, int ratio = 65536, short player = -1,
         auto const &appearance = pass.appearance[candidate.owner];
         if (appearance.picnum < 0 || appearance.generation != spriteGeneration[candidate.owner])
         {
+            // Fresh candidates still use their sector's palette in the v5 draw path.
+            if ((unsigned)candidate.sectnum < (unsigned)numsectors)
+                candidate.pal = spriteSectorPalette(candidate.sectnum);
             candidate.cstat &= ~CSTAT_SPRITE_YCENTER;
             continue;
         }
@@ -614,12 +622,11 @@ void ld_render_pass(ld_view_pass *pass, int logical, int smoothratio, short play
         int16_t const index = candidate.owner;
         if ((unsigned)index >= LD_MAXSPRITES)
             continue;
-        auto const &sect = sector[candidate.sectnum];
         int const j = candidateCount++;
         indices[j] = index;
         picnums[j] = candidate.picnum;
         flags[j] = uint8_t(sprite[index].cstat);
-        palettes[j] = (sect.ceilingstat & 1) ? sect.ceilingpal : sect.floorpal;
+        palettes[j] = spriteSectorPalette(candidate.sectnum);
     }
 
     auto const view = ld_render_current_sprites();
