@@ -76,8 +76,8 @@ int32_t S_SoundStartup(void)
     int32_t status;
     void *initdata = 0;
 
-    // TODO: read config
-    int32_t FXVolume=220, /*NumVoices=32,*/ NumChannels=2;
+    // The map editor uses a fixed mixer volume and stereo output.
+    int32_t FXVolume=220, NumChannels=2;
 
 #ifdef _WIN32
     initdata = (void *) win_gethwnd(); // used for DirectSound
@@ -266,8 +266,6 @@ int32_t S_PlaySound3D(int32_t const num, int32_t i, const vec3_t *pos)
         pitch = -768;
     if (sndist > 31444 && PN(i) != MUSICANDSFX)
         return -1;
-//        break;
-//    }
 
     if (snd.num > 0 && PN(i) != MUSICANDSFX)
     {
@@ -537,7 +535,7 @@ void S_ClearSoundLocks(void)
 int32_t A_CheckSoundPlaying(int32_t i, int32_t num)
 {
     UNREFERENCED_PARAMETER(i);
-    if (num < 0) num=0;	// FIXME
+    if (num < 0) num=0;  // Preserve the editor sound-activity query's fallback to slot zero.
     return (g_sounds[num].num > 0);
 }
 

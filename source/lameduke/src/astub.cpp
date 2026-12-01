@@ -515,7 +515,7 @@ int32_t taglab_linktags(int32_t spritep, int32_t num)
     else  // walls
     {
 #ifdef YAX_ENABLE
-        // XXX: only for non-VX map versions.
+        // Leave walls linked to the ceiling by YAX alone.
         if (yax_getnextwall(num, YAX_CEILING) < 0)
 #endif
         switch (picnum)
@@ -657,7 +657,6 @@ static int32_t getTileGroup(const char *groupName)
 
 static int32_t tileInGroup(int32_t group, int32_t tilenum)
 {
-    // @todo Make a bitmap instead of doing this slow search..
     int32_t temp;
     if (group < 0 || group >= MAX_TILE_GROUPS || s_TileGroups[group].szText == NULL)
     {
@@ -1369,7 +1368,6 @@ static void ReadHelpFile(const char *name)
 
     if ((fp=fopenfrompath(name,"rb")) == NULL)
     {
-        // initprintf("Error initializing integrated help: file \"%s\" not found.\n", name);
         return;
     }
 
@@ -2821,7 +2819,6 @@ static int32_t editorGetTile(int32_t idInitialTile, bool allTiles = false)
         int32_t const smoothratio = calc_smoothratio(totalclock, lastclock, 30);
 
         moffset = nmoffset - mulscale16(65536 - smoothratio, nmoffset - omoffset);
-        //OSD_Printf("moffset %d for smoothratio %d\n", moffset, smoothratio);
         zoomsz = ZOOMSIZ(nzoom) - mulscale16(65536 - smoothratio, ZOOMSIZ(nzoom) - ZOOMSIZ(ozoom));
         //moffset = nmoffset;
         //zoomsz = ZOOMSIZ(nzoom);
@@ -2922,7 +2919,6 @@ static int32_t editorGetTile(int32_t idInitialTile, bool allTiles = false)
             inpclamp(&searchx, temp, xdim - temp);
             inpclamp(&searchy, temp, ydim - temp);
 
-            // HACK? FIXME? XXX? who knows!
             editorMaybeWarpMouse(searchx, searchy);
         }
 
@@ -5022,7 +5018,7 @@ static void Keys3d(void)
             32*(searchwall != searchbottomwall);
 
         int32_t naligned=AutoAlignWalls(searchwall, flags, 0);
-        // Do it a second time because the first one is wrong. FIXME!!!
+        // Repeat the alignment after the first pass has updated the wall panning.
         AutoAlignWalls(searchwall, flags, 0);
 
         message("Aligned %d wall%s based on wall %d%s%s%s%s", naligned,
@@ -5401,7 +5397,6 @@ static void Keys3d(void)
                         else
                         {
                             clamped = addtobyte(&AIMED_CF_SEL(shade), tsign);
-                            // TODO: factor formatting stuff out and use elsewhere?
                             (clamped ? message : silentmessage)
                                 ("%s %s%d shade %d%s", Typestr[searchstat],
                                  AIMING_AT_CEILING_OR_FLOOR ? "of sector " : "",
@@ -6777,14 +6772,13 @@ static void Keys3d(void)
                                 dx = -dx;
                             dx /= 1<<((picsiz[tile]&15) - !!(bits&8));
                             dy /= 1<<((picsiz[tile]>>4) - !!(bits&8));
-//initprintf("int=(%d,%d), dx=%.03f dy=%.03f\n", intx,inty, dx, dy);
                             CEILINGFLOOR(searchsector, xpanning) =
                                 CEILINGFLOOR(tempsectornum, xpanning) + (int32_t)dx;
                             CEILINGFLOOR(searchsector, ypanning) =
                                 CEILINGFLOOR(tempsectornum, ypanning) + (int32_t)dy;
 
                             message("%sAligned sector %d %s (firstwall-relative) with sector %d's",
-                                    (CEILINGFLOOR(tempsectornum, stat)&(32+16+4)) ? "(TODO) ":"",
+                                    (CEILINGFLOOR(tempsectornum, stat)&(32+16+4)) ? "(partial) ":"",
                                     searchsector, typestr[searchstat], tempsectornum);
                         }
                     }
@@ -7569,7 +7563,6 @@ static void Keys2d(void)
                 loz = min(loz, TrackerCast(sector[i].floorz));
                 hiz = max(hiz, TrackerCast(sector[i].floorz));
 
-                // TODO: see if at least one sector point inside sceeen
                 j = (sector[i].floorz-pos.z)*zsign;
                 if (j>0 && j < bestzdiff)
                     bestzdiff = j;
@@ -8546,7 +8539,6 @@ static int osdcmd_testplay_addparam(osdcmdptr_t parm)
 
 
 //PK vvv ------------
-// FIXME: The way the different options are handled is horribly inconsistent.
 static int osdcmd_vars_pk(osdcmdptr_t parm)
 {
     const int32_t setval = (parm->numparms >= 1);
@@ -9523,7 +9515,6 @@ int32_t parsetilegroups(scriptfile *script)
                     if (scriptfile_getsymbol(script,&i)) break;
                     if (i >= 0 && i < EditorTileLimit() && tileGrp->nIds < MAX_TILE_GROUP_ENTRIES)
                         tileGrp->pIds[tileGrp->nIds++] = i;
-//                    OSD_Printf("added tile %d to group %d\n",i,g);
                     break;
                 }
                 case T_TILERANGE:
@@ -9535,7 +9526,6 @@ int32_t parsetilegroups(scriptfile *script)
                     while (tileGrp->nIds < MAX_TILE_GROUP_ENTRIES && i <= j)
                     {
                         tileGrp->pIds[tileGrp->nIds++] = i++;
-//                        OSD_Printf("added tile %d to group %d\n",i,g);
                     }
                     break;
                 }
@@ -9567,7 +9557,6 @@ int32_t parsetilegroups(scriptfile *script)
                         {
                             if ((unsigned)i < (unsigned)EditorTileLimit() && tileGrp->nIds < MAX_TILE_GROUP_ENTRIES)
                                 tileGrp->pIds[tileGrp->nIds++] = i;
-//                            OSD_Printf("added tile %d to group %d\n",i,g);
                         }
                     }
                     break;

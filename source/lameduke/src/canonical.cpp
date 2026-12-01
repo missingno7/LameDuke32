@@ -120,14 +120,14 @@ static int refresh_con_view(void)
 {
     for (unsigned tile = 0; tile < LD_CON_ACTOR_TILES; ++tile) {
         if (!project_con_ref(ld_con_actor_roots[tile], 4, &con_actor_words[tile])) {
-            fprintf(stderr, "cannot project CON actor root for tile %u\n", tile);
+            LOG_F(ERROR, "cannot project CON actor root for tile %u", tile);
             return 0;
         }
     }
     if (!project_con_ref(ld_con_emission, 0, &con_emission_word) ||
         !project_con_ref(ld_con_instruction, 0, &con_instruction_word) ||
         !project_con_ref(ld_con_compiling_actor, 4, &con_compiling_actor_word)) {
-        fprintf(stderr, "cannot project CON cursors (emission %u, instruction %u, actor %u)\n",
+        LOG_F(ERROR, "cannot project CON cursors (emission %u, instruction %u, actor %u)",
                 (unsigned)ld_con_emission, (unsigned)ld_con_instruction, (unsigned)ld_con_compiling_actor);
         return 0;
     }
@@ -138,7 +138,7 @@ static int refresh_canonical_animation(void)
 {
     unsigned slot;
     if (!ld_animation_validate(&slot)) {
-        fprintf(stderr, "invalid animation target at slot %u\n", slot);
+        LOG_F(ERROR, "invalid animation target at slot %u", slot);
         return 0;
     }
     for (slot = 0; slot < LD_ANIMATION_CAPACITY; ++slot)
@@ -154,7 +154,7 @@ static int refresh_tags(void)
         ld_con_value tag = metadata->words[i];
         if (ld_con_observe(tag, (uint32_t)script[i], ld_con_reference_base(),
                            sizeof(script[i]), &observation) == LD_CON_OBSERVATION_INVALID) {
-            fprintf(stderr, "invalid CON tag at word %u\n", i);
+            LOG_F(ERROR, "invalid CON tag at word %u", i);
             return 0;
         }
         script_tags[i] = tag;
@@ -165,7 +165,7 @@ static int refresh_tags(void)
             ld_con_value tag = *ld_actor_cell_type(row, cell);
             if (ld_actor_observe_value(tag, (uint32_t)hittype[row][cell],
                                        &observation) == LD_CON_OBSERVATION_INVALID) {
-                fprintf(stderr, "invalid actor tag at row %u cell %u\n", row, cell);
+                LOG_F(ERROR, "invalid actor tag at row %u cell %u", row, cell);
                 return 0;
             }
             hittype_tags[row][cell] = tag;

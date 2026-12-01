@@ -1636,7 +1636,7 @@ void saveplayer(char spot)
     extern const char *ld_savegame_error(void);
 
     if (!ld_savegame_write((unsigned char)spot))
-        fprintf(stderr, "%s\n", ld_savegame_error());
+        LOG_F(ERROR, "%s", ld_savegame_error());
 }
 
 void loadplayer(char spot)
@@ -1645,7 +1645,7 @@ void loadplayer(char spot)
     extern const char *ld_savegame_error(void);
 
     if (!ld_savegame_read((unsigned char)spot))
-        fprintf(stderr, "%s\n", ld_savegame_error());
+        LOG_F(ERROR, "%s", ld_savegame_error());
 }
 
 /* Sector effector logic (status 3). Duke Nukem 3D 1.5 keeps the name. */

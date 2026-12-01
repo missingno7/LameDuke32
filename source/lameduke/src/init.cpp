@@ -355,11 +355,11 @@ int runFrontend(int argc, const char *const *argv)
         auto const *arg = argv[i];
         if (!strcmp(arg, "--help"))
         {
-            printf("%s [--data DIR] [--userdir DIR] [--setup|--no-setup] "
-                   "[--classic|--polymost] [--original-water] [--fullscreen|--windowed] [--exec FILE] [-map FILE] [--debug]\n",
+            LOG_F(INFO, "%s [--data DIR] [--userdir DIR] [--setup|--no-setup] "
+                   "[--classic|--polymost] [--original-water] [--fullscreen|--windowed] [--exec FILE] [-map FILE] [--debug]",
                    AppTechnicalName);
-            printf("  --demo FILE --screenshot-at CURSOR FILE.ppm [--resolution WxH]\n");
-            printf("  [-def FILE | -h FILE] [-mh FILE] [-g ARCHIVE] [-j DIR] [-noautoload]\n");
+            LOG_F(INFO, "  --demo FILE --screenshot-at CURSOR FILE.ppm [--resolution WxH]");
+            LOG_F(INFO, "  [-def FILE | -h FILE] [-mh FILE] [-g ARCHIVE] [-j DIR] [-noautoload]");
             return 0;
         }
         if (!strcmp(arg, "--smoke"))

@@ -68,8 +68,8 @@ const int32_t *ld_actor_script_span(unsigned row, unsigned cell, uint32_t words)
     if (type.kind == LD_CON_SCALAR && hittype[row][cell] == 0)
         return NULL;
     if (unresolved_count == 0)
-        fprintf(stderr, "actor row %u cell %u (kind %" PRIu32 ", value %" PRId32
-                ") cannot resolve a script span of %" PRIu32 " words and is treated as null\n",
+        LOG_F(WARNING, "actor row %u cell %u (kind %" PRIu32 ", value %" PRId32
+                ") cannot resolve a script span of %" PRIu32 " words and is treated as null",
                 row, cell, type.kind, hittype[row][cell], words);
     if (unresolved_count < UINT_MAX)
         ++unresolved_count;

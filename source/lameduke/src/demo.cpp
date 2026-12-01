@@ -364,7 +364,7 @@ int runHeadlessReplay(int argc, const char *const *argv)
         }
         if (i + 1 == argc)
         {
-            fprintf(stderr, "Missing value for %s\n", arg);
+            LOG_F(ERROR, "Missing value for %s", arg);
             return 2;
         }
         auto const *value = argv[++i];
@@ -417,21 +417,21 @@ int runHeadlessReplay(int argc, const char *const *argv)
         }
         else
         {
-            fprintf(stderr, "Unknown headless option %s\n", arg);
+            LOG_F(ERROR, "Unknown headless option %s", arg);
             return 2;
         }
     }
     if (!demoPath)
     {
-        fprintf(stderr, "Use --headless --demo FILE [--assets DIR] [--userdir DIR] "
+        LOG_F(ERROR, "Use --headless --demo FILE [--assets DIR] [--userdir DIR] "
                         "[--canonical-out FILE] [--schedule-out FILE] [--presentation-out FILE] "
                         "[--steps COUNT] [--debug | --no-debug] [--smoothratio 0..65536] "
-                        "[--polymost | --classic --framebuffer-out FILE]\n");
+                        "[--polymost | --classic --framebuffer-out FILE]");
         return 2;
     }
     if (framebufferPath && (polymost || (width && (width != LD_CLASSIC_WIDTH || height != LD_CLASSIC_HEIGHT))))
     {
-        fprintf(stderr, "--framebuffer-out requires a 320x200 classic replay.\n");
+        LOG_F(ERROR, "--framebuffer-out requires a 320x200 classic replay.");
         return 2;
     }
 
@@ -541,7 +541,7 @@ int runHeadlessReplay(int argc, const char *const *argv)
             } while (totalclock <= lockclock);
         }
     }
-    printf("Playback: %u simulation steps (outer limit %u), %u frames, clock %d/%d\n",
+    LOG_F(INFO, "Playback: %u simulation steps (outer limit %u), %u frames, clock %d/%d",
            cursor, count-1, frames, totalclock, lockclock);
     bool ok = canonicalClose();
     if (capturePath && !captured)

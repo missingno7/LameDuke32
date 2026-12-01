@@ -95,7 +95,7 @@ static void con_check_metadata(void)
     for (uint32_t i=0; i<LD_CON_SCRIPT_WORDS; ++i) {
         ld_con_value observation;
         if (ld_con_observe_script_word(i, &observation) == LD_CON_OBSERVATION_INVALID) {
-            fprintf(stderr, "CON metadata mismatch at script word %u\n", (uint32_t)i);
+            LOG_F(ERROR, "CON metadata mismatch at script word %u", (uint32_t)i);
             ld_fatal("CON compiler value/reference metadata is inconsistent");
         }
     }
@@ -244,7 +244,7 @@ int32_t transword(void)
         }
 
     textptr += l;
-    printf("  * ERROR!(L%d) Symbol '%s' is undefined.\n", (int32_t)line_number, tempbuf);
+    LOG_F(ERROR, "  * ERROR!(L%d) Symbol '%s' is undefined.", (int32_t)line_number, tempbuf);
     error++;
     return -1;
 }
@@ -278,7 +278,7 @@ void transnum(void)
         }
 
     if (!isdigit(*textptr) && *textptr != '-') {
-        printf("  * ERROR!(L%d) Paramater '%s' is undefined.\n", (int32_t)line_number, tempbuf);
+        LOG_F(ERROR, "  * ERROR!(L%d) Paramater '%s' is undefined.", (int32_t)line_number, tempbuf);
         error++;
         textptr += l;
         return;
@@ -332,7 +332,7 @@ char parsecommand(void)
             if (*textptr == '\n')
                 line_number++;
             if (*textptr == 0) {
-                printf("  * ERROR!(L%d) Found '/*' with no '*/'.\n", j);
+                LOG_F(ERROR, "  * ERROR!(L%d) Found '/*' with no '*/'.", j);
                 error++;
                 return 0;
             }
@@ -357,7 +357,7 @@ char parsecommand(void)
             }
         }
         if (i == labelcnt) {
-            printf("  * ERROR!(L%d) State '%s' not found.\n", (int32_t)line_number, CURRENT_LABEL);
+            LOG_F(ERROR, "  * ERROR!(L%d) State '%s' not found.", (int32_t)line_number, CURRENT_LABEL);
             error++;
         }
         ld_con_emission++;
@@ -372,14 +372,14 @@ char parsecommand(void)
             }
         }
         if (i == 38) {      /* oracle 1:2f136 cmp ecx,0x26 (asset worker 2026-11-27) */
-            printf("  * ERROR!(L%d) Sound '%s' not found.\n", (int32_t)line_number, CURRENT_LABEL);
+            LOG_F(ERROR, "  * ERROR!(L%d) Sound '%s' not found.", (int32_t)line_number, CURRENT_LABEL);
             error++;
         }
         return 0;
 
     case CON_ENDS:
         if (!parsing_state) {
-            printf("  * ERROR!(L%d) Found 'ends' with no 'state'.\n", (int32_t)line_number);
+            LOG_F(ERROR, "  * ERROR!(L%d) Found 'ends' with no 'state'.", (int32_t)line_number);
             error++;
             break;
         }
@@ -391,7 +391,7 @@ char parsecommand(void)
         for (i = 0; i < labelcnt; i++) {
             if (!strcmp(CURRENT_LABEL, label + (i << 6))) {
                 warning++;
-                printf("  * WARNING.(L%d) Dupiclate definition '%s' ignored.\n",
+                LOG_F(WARNING, "  * WARNING.(L%d) Dupiclate definition '%s' ignored.",
                     (int32_t)line_number, CURRENT_LABEL);
                 break;
             }
@@ -418,7 +418,7 @@ char parsecommand(void)
         for (i = 0; i < labelcnt; i++) {
             if (!strcmp(CURRENT_LABEL, label + (i << 6))) {
                 warning++;
-                printf("  * WARNING.(L%d) Dupiclate move '%s' ignored.\n",
+                LOG_F(WARNING, "  * WARNING.(L%d) Dupiclate move '%s' ignored.",
                     (int32_t)line_number, CURRENT_LABEL);
                 break;
             }
@@ -497,7 +497,7 @@ char parsecommand(void)
         while (isaltok(*textptr))
             tempbuf[j++] = *textptr++;
         tempbuf[j] = 0;
-        printf("    Loading include file %s\n", tempbuf);
+        LOG_F(INFO, "    Loading include file %s", tempbuf);
         fp = ld_open(tempbuf, O_BINARY | O_RDWR, S_IREAD);
         {
             auto const length = buildvfs_length(fp);
@@ -512,7 +512,7 @@ char parsecommand(void)
         textptr = bootleg_cache_alloc(j);
         textptr[j] = 0;
         if (!textptr) {
-            puts("  * ERROR! Not enough memory.");
+            LOG_F(ERROR, "  * ERROR! Not enough memory.");
             exit(0);
         }
         read(fp, textptr, j);
@@ -536,7 +536,7 @@ char parsecommand(void)
         for (i = 0; i < labelcnt; i++) {
             if (!strcmp(CURRENT_LABEL, label + (i << 6))) {
                 warning++;
-                printf("  * WARNING.(L%d) Dupiclate action '%s' ignored.\n",
+                LOG_F(WARNING, "  * WARNING.(L%d) Dupiclate action '%s' ignored.",
                     (int32_t)line_number, CURRENT_LABEL);
                 break;
             }
@@ -554,11 +554,11 @@ char parsecommand(void)
 
     case CON_ACTOR:
         if (parsing_state) {
-            printf("  * ERROR!(L%d) Found 'actor' within 'state'.\n", (int32_t)line_number);
+            LOG_F(ERROR, "  * ERROR!(L%d) Found 'actor' within 'state'.", (int32_t)line_number);
             error++;
         }
         if (ld_con_compiling_actor) {
-            printf("  * ERROR!(L%d) Found 'actor' within 'actor'.\n", (int32_t)line_number);
+            LOG_F(ERROR, "  * ERROR!(L%d) Found 'actor' within 'actor'.", (int32_t)line_number);
             error++;
         }
         ld_con_emission--;
@@ -608,7 +608,7 @@ char parsecommand(void)
         } else {
             ld_con_emission--;
             warning++;
-            printf("  * WARNING.(L%d) Found 'else' with no 'if', ignored.\n", (int32_t)line_number);
+            LOG_F(WARNING, "  * WARNING.(L%d) Found 'else' with no 'if', ignored.", (int32_t)line_number);
         }
         return 0;
 
@@ -656,16 +656,16 @@ char parsecommand(void)
 
     case CON_ENDA:
         if (!ld_con_compiling_actor) {
-            printf("  * ERROR!(L%d) Found 'aend' without defining 'actor'.\n", (int32_t)line_number);
+            LOG_F(ERROR, "  * ERROR!(L%d) Found 'aend' without defining 'actor'.", (int32_t)line_number);
             error++;
             break;
         }
         if (brace_depth > 0) {
-            printf("  * ERROR!(L%d) Found more '{' than '}' before 'aend'.\n", (int32_t)line_number);
+            LOG_F(ERROR, "  * ERROR!(L%d) Found more '{' than '}' before 'aend'.", (int32_t)line_number);
             error++;
         }
         if (brace_depth < 0) {
-            printf("  * ERROR!(L%d) Found more '}' than '{' before 'aend'.\n", (int32_t)line_number);
+            LOG_F(ERROR, "  * ERROR!(L%d) Found more '}' than '{' before 'aend'.", (int32_t)line_number);
             error++;
             break;
         }
@@ -694,7 +694,7 @@ void loadefs(void)
 
     fp = ld_open("game.con", O_BINARY | O_RDWR, S_IREAD);
     if (fp >= 0) {
-        puts("\nLoading script...");
+        LOG_F(INFO, "Loading script...");
         auto const length = buildvfs_length(fp);
         if (length < 2 || length >= INT32_MAX)
             ld_fatal("Invalid GAME.CON length");
@@ -703,14 +703,14 @@ void loadefs(void)
         label = bootleg_cache_alloc(MAXLABELS * LABELSIZE);
         label_payloads = reinterpret_cast<int32_t *>(bootleg_cache_alloc(MAXLABELS * sizeof(*label_payloads)));
         if (!label_payloads || !label) {
-            puts("  * ERROR! Not enough memory.");
+            LOG_F(ERROR, "  * ERROR! Not enough memory.");
             exit(0);
         }
         read(fp, textptr, fs);
         close(fp);
         last_used_text = textptr + fs - 2;
         *last_used_text = 0;
-        puts("    Compiling...");
+        LOG_F(INFO, "    Compiling...");
         memset(ld_con_actor_roots, 0, sizeof(ld_con_actor_roots));
         memset(con_metadata.labels, 0, sizeof(con_metadata.labels));
         labelcnt = 0;
@@ -723,19 +723,20 @@ void loadefs(void)
         con_store_reference(1, ld_con_emission);
         con_check_metadata();
 
-        printf("  * Found %d warning(s) and %d error(s).\n", (int32_t)warning, (int32_t)error);
+        LOG_F(INFO, "  * Found %d warning(s) and %d error(s).", (int32_t)warning, (int32_t)error);
         bootleg_cache_pop();
         bootleg_cache_pop();
         bootleg_cache_pop();
         if (!error && warning) {
-            puts("  * Press any key to ignore, or ESC to exit.");
+            LOG_F(WARNING, "  * Press any key to ignore, or ESC to exit.");
             if (ld_getch() < ' ')
                 exit(0);
         }
         if (error)
             exit(0);
-        printf("    Total Lines:%d.\n", (int32_t)(total_lines += line_number));
-        printf("    Code Size:%d bytes.\n", ((int32_t)emission_index(ld_con_emission, 0) - 1) * (int32_t)sizeof(*script));
+        total_lines += line_number;
+        LOG_F(INFO, "    Total Lines:%d.", (int32_t)total_lines);
+        LOG_F(INFO, "    Code Size:%d bytes.", ((int32_t)emission_index(ld_con_emission, 0) - 1) * (int32_t)sizeof(*script));
     }
 }
 
