@@ -1282,8 +1282,6 @@ static void draw_view_frame(ld_view_window window, int ratio, short player, fix1
         permanentwritesprite(0, 0, 0x492, 0, 0, 0, LD_UI_WIDTH - 1, LD_UI_HEIGHT - 1);
     }
     draw_camera_views();
-    if (player < 0 && !cl_viewbob)
-        player = view_frame.player;
     ld_render_pass(main, 0, ratio, view_frame.camera ? -1 : player, mouseYaw, mousePitch, immediateYaw);
     if (videoGetRenderMode() == REND_POLYMOST || view_frame.water || ld_render_present_tile_used(572))
         renderApplyWaterReflection();

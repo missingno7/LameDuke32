@@ -5,7 +5,7 @@
 namespace lameduke
 {
 extern int32_t r_interpolate;
-extern int32_t fov, r_showfps, hud_stats, hud_scale, hud_statusbarmode, hud_showmapname, cl_viewbob;
+extern int32_t fov, r_showfps, hud_stats, hud_scale, hud_statusbarmode, hud_showmapname;
 
 void ld_view_register_cvars();
 int ld_view_statusbar_top();

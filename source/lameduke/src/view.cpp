@@ -23,7 +23,6 @@ int32_t hud_stats;
 int32_t hud_scale = 100;
 int32_t hud_statusbarmode = 1;
 int32_t hud_showmapname = 1;
-int32_t cl_viewbob = 1;
 
 extern int32_t lockclock;
 extern const char *userMapFile;
@@ -38,7 +37,6 @@ void ld_view_register_cvars()
         { "hud_scale", "status and inventory scale", &hud_scale, CVAR_INT | CVAR_FUNCPTR, 36, 100 },
         { "hud_statusbarmode", "draw the status bar over the view", &hud_statusbarmode, CVAR_BOOL | CVAR_FUNCPTR, 0, 1 },
         { "hud_showmapname", "display the level or map name on load", &hud_showmapname, CVAR_BOOL, 0, 1 },
-        { "cl_viewbob", "enable vertical view bobbing", &cl_viewbob, CVAR_BOOL, 0, 1 },
     };
 
     // The draw pass reads the current values, including changes made by menus.
@@ -85,7 +83,6 @@ struct PlayerView
     vec3_t pos;
     int32_t horizon;
     int16_t angle, sector, owner, health;
-    int32_t bobZ;
 };
 
 struct Interpolation
@@ -118,21 +115,7 @@ fix16_t interpolateAngle(int from, int to, int ratio)
 PlayerView playerView(short player)
 {
     auto const &p = ps[player];
-    int32_t bobZ = 0;
-    // Surface water embeds the bob in posz. Recover the displacement around
-    // the 34-unit eye height only while settled at the surface.
-    if (p.on_ground && p.health > 0 && !p.jetpack_on && p.on_crane < 0 && !p.jumping_counter &&
-        (unsigned)p.cursectnum < (unsigned)numsectors && (sector[p.cursectnum].lotag & 0x7fff) == 1)
-    {
-        int const crouch = (syncbits[player] & SB_CROUCH) ? 2048 : 0;
-        int const eyeZ = getflorzofslope(p.cursectnum, p.posx, p.posy) - (34 << 8) + crouch;
-        int const offset = p.posz - eyeZ;
-        // The quarter-step settling in processinput bounds this offset to
-        // three times the maximum sine contribution (256 z units).
-        if ((unsigned)offset <= 3 * 256)
-            bobZ = offset;
-    }
-    return {{p.posx, p.posy, p.posz}, p.horiz, int16_t(p.ang + p.look_ang), p.cursectnum, p.newowner, p.health, bobZ};
+    return {{p.posx, p.posy, p.posz}, p.horiz, int16_t(p.ang + p.look_ang), p.cursectnum, p.newowner, p.health};
 }
 
 SpritePosition spritePosition(int i)
@@ -316,9 +299,7 @@ void drawPass(const ld_view_pass &pass, int ratio = 65536, short player = -1,
             angle = immediateYaw ? F16(current.angle) : interpolateAngle(old.angle, current.angle, ratio);
             angle = (angle + mouseYaw) & 0x7ffffff;
             horizon = mousePitch >= 0 ? mousePitch : F16(old.horizon) + (current.horizon - old.horizon) * ratio;
-            int const bobZ = cl_viewbob ? 0 : interpolate(old.bobZ, current.bobZ, ratio);
-            pos.z -= bobZ;
-            updateLaser = ratio != 65536 || mouseYaw != 0 || horizon != F16(current.horizon) || bobZ != 0;
+            updateLaser = ratio != 65536 || mouseYaw != 0 || horizon != F16(current.horizon);
         }
     }
     RP_WRITE(renderPresentationTap, RP_PASS, pass.target, pos.x, pos.y, pos.z,
