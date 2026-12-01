@@ -1791,23 +1791,40 @@ int32_t *renderGet19941230SpriteX()
     return classicSpriteX_19941230;
 }
 
-static bool classicAddSprite_19941230(int16_t index, int16_t sectnum, vec2_t delta)
+static int32_t classicSpriteDepth(vec2_t delta)
 {
-    auto const spr = (uspriteptr_t)&sprite[index];
-    int32_t const depth = int32_t(uint32_t(delta.x)*cosglobalang + uint32_t(delta.y)*singlobalang) >> 6;
-    if (depth <= 1024 && !(spr->cstat & 48))
-        return false;
+    return int32_t(uint32_t(delta.x)*cosglobalang + uint32_t(delta.y)*singlobalang) >> 6;
+}
 
-    int const slot = spritesortcnt;
-    if (renderAddTsprite(index, sectnum))
-        return true;
-
+static void classicSetSpriteProjection(int slot, vec2_t delta, int32_t depth)
+{
     classicSpriteDepth_19941230[slot] = depth;
     if (depth > 1024)
     {
         int32_t const lateral = int32_t(uint32_t(delta.y)*cosglobalang - uint32_t(delta.x)*singlobalang) >> 6;
         classicSpriteX_19941230[slot] = (xdimen << 7) + scale(lateral, xdimen << 7, mulscale16(depth, viewingrange));
     }
+}
+
+bool renderProject19941230TSprite(int slot)
+{
+    vec2_t const delta = {tsprite[slot].x - globalposx, tsprite[slot].y - globalposy};
+    int32_t const depth = classicSpriteDepth(delta);
+    classicSetSpriteProjection(slot, delta, depth);
+    return depth > 1024;
+}
+
+static bool classicAddSprite_19941230(int16_t index, int16_t sectnum, vec2_t delta)
+{
+    int32_t const depth = classicSpriteDepth(delta);
+    if (depth <= 1024 && !(sprite[index].cstat & 48))
+        return false;
+
+    int const slot = spritesortcnt;
+    if (renderAddTsprite(index, sectnum))
+        return true;
+
+    classicSetSpriteProjection(slot, delta, depth);
     return false;
 }
 

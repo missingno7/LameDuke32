@@ -12,8 +12,7 @@ namespace lameduke
 {
 #include "game.h"
 #include "ld_savegame.h"
-extern player_struct ps[LD_MAXPLAYERS];
-extern short screenpeek;
+#include "player.h"
 
 int32_t r_interpolate = 1;
 
@@ -22,6 +21,7 @@ namespace
 constexpr int kReplayTile = MAXTILES - 1;
 constexpr int kCameraTile = MAXTILES - 2;
 constexpr int kSaveTile = MAXTILES - 3;
+constexpr int kLaserSight = 214;
 ld_view_window viewWindow = {0, 0, 319, 199};
 int32_t viewPalette;
 bool presenting;
@@ -29,6 +29,7 @@ bool logicalTarget;
 bool mapPresentation;
 bool screenshotRequested;
 ld_ui_anchor uiAnchor;
+bool weaponOverlay;
 ld_overlay_draw *overlay;
 unsigned overlayCapacity, overlayCount;
 ld_render_visibility frameSeen;
@@ -171,12 +172,76 @@ void snapshotSpriteAppearance(ld_view_pass &pass)
         pass.appearance[indices[i]] = {picnums[i], palettes[i], flags[i], spriteGeneration[indices[i]]};
 }
 
+void drawPistolLaser(short player, vec3_t const &pos, int16_t sect, fix16_t angle, fix16_t horizon, bool classic)
+{
+    auto const &p = ps[player];
+    int const roomCandidates = spritesortcnt;
+    for (int index = headspritestat[STAT_MISC]; index >= 0; index = nextspritestat[index])
+    {
+        auto const &spr = sprite[index];
+        if (spr.picnum != kLaserSight || spr.owner != p.i)
+            continue;
+
+        // Match spawn_pistol_tracer's muzzle, ray and hit offset using the draw pose.
+        auto const &sine = engineGetSineTable();
+        auto const sinAngle = [&](fix16_t a) {
+            int const whole = (a >> 16) & 2047;
+            return interpolate(sine[whole], sine[(whole + 1) & 2047], a & 65535);
+        };
+        int const weaponPos = p.weapon_pos & 127;
+        fix16_t const yaw = classic ? F16(fix16_to_int(angle)) : angle;
+        fix16_t const aim = yaw + (5 - weaponPos) * F16(16);
+        int const muzzleX = sinAngle(aim + F16(512)) >> 8, muzzleY = sinAngle(aim) >> 8;
+        fix16_t const ray = aim + (syncangvel[player] >> 3) * F16(1);
+        if (classic && yxaspect == 65536 && viewingrange == 65536)
+            horizon = F16(fix16_to_int(horizon));
+        int const dz = (F16(100) - horizon) >> 5;
+        hitdata_t hit;
+        hitscan(pos.x + muzzleX, pos.y + muzzleY, pos.z + 5376 - (weaponPos << 10), sect,
+                sinAngle(ray + F16(512)), sinAngle(ray), dz,
+                &hit.sect, &hit.wall, &hit.sprite, &hit.x, &hit.y, &hit.z);
+
+        int slot = 0;
+        while (slot < roomCandidates && tsprite[slot].owner != index)
+            ++slot;
+        if ((unsigned)hit.sect >= (unsigned)numsectors || !bitmap_test(::gotsector, hit.sect))
+        {
+            if (slot < roomCandidates)
+                tsprite[slot].xrepeat = tsprite[slot].yrepeat = 0;
+            continue;
+        }
+
+        // Rooms may have culled the old position, including a hidden tic miss.
+        if (slot == roomCandidates)
+        {
+            if (spritesortcnt >= MAXSPRITESONSCREEN)
+                continue;
+            slot = spritesortcnt;
+            renderAddTSpriteFromSprite(index);
+        }
+        auto &dot = tsprite[slot];
+        auto const &surface = sector[hit.sect];
+        dot.sectnum = hit.sect;
+        dot.pal = (surface.ceilingstat & 1) ? surface.ceilingpal : surface.floorpal;
+        dot.x = hit.x + (sinAngle(aim + F16(1536)) >> 8);
+        dot.y = hit.y + (sinAngle(aim + F16(1024)) >> 8);
+        dot.z = hit.z + 1024 + (sine[p.bobcounter & 2047] >> 8);
+        if (surface.floorz - 768 < dot.z)
+            dot.z -= 768;
+        int const dx = pos.x - dot.x, dy = pos.y - dot.y;
+        dot.xrepeat = dot.yrepeat = min(32, (ksqrt(uint32_t(dx)*dx + uint32_t(dy)*dy) >> 8) + 1);
+        if (classic && !renderProject19941230TSprite(slot))
+            dot.xrepeat = dot.yrepeat = 0;
+    }
+}
+
 void drawPass(const ld_view_pass &pass, int ratio = 65536, short player = -1,
               fix16_t mouseYaw = 0, fix16_t mousePitch = -1, bool immediateYaw = false)
 {
     vec3_t pos = {pass.x, pass.y, pass.z};
     fix16_t angle = F16(pass.angle), horizon = F16(pass.horizon);
     int16_t sect = pass.sector;
+    bool updateLaser = false;
     if (player >= 0)
     {
         auto const current = playerView(player);
@@ -197,6 +262,7 @@ void drawPass(const ld_view_pass &pass, int ratio = 65536, short player = -1,
             angle = immediateYaw ? F16(current.angle) : interpolateAngle(old.angle, current.angle, ratio);
             angle = (angle + mouseYaw) & 0x7ffffff;
             horizon = mousePitch >= 0 ? mousePitch : F16(old.horizon) + (current.horizon - old.horizon) * ratio;
+            updateLaser = ratio != 65536 || mouseYaw != 0 || horizon != F16(current.horizon);
         }
     }
     RP_WRITE(renderPresentationTap, RP_PASS, pass.target, pos.x, pos.y, pos.z,
@@ -234,6 +300,8 @@ void drawPass(const ld_view_pass &pass, int ratio = 65536, short player = -1,
         // The v5 renderer ignores bit 7, which the shared renderers use to center sprites vertically.
         candidate.cstat = (candidate.cstat & ~0xff) | (appearance.flags & ~CSTAT_SPRITE_YCENTER);
     }
+    if (updateLaser)
+        drawPistolLaser(player, pos, sect, angle, horizon, classic);
     renderDrawMasks();
     if (classic)
         memcpy(spriteX, logicalX, sizeof(logicalX));
@@ -406,6 +474,7 @@ void submitOverlay(ld_overlay_draw draw)
     {
         if (overlayCount == overlayCapacity)
             ld_fatal("View overlay command capacity exceeded");
+        draw.weapon = weaponOverlay;
         overlay[overlayCount++] = draw;
     }
     else if (!logicalTarget)
@@ -652,6 +721,7 @@ ld_view_window ld_render_scale_window(ld_view_window window) { return window; }
 int32_t ld_render_get_pal() { return viewPalette; }
 void ld_render_set_pal(int32_t pal) { viewPalette = pal; }
 void ld_render_ui_anchor(ld_ui_anchor anchor) { uiAnchor = anchor; }
+void ld_render_set_weapon_overlay(bool enabled) { weaponOverlay = enabled; }
 void ld_render_capture_overlay(ld_overlay_draw *commands, unsigned capacity)
 {
     overlay = commands;
@@ -693,9 +763,9 @@ void ld_render_draw_view_overlay(const ld_overlay_draw *commands, unsigned count
     for (unsigned i = 0; i < count; ++i)
     {
         auto const &draw = commands[i];
-        if (ratio != 65536 && previousPlayer >= 0 && draw.anchor == LD_UI_BOTTOM)
+        if (ratio != 65536 && previousPlayer >= 0 && draw.weapon)
         {
-            while (weaponIndex < previous_count && previous[weaponIndex].anchor != LD_UI_BOTTOM)
+            while (weaponIndex < previous_count && !previous[weaponIndex].weapon)
                 ++weaponIndex;
             if (weaponIndex < previous_count)
             {

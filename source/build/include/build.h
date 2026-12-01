@@ -1134,6 +1134,7 @@ int16_t const (&engineGetSineTable())[2048];
 // Scope the historical Classic candidate feed to a logical view.
 void renderSet19941230Logical(bool enabled);
 int32_t *renderGet19941230SpriteX();
+bool renderProject19941230TSprite(int slot);
 char const *renderGet19941230SpritePalettes();
 
 EXTERN int32_t crctab16[256];

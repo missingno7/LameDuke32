@@ -53,8 +53,10 @@ typedef struct {
     unsigned char flags, palette;
     ld_overlay_kind kind;
     ld_ui_anchor anchor;
+    bool weapon = false;
 } ld_overlay_draw;
 
+void ld_render_set_weapon_overlay(bool enabled);
 void ld_render_capture_overlay(ld_overlay_draw *commands, unsigned capacity);
 unsigned ld_render_end_overlay(void);
 void ld_render_draw_overlay(const ld_overlay_draw *commands, unsigned count);

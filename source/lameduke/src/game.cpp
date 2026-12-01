@@ -1329,7 +1329,9 @@ void ld_view_player_hud(short player)
         cameratext();
     } else {
         ld_render_ui_anchor(LD_UI_BOTTOM);
+        ld_render_set_weapon_overlay(true);
         displayweapon(player);
+        ld_render_set_weapon_overlay(false);
         ld_render_ui_anchor(LD_UI_CENTER);
         displaystatus(player);
         ld_render_ui_anchor(LD_UI_BOTTOM_LEFT);
