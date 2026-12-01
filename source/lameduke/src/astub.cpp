@@ -96,23 +96,6 @@ static int32_t LoadV5Board(const char *name, char flags, vec3_t *where, int16_t 
     return 0;
 }
 
-static bool V5IndicesUnchanged()
-{
-    if (invalidV5Board)
-        return false;
-    if (!v5board.hasIndexedData())
-        return true;
-    if (v5board.sectors.size() != (size_t)numsectors || v5board.walls.size() != (size_t)numwalls)
-        return false;
-    for (int i = 0; i < numsectors; ++i)
-        if (v5board.sectors[i].wallptr != sector[i].wallptr || v5board.sectors[i].wallnum != sector[i].wallnum)
-            return false;
-    for (int i = 0; i < numwalls; ++i)
-        if (v5board.walls[i].point2 != wall[i].point2)
-            return false;
-    return true;
-}
-
 static bool PrepareV5Fields()
 {
     if (newnumwalls >= 0 || joinsector[0] >= 0 || circlewall >= 0)
@@ -120,28 +103,19 @@ static bool PrepareV5Fields()
         message("Finish the current geometry edit before changing v5 historical fields.");
         return false;
     }
-    if (!V5IndicesUnchanged())
+    if (invalidV5Board)
     {
-        printmessage16("Geometry changed. V5 sidecar indices need the original topology.");
+        message("V5 board data is incomplete after a failed load.");
         return false;
-    }
-    if (!v5board.hasIndexedData())
-    {
-        v5board.sectors.clear();
-        v5board.walls.clear();
-        for (int i = 0; i < numsectors; ++i)
-            v5board.sectors.push_back({0, 0, 0, 0, sector[i].wallptr, sector[i].wallnum});
-        for (int i = 0; i < numwalls; ++i)
-            v5board.walls.push_back({-1, -1, wall[i].point2});
     }
     return true;
 }
 
 static bool V5TopologyAllowed()
 {
-    if (!invalidV5Board && !v5board.hasIndexedData())
+    if (!invalidV5Board)
         return true;
-    message("V5 historical fields depend on the existing sector and wall indices.");
+    message("V5 board data is incomplete after a failed load.");
     return false;
 }
 
@@ -418,6 +392,9 @@ static const char *Help3d[]=
     " F4 = TOGGLE AMBIENT SOUNDS",
     " F6 = AUTOMATIC SECTOREFFECTOR HELP",
     " F7 = AUTOMATIC SECTOR TAG HELP",
+    " ALT-G = TOGGLE FLOOR GROUDRAW",
+    " ALT-V = PICK FLOOR BUMP-MAP TILE",
+    " E = TOGGLE FLOOR/CEILING UN-EXPANSION",
     "",
     " ' A = TOGGLE AUTOSAVE",
     " ' D = CYCLE SPRITE SKILL DISPLAY",
@@ -459,6 +436,7 @@ void ExtLoadMap(const char *mapname)
 
     getmessageleng = 0;
     getmessagetimeoff = 0;
+    joinsector[0] = -1;
 
     if (!loadedV5Board)
     {
@@ -2456,22 +2434,22 @@ static FORCE_INLINE bool IsValidTile(int const idTile)
     return (unsigned)idTile < (unsigned)EditorTileLimit() && tilesiz[idTile].x && tilesiz[idTile].y && rottile[idTile].owner == -1;
 }
 
-static int32_t SelectAllTiles(int32_t iCurrentTile)
+static void ShowAllTiles()
 {
-    if (iCurrentTile < localartlookupnum)
-        iCurrentTile = localartlookup[iCurrentTile];
-    else
-        iCurrentTile = 0;
-
     localartlookupnum = EditorTileLimit();
-
     for (int i = 0; i < EditorTileLimit(); i++)
     {
         localartlookup[i] = i;
         localartfreq[i] = 0;
     }
 
-    return iCurrentTile;
+}
+
+static int32_t SelectAllTiles(int32_t iCurrentTile)
+{
+    int const tile = iCurrentTile < localartlookupnum ? localartlookup[iCurrentTile] : 0;
+    ShowAllTiles();
+    return tile;
 }
 
 static int32_t OnGotoTile(int32_t tileNum);
@@ -2798,7 +2776,7 @@ static int32_t editorCalculateTileUsage(int32_t idInitialTile)
     return idInitialTile;
 }
 
-static int32_t editorGetTile(int32_t idInitialTile)
+static int32_t editorGetTile(int32_t idInitialTile, bool allTiles = false)
 {
     int32_t mtile = 0, omousex = searchx, omousey = searchy, moffset = 0;
     int32_t nmoffset = 0;
@@ -2813,7 +2791,14 @@ static int32_t editorGetTile(int32_t idInitialTile)
 
     int32_t const idInitialPal = globalpal;
 
-    int32_t tileNum   = editorCalculateTileUsage(idInitialTile);
+    int32_t tileNum;
+    if (allTiles)
+    {
+        ShowAllTiles();
+        tileNum = clamp(idInitialTile, 0, EditorTileLimit() - 1);
+    }
+    else
+        tileNum = editorCalculateTileUsage(idInitialTile);
     int32_t iLastTile = tileNum, idSelectedTile = tileNum;
 
     int32_t nXTiles = 0, nYTiles = 0, nDisplayedTiles = 0;
@@ -3190,6 +3175,49 @@ static int32_t editorGetTile(int32_t idInitialTile)
     popDisableFog();
 
     return idSelectedTile;
+}
+
+static void HandleV5HeightmapKeys()
+{
+    if (!editorV5Data() || !eitherALT || eitherCTRL || eitherSHIFT ||
+        keystatus[KEYSC_QUOTE] || keystatus[KEYSC_SEMI] ||
+        (!keystatus[KEYSC_G] && !keystatus[KEYSC_V]))
+        return;
+
+    bool const toggle = PRESSED_KEYSC(G);
+    bool const select = PRESSED_KEYSC(V);
+    if (!AIMING_AT_FLOOR || (unsigned)searchsector >= v5board.sectors.size() || !PrepareV5Fields())
+        return;
+
+    int const sectnum = searchsector;
+    auto &data = v5board.sectors[sectnum];
+    if (toggle)
+    {
+        if (!data.floorheightmap && (unsigned)data.floorheinum >= V5_MAXTILES)
+        {
+            message("Pick a valid bump-map tile with Alt-V first.");
+            return;
+        }
+        data.floorheightmap ^= 2;
+        v5UpdateHeightmapTiles(v5board);
+        asksave = 1;
+        message("Sector %d floor groudraw %s", sectnum, ONOFF(data.floorheightmap));
+    }
+
+    if (select)
+    {
+        int const oldPal = globalpal;
+        globalpal = 0;
+        int const tile = editorGetTile(data.floorheinum, true);
+        globalpal = oldPal;
+        if ((unsigned)tile < V5_MAXTILES && tile != data.floorheinum)
+        {
+            data.floorheinum = tile;
+            v5UpdateHeightmapTiles(v5board);
+            asksave = 1;
+            message("Sector %d floor bump-map tile %d", sectnum, tile);
+        }
+    }
 }
 
 static int32_t OnSaveTileGroup(void)
@@ -4509,7 +4537,7 @@ static void HandleSlopeKeys()
 
 }
 
-bool lameduke::testEditorKeysAndVM(const v5board_t &board)
+bool lameduke::testEditorKeysAndVM()
 {
     if (numsectors < 1 || numwalls < 1 || Numsprites < 1)
         return false;
@@ -4537,18 +4565,6 @@ bool lameduke::testEditorKeysAndVM(const v5board_t &board)
             if (modifier)
                 keystatus[modifier] = 0;
         }
-    }
-
-    v5board = board;
-    editorTopologyAllowed = V5TopologyAllowed;
-    int16_t const first = sector[0].wallptr;
-    int32_t const firstX = wall[first].x, firstY = wall[first].y;
-    SetFirstWall(0, wall[first].point2, 0); // Alt-F in 2D/3D
-    if (asksave || wall[first].x != firstX || wall[first].y != firstY ||
-        !Bstrstr(getmessage, "existing sector and wall indices"))
-    {
-        LOG_F(ERROR, "The relative alignment command did not preserve the indexed v5 fields.");
-        return false;
     }
 
     C_Compile(" ", 0);  // Initialize the interactive compiler's instruction buffer.
@@ -4860,6 +4876,8 @@ static void Keys3d(void)
         spriteinsertmode = !spriteinsertmode;
         message("Sprite insertion clips non-hitscan sprites: %s", ONOFF(spriteinsertmode));
     }
+
+    HandleV5HeightmapKeys();
 
     if (PRESSED_KEYSC(V))  //V
     {
@@ -5533,7 +5551,9 @@ static void Keys3d(void)
         if (AIMING_AT_CEILING_OR_FLOOR)
         {
             AIMED_CEILINGFLOOR(stat) ^= 8;
-            message("Sector %d %s texture expansion bit %s", searchsector, typestr[searchstat],
+            message(engineUsesEarlyCompatibility() ? "Sector %d %s texture un-expansion %s"
+                                                   : "Sector %d %s texture expansion bit %s",
+                    searchsector, typestr[searchstat],
                     ONOFF(AIMED_CEILINGFLOOR(stat)&8));
             asksave = 1;
         }
@@ -8344,6 +8364,7 @@ int32_t ExtPreInit(int32_t argc,char const * const * argv)
     loadboard_replace = LoadV5Board;
     saveboard_replace = SaveV5Board;
     editorTopologyAllowed = V5TopologyAllowed;
+    editorV5Board = &v5board;
     g_namesFileName = "DEFS.CON";
     G_AddDef("lameduke.def");
     g_useCwd = 1;
@@ -10481,9 +10502,7 @@ template <typename Field> static void EditV5Flags(Field &flags, int mask)
     if (value == flags)
         return;
 
-    if (mask == V5_SECTOR_STAT_MASK && (value & 2))
-        message("%s", V5_SLOPE_MESSAGE);
-    else if ((value & ~mask) || (mask == V5_SPRITE_CSTAT_MASK && !v5SpriteCstatValid(value)))
+    if ((value & ~mask) || (mask == V5_SPRITE_CSTAT_MASK && !v5SpriteCstatValid(value)))
         message("%s %d has flags with no v5 meaning.", med_typename, med_thenum);
     else
         flags = value;
@@ -10498,28 +10517,37 @@ static void ShowV5Property(char const *label, int value, char const *why)
         message("%s", why);
 }
 
-static void V5SidecarEdited()
+static void EditV5SurfaceFlags(sectortype &s, v5board_t::sector_t &v5, bool floor)
 {
-#if M32_UNDO
-    // The shared history snapshots only the modern Build records.
-    map_undoredo_free();
-#endif
-    asksave = 1;
+    auto &flags = floor ? s.floorstat : s.ceilingstat;
+    auto &groudraw = floor ? v5.floorheightmap : v5.ceilingheightmap;
+    int const tile = floor ? v5.floorheinum : v5.ceilingheinum;
+    uint16_t value = flags | groudraw;
+    handlemed(1, "Flags (hex)", "Flags", &value, sizeof(value), UINT16_MAX, 0);
+    if (value == (flags | groudraw))
+        return;
+    if (value & ~(V5_SECTOR_STAT_MASK | 2))
+        message("Sector %d has flags with no v5 meaning.", med_thenum);
+    else if ((value & 2) && (unsigned)tile >= V5_MAXTILES)
+        message("Set a valid bump-map tile before enabling groudraw.");
+    else
+    {
+        flags = value & V5_SECTOR_STAT_MASK;
+        groudraw = value & 2;
+        v5UpdateHeightmapTiles(v5board);
+        asksave = 1;
+    }
 }
 
-static void EditHeightmap(int16_t &tile, uint8_t &enabled)
+static void EditHeightmap(int16_t &tile)
 {
-    int16_t const previous = enabled ? tile : -1;
-    int16_t value = previous;
-    handlemed(0, "Heightmap tile", "Heightmap tile (-1 disables)", &value, sizeof(value), V5_MAXTILES - 1, 1);
-    if (value < -1)
-        message("Heightmap tile must be -1 or in the v5 tile range.");
-    else if (value != previous)
+    int16_t value = tile;
+    handlemed(0, "Bump-map number", "Bump-map number", &value, sizeof(value), V5_MAXTILES - 1, 0);
+    if (value != tile && (unsigned)value < V5_MAXTILES)
     {
-        enabled = value >= 0 ? 2 : 0;
-        if (enabled)
-            tile = value;
-        V5SidecarEdited();
+        tile = value;
+        v5UpdateHeightmapTiles(v5board);
+        asksave = 1;
     }
 }
 
@@ -10583,7 +10611,7 @@ static void EditSectorData(int16_t sectnum)
             {
             case 0:
                 if (engineUsesEarlyCompatibility())
-                    EditV5Flags(sector[sectnum].ceilingstat, V5_SECTOR_STAT_MASK);
+                    EditV5SurfaceFlags(sector[sectnum], v5, false);
                 else
                 {
 #ifdef YAX_ENABLE__COMPAT
@@ -10624,7 +10652,7 @@ static void EditSectorData(int16_t sectnum)
                           sizeof(sector[sectnum].ceilingpicnum), EditorTileLimit()-1, 0);
                 break;
             case 5:
-                EditHeightmap(v5.ceilingheinum, v5.ceilingheightmap);
+                EditHeightmap(v5.ceilingheinum);
                 break;
             case 6:
                 handlemed(0, "Palookup number", "Ceiling Palookup Number", &sector[sectnum].ceilingpal,
@@ -10638,7 +10666,7 @@ static void EditSectorData(int16_t sectnum)
             {
             case 0:
                 if (engineUsesEarlyCompatibility())
-                    EditV5Flags(sector[sectnum].floorstat, V5_SECTOR_STAT_MASK);
+                    EditV5SurfaceFlags(sector[sectnum], v5, true);
                 else
                 {
 #ifdef YAX_ENABLE__COMPAT
@@ -10682,8 +10710,7 @@ static void EditSectorData(int16_t sectnum)
                           sizeof(sector[sectnum].floorpicnum), EditorTileLimit()-1, 0);
                 break;
             case 5:
-                EditHeightmap(v5.floorheinum, v5.floorheightmap);
-                sectorheightmaptile[sectnum] = v5.floorheightmap ? v5.floorheinum : -1;
+                EditHeightmap(v5.floorheinum);
                 break;
             case 6:
                 handlemed(0, "Palookup number", "Floor Palookup Number", &sector[sectnum].floorpal,
@@ -10813,7 +10840,7 @@ static void EditWallData(int16_t wallnum)
                 {
                     v5.nextwall = value;
                     v5.nextsector = target;
-                    V5SidecarEdited();
+                    asksave = 1;
                 }
             }
             break;

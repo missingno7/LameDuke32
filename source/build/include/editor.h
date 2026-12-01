@@ -182,6 +182,7 @@ typedef struct mapundo_
 
     XXH64_hash_t crc[3];
 
+    struct v5board_t *v5;
     struct mapundo_ *next;  // 'redo' loads this
     struct mapundo_ *prev;  // 'undo' loads this
 } mapundo_t;

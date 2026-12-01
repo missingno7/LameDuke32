@@ -20,7 +20,7 @@ int room(int x0, int y0, int x1, int y1, int heightTile, v5board_t &board)
     s.floorpicnum = heightTile >= 0 ? surfaceTile : 183;
     s.extra = -1;
     board.sectors.push_back({ 0, int16_t(heightTile < 0 ? 0 : heightTile), 0,
-                              uint8_t(heightTile >= 0 ? 2 : 0), s.wallptr, s.wallnum });
+                              uint8_t(heightTile >= 0 ? 2 : 0) });
 
     vec2_t const corners[] = { {x0,y0}, {x1,y0}, {x1,y1}, {x0,y1} };
     for (int i = 0; i < 4; ++i)
@@ -34,7 +34,7 @@ int room(int x0, int y0, int x1, int y1, int heightTile, v5board_t &board)
         w.xrepeat = 8;
         w.yrepeat = 8;
         w.nextwall = w.nextsector = w.extra = -1;
-        board.walls.push_back({ -1, -1, w.point2 });
+        board.walls.emplace_back();
     }
     return index;
 }
@@ -56,6 +56,7 @@ void marker(int sect, int x, int y, int z)
     s.y = y;
     s.z = z;
     s.picnum = 173; // HANGLIGHT
+    s.clipdist = 32;
     s.xrepeat = s.yrepeat = 8;
     s.owner = s.extra = -1;
     s.sectnum = sect;
@@ -91,7 +92,11 @@ int makeBoard(int number, const char *path)
     else
         room(0, 0, number == 1 ? 1024 : 1536, 1024, number == 1 ? hillTile : ridgeTile, board);
 
-    return engineSaveBoardV5(path, &start, 11, 0, board);
+    char error[512];
+    int const result = engineSaveBoardV5(path, &start, 11, 0, board, error, sizeof(error));
+    if (result)
+        LOG_F(ERROR, "%s", error);
+    return result;
 }
 }
 

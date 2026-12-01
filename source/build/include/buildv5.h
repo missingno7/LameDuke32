@@ -10,7 +10,9 @@ enum : int
     V5_MAXSECTORS = 1024,
     V5_MAXWALLS = 8192,
     V5_MAXSPRITES = 4096,
+    V5_MAXEXTRAS = 4096,
     V5_MAXTILES = 4096,
+    V5_EXTRA_SIZE = 10,
     V5_SECTOR_STAT_MASK = 0x7d,  // bit 1 lives in the heightmap sidecar
     V5_WALL_CSTAT_MASK = 0x1ff,
     V5_SPRITE_CSTAT_MASK = 0x7f,
@@ -28,15 +30,13 @@ struct v5board_t
 {
     struct sector_t
     {
-        int16_t ceilingheinum, floorheinum;
-        uint8_t ceilingheightmap, floorheightmap;
-        int16_t wallptr, wallnum;
+        int16_t ceilingheinum = 0, floorheinum = 0;
+        uint8_t ceilingheightmap = 0, floorheightmap = 0;
     };
 
     struct wall_t
     {
-        int16_t nextsector, nextwall;
-        int16_t point2;
+        int16_t nextsector = -1, nextwall = -1;
     };
 
     std::vector<sector_t> sectors;
@@ -44,19 +44,20 @@ struct v5board_t
     // The full LameDuke extras block, including its count and any following bytes.
     std::vector<uint8_t> tail{0, 0};
 
-    bool hasIndexedData() const
-    {
-        for (auto const &s : sectors)
-            if (s.ceilingheightmap || s.floorheightmap || s.ceilingheinum || s.floorheinum)
-                return true;
-        for (auto const &w : walls)
-            if (w.nextsector != -1 || w.nextwall != -1)
-                return true;
-        return tail.size() > 2;
-    }
-
     bool loaded = false;
     vec3_t start{};
     int16_t ang = 0, sect = -1;
     int16_t loadedAng = 0, loadedSect = -1;
 };
+
+// Installed by the v5 editor. The game has its own historical board state.
+extern v5board_t *editorV5Board;
+
+inline v5board_t *editorV5Data()
+{
+    return engineUsesEarlyCompatibility() ? editorV5Board : nullptr;
+}
+
+void v5UpdateHeightmapTiles(const v5board_t &board);
+void v5RemapWallLinks(v5board_t &board, int first, int count, const int16_t *oldToNew);
+void v5PermuteWalls(v5board_t &board, int first, int count, const int16_t *oldToNew);

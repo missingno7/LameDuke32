@@ -12084,8 +12084,7 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
                 {
                     uint8_t const ceilingHeight = v5sect.ceilingstat & 2;
                     uint8_t const floorHeight = v5sect.floorstat & 2;
-                    v5board->sectors[i] = {v5sect.ceilingheinum, v5sect.floorheinum, ceilingHeight, floorHeight,
-                                           int16_t(v5sect.wallptr), int16_t(v5sect.wallnum)};
+                    v5board->sectors[i] = {v5sect.ceilingheinum, v5sect.floorheinum, ceilingHeight, floorHeight};
                     // The modern converter scales heinum when the slope bit is set.
                     // Keep the historical flag and tile exclusively in the sidecar.
                     v6sect.ceilingstat = uint8_t(v5sect.ceilingstat) & ~2u;
@@ -12170,7 +12169,7 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
                 convertv5wallv6(&v5wall, &v6wall, i);
                 convertv6wallv7(&v6wall, &wall[i]);
                 if (v5board)
-                    v5board->walls[i] = {v5wall.nextsector2, v5wall.nextwall2, v5wall.point2};
+                    v5board->walls[i] = {v5wall.nextsector2, v5wall.nextwall2};
             }
             break;
         }
@@ -12336,11 +12335,10 @@ static bool validateBoardV5(v5board_t const &board, int16_t startSector, char *e
     if (startSector < -1 || startSector >= numsectors)
         return invalid("board", 0, "startsectnum", startSector);
 
-    bool const indexed = board.hasIndexedData();
-    if (indexed && board.sectors.size() != (size_t)numsectors)
-        return invalid("board", 0, "numsectors (historical fields depend on sector indices)", numsectors);
-    if (indexed && board.walls.size() != (size_t)numwalls)
-        return invalid("board", 0, "numwalls (historical fields depend on wall indices)", numwalls);
+    if (board.sectors.size() != (size_t)numsectors)
+        return invalid("board", 0, "historical sector count", (int)board.sectors.size());
+    if (board.walls.size() != (size_t)numwalls)
+        return invalid("board", 0, "historical wall count", (int)board.walls.size());
 
     for (int i = 0; i < numsectors; ++i)
     {
@@ -12359,16 +12357,11 @@ static bool validateBoardV5(v5board_t const &board, int16_t startSector, char *e
         V5_CHECK("sector", ceilingbunch, s.ceilingbunch == -1);
         V5_CHECK("sector", floorbunch, s.floorbunch == -1);
 #endif
-        if (indexed)
-        {
-            auto const &old = board.sectors[i];
-            V5_CHECK("sector", wallptr, s.wallptr == old.wallptr);
-            V5_CHECK("sector", wallnum, s.wallnum == old.wallnum);
-            if (old.ceilingheightmap && (unsigned)old.ceilingheinum >= V5_MAXTILES)
-                return invalid("sector", i, "ceiling heightmap tile", old.ceilingheinum);
-            if (old.floorheightmap && (unsigned)old.floorheinum >= V5_MAXTILES)
-                return invalid("sector", i, "floor heightmap tile", old.floorheinum);
-        }
+        auto const &old = board.sectors[i];
+        if (old.ceilingheightmap && (unsigned)old.ceilingheinum >= V5_MAXTILES)
+            return invalid("sector", i, "ceiling heightmap tile", old.ceilingheinum);
+        if (old.floorheightmap && (unsigned)old.floorheinum >= V5_MAXTILES)
+            return invalid("sector", i, "floor heightmap tile", old.floorheinum);
     }
 
     for (int i = 0; i < numwalls; ++i)
@@ -12386,22 +12379,18 @@ static bool validateBoardV5(v5board_t const &board, int16_t startSector, char *e
         V5_CHECK("wall", upwall, s.upwall == -1);
         V5_CHECK("wall", dnwall, s.dnwall == -1);
 #endif
-        if (indexed)
+        auto const &old = board.walls[i];
+        if (old.nextwall < -1 || old.nextwall >= numwalls)
+            return invalid("wall", i, "nextwall2", old.nextwall);
+        if (old.nextsector < -1 || old.nextsector >= numsectors ||
+            ((old.nextwall == -1) != (old.nextsector == -1)))
+            return invalid("wall", i, "nextsector2", old.nextsector);
+        // Stock maps contain a literal (0,0) pair, as well as (-1,-1).
+        if (old.nextwall >= 0 && (old.nextwall != 0 || old.nextsector != 0))
         {
-            auto const &old = board.walls[i];
-            V5_CHECK("wall", point2, s.point2 == old.point2);
-            if (old.nextwall < -1 || old.nextwall >= numwalls)
-                return invalid("wall", i, "nextwall2", old.nextwall);
-            if (old.nextsector < -1 || old.nextsector >= numsectors ||
-                ((old.nextwall == -1) != (old.nextsector == -1)))
-                return invalid("wall", i, "nextsector2", old.nextsector);
-            // Stock maps contain a literal (0,0) pair, as well as (-1,-1).
-            if (old.nextwall >= 0 && (old.nextwall != 0 || old.nextsector != 0))
-            {
-                auto const &target = sector[old.nextsector];
-                if (old.nextwall < target.wallptr || old.nextwall >= target.wallptr + target.wallnum)
-                    return invalid("wall", i, "nextwall2 (outside nextsector2)", old.nextwall);
-            }
+            auto const &target = sector[old.nextsector];
+            if (old.nextwall < target.wallptr || old.nextwall >= target.wallptr + target.wallnum)
+                return invalid("wall", i, "nextwall2 (outside nextsector2)", old.nextwall);
         }
     }
 
@@ -12461,11 +12450,10 @@ int32_t engineSaveBoardV5(const char *filename, const vec3_t *dapos, int16_t daa
     writeRecord(B_LITTLE16(dacursectnum));
     writeRecord(B_LITTLE16(numsectors));
 
-    bool const indexed = v5board.hasIndexedData();
     for (int i = 0; i < numsectors; ++i)
     {
         auto const &s = sector[i];
-        auto const v5 = indexed ? v5board.sectors[i] : v5board_t::sector_t{};
+        auto const &v5 = v5board.sectors[i];
         sectortypev5 const record = {
             B_LITTLE16(s.wallptr), B_LITTLE16(s.wallnum),
             B_LITTLE16(s.ceilingpicnum), B_LITTLE16(s.floorpicnum),
@@ -12483,7 +12471,7 @@ int32_t engineSaveBoardV5(const char *filename, const vec3_t *dapos, int16_t daa
     for (int i = 0; i < numwalls; ++i)
     {
         auto const &w = wall[i];
-        auto const v5 = indexed ? v5board.walls[i] : v5board_t::wall_t{-1, -1, -1};
+        auto const &v5 = v5board.walls[i];
         walltypev5 const record = {
             B_LITTLE32(w.x), B_LITTLE32(w.y), B_LITTLE16(w.point2), B_LITTLE16(w.picnum), B_LITTLE16(w.overpicnum),
             w.shade, int16_t(B_LITTLE16(w.cstat)), char(w.xrepeat), char(w.yrepeat), char(w.xpanning), char(w.ypanning),
@@ -15509,6 +15497,38 @@ int32_t loopnumofsector(int16_t sectnum, int16_t wallnum)
 //
 // setfirstwall
 //
+v5board_t *editorV5Board = nullptr;
+
+void v5UpdateHeightmapTiles(const v5board_t &board)
+{
+    std::fill_n(sectorheightmaptile, MAXSECTORS, -1);
+    for (size_t i = 0; i < board.sectors.size(); ++i)
+    {
+        auto const &s = board.sectors[i];
+        if (s.floorheightmap && (unsigned)s.floorheinum < V5_MAXTILES)
+            sectorheightmaptile[i] = s.floorheinum;
+    }
+}
+
+void v5RemapWallLinks(v5board_t &board, int first, int count, const int16_t *oldToNew)
+{
+    for (auto &link : board.walls)
+        if ((unsigned)(link.nextwall - first) < (unsigned)count)
+        {
+            link.nextwall = oldToNew[link.nextwall - first];
+            if (link.nextwall < 0)
+                link.nextsector = -1;
+        }
+}
+
+void v5PermuteWalls(v5board_t &board, int first, int count, const int16_t *oldToNew)
+{
+    std::vector<v5board_t::wall_t> const old(board.walls.begin()+first, board.walls.begin()+first+count);
+    for (int i = 0; i < count; ++i)
+        board.walls[oldToNew[i]] = old[i];
+    v5RemapWallLinks(board, first, count, oldToNew);
+}
+
 void setfirstwall(int16_t sectnum, int16_t newfirstwall)
 {
     int32_t i, j, numwallsofloop;
@@ -15523,6 +15543,8 @@ void setfirstwall(int16_t sectnum, int16_t newfirstwall)
         return;
 
     tmpwall = (uwalltype *)Xmalloc(danumwalls * sizeof(walltype));
+    auto *const v5 = editorV5Data();
+    int32_t firstLoopOffset = 0;
 
     Bmemcpy(tmpwall, &wall[startwall], danumwalls*sizeof(walltype));
 
@@ -15542,6 +15564,7 @@ void setfirstwall(int16_t sectnum, int16_t newfirstwall)
         j = 0;
         while (loopnumofsector(sectnum,j+startwall) != dagoalloop)
             j++;
+        firstLoopOffset = j;
 
         for (i=0; i<danumwalls; i++)
         {
@@ -15577,6 +15600,19 @@ void setfirstwall(int16_t sectnum, int16_t newfirstwall)
     for (i=startwall; i<endwall; i++)
         if (wall[i].nextwall >= 0)
             wall[wall[i].nextwall].nextwall = i;
+
+    if (v5)
+    {
+        std::vector<int16_t> oldToNew(danumwalls);
+        for (i = 0; i < danumwalls; ++i)
+        {
+            int reordered = (i + danumwalls - firstLoopOffset) % danumwalls;
+            if (reordered < numwallsofloop)
+                reordered = (reordered + numwallsofloop - (newfirstwall-startwall)) % numwallsofloop;
+            oldToNew[i] = startwall + reordered;
+        }
+        v5PermuteWalls(*v5, startwall, danumwalls, oldToNew.data());
+    }
 
 #ifdef YAX_ENABLE
     int16_t cb, fb;
