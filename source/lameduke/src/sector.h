@@ -27,9 +27,6 @@ extern uint32_t syncbits[];
 extern unsigned char option[];
 extern volatile unsigned char keystatus[];
 extern short gamepaused, disable_armor;
-extern int32_t menupage;
-
-extern void movelava(unsigned char *tile);
 
 /* Original Build absolute-value intrinsic, from BUIL0615/PRAGMAS.H. */
 

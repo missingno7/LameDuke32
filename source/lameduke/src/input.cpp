@@ -12,7 +12,6 @@
 
 namespace lameduke
 {
-#include "game.h"
 
 extern int32_t angvel, svel, vel;
 extern unsigned char synctics;

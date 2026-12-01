@@ -10,17 +10,14 @@
 #include "osdcmds.h"
 #include "view.h"
 
-
 namespace lameduke
 {
-#include "game.h"
 #include "ld_game.h"
 #include "ld_audio.h"
 #include "ld_render_effects.h"
 #include "ld_savegame.h"
 
 extern unsigned char typemessage[], typemessageleng;
-extern char tempbuf[];
 extern volatile unsigned char keystatus[256];
 extern int32_t totalclock, lockclock;
 extern short screenpeek, myconnectindex;
@@ -34,7 +31,6 @@ extern unsigned char option[];
 extern int32_t current_menu;
 extern int32_t reccnt, recstat;
 extern int ld_sound_enabled;
-extern short menu_drag, menu_previous_buttons, menu_mouse;
 extern signed char recsyncvel[], recsyncsvel[], recsyncangvel[];
 extern unsigned char recsynctics[];
 extern uint32_t recsyncbits[];

@@ -9,48 +9,26 @@ namespace lameduke
    (K94s:640-959) is the ancestor of the reset/prelevel/enterlevel sequence. LameDuke's ps.startpos* is the respawn point; ps.opos* is the
    previous-tick position, as in Duke 1.5. */
 
-#include "game.h"
 #include "ld_actor_state.h"
 #include "ld_game.h"
 #include "ld_render_effects.h"
 #include "ld_con_ref.h"
 
-extern int MUSIC_Shutdown(void);
-extern int FX_Shutdown(void);
-
 /* PREMAP calls strget without a prototype (int arguments), as GAMEDEF does for its game calls. */
 
-extern char fta_quotes[13][32];
-
-extern unsigned char scantoasc[128];
-extern unsigned char scantoascwithshift[128];
-
-extern short hudpulse;
-
-extern unsigned char keys[17];
-extern volatile unsigned char keystatus[256];
-extern int32_t turn_velocity, strafe_velocity, forward_velocity;
-extern char tempbuf[];
 extern short screenpeek;
 extern short myconnectindex;
-
-extern unsigned char typemessage[], typemessageleng;
-extern short moustat, menu_mouse, menu_previous_buttons, menu_drag, menu_x, menu_y;
 
 extern int32_t reccnt;
 extern signed char syncangvel[], syncsvel[], syncvel[];
 extern uint32_t syncbits[];
 extern unsigned char synctics;
-extern signed char recsyncangvel[16384], recsyncsvel[16384], recsyncvel[16384];
-extern int32_t recsyncbits[16384];
-extern unsigned char recsynctics[16384];
 
 typedef char user_defs_size_check[sizeof(struct user_defs) == 21 ? 1 : -1];
 
 extern struct user_defs ud;
 extern char score_names[12][33];
 extern int32_t high_scores[12], recstat;
-extern const char userdefs_filename[];
 
 typedef char player_size_check[sizeof(struct player_struct) == 176 ? 1 : -1];
 
@@ -59,7 +37,7 @@ extern struct player_struct ps[17];
 extern int32_t msx[1024], msy[1024];
 int32_t tempwallptr;                     /* PREMAP _BSS at 2:0ac60 (gamesplit/dataown evidence) */
 extern short connecthead, connectpoint2[], randomstash;
-extern short camerasprite, camsprite, gamepaused, numplayers;
+extern short camsprite, numplayers;
 
 extern unsigned char  visibility, option[];
 
@@ -70,37 +48,17 @@ extern void FX_StopAllSounds(void);
 
 extern void precache(void);
 
-extern short disable_armor;
 extern unsigned char level_tick_state;
 extern signed char osyncvel[17], osyncsvel[17], osyncangvel[17];
 extern uint32_t osyncbits[17];
-extern struct sound_voice sound_voices[39];
 
 /* Inline Build helpers from the historical PRAGMAS.H. */
 
 /* Ken's 1994 copybuf (BUIL0422) has no modify clause: the callers reload their loop state. */
 
-extern short user_quote_time;
-extern short thesprite[], spritepicnum[];
-extern char spritepal[];
-
-extern short facing_sprite;
-extern char playerreadyflag[16];
-
 extern struct animwalltype animwall[256];
 
 /* Bonus-screen tally marks, x/y pairs, eight per episode (2:02304, GAME _DATA). */
-extern short bonus_xy[3][16];
-extern char bonus_press_space[], bonus_title[], bonus_secrets[], bonus_percent[];
-extern char bonus_points[], bonus_squashed[], bonus_killed[];
-extern int32_t current_menu;
-
-extern char warp_title[], warp_episode[], warp_level[];
-extern void screencapture(void);
-
-extern void MUSIC_Pause(void), MUSIC_Continue(void);
-
-extern char score_rank_title[], score_quote_title[], score_score_title[];
 
 /* dataown: one object, one name. GLOBAL defines the timer ramps as angvel/svel/vel and the 21-byte settings
    block as ud, and code uses those names. The unused externs turn_velocity, strafe_velocity,
@@ -606,13 +564,6 @@ void render_camera_tile(int32_t x, int32_t y, int32_t z, short ang, short sect, 
 {
     if (ld_view_collecting())
         ld_view_capture_camera(x, y, z, ang, sect, tilenume);
-}
-
-/* Render sprite i's viewpoint into its own tile. */
-void render_sprite_camera(short i)
-{
-    render_camera_tile(sprite[i].x, sprite[i].y, sprite[i].z, sprite[i].ang, sprite[i].sectnum,
-                       sprite[i].picnum);
 }
 
 /* Draw the fake mirror: the view from wall w's midpoint toward the viewer, into MIRROR (570). */

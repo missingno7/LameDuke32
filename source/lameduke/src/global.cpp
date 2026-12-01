@@ -37,7 +37,6 @@ struct player_struct ps[17];
  * hittype[-1][0], which aliases the tail of ps[16] as in the original. */
 int32_t hittype[4096][5];
 unsigned char typemessage[80];
-char unref_9d430[16384];
 short numanimwalls;
 
 /* symbol page 4 */
@@ -55,7 +54,6 @@ short neartagwall;
 /* symbol page 5 */
 signed char recsyncvel[16384];
 int32_t neartaghitdist;
-short unref_a539e;
 
 /* symbol page 6 */
 int32_t recsyncbits[16384];
@@ -66,13 +64,11 @@ int32_t animatecnt;
 uint32_t syncbits[17];
 uint32_t osyncbits[17];
 int32_t recstat;
-struct fx_device fx_device;
 int32_t current_menu;
 short menu_drag;
 short menu_x;
 short menu_y;
 
-extern void update_ripple_tile(int32_t tile_address);
 
 /* symbol page 7 */
 signed char recsyncsvel[16384];

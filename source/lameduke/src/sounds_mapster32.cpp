@@ -262,19 +262,6 @@ int32_t S_PlaySound3D(int32_t const num, int32_t i, const vec3_t *pos)
     if (sndist < 0) sndist = 0;
     if (cs > -1 && sndist && PN(i) != MUSICANDSFX && !cansee(cx,cy,cz-(24<<8),cs,SX(i),SY(i),SZ(i)-(24<<8),SECT(i)))
         sndist += sndist>>5;
-#if 0
-        switch (num)
-        {
-        case PIPEBOMB_EXPLODE:
-        case LASERTRIP_EXPLODE:
-        case RPG_EXPLODE:
-            if (sndist > (6144))
-                sndist = 6144;
-            if (g_player[screenpeek].ps->cursectnum > -1 && sector[g_player[screenpeek].ps->cursectnum].lotag == 2)
-                pitch -= 1024;
-            break;
-        default:
-#endif
     if (cursectnum > -1 && sector[cursectnum].lotag == 2 && (snd.m & SF_TALK) == 0)
         pitch = -768;
     if (sndist > 31444 && PN(i) != MUSICANDSFX)

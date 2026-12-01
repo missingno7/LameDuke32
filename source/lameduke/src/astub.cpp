@@ -2164,13 +2164,6 @@ void ExtShowSpriteData(int16_t spritenum)   //F6
 
 static int32_t fofsizex = -1;
 static int32_t fofsizey = -1;
-#if 0
-static void ResetFOFSize(void)
-{
-    if (fofsizex != -1) tilesizx[FOF] = fofsizex;
-    if (fofsizey != -1) tilesizy[FOF] = fofsizey;
-}
-#endif
 static void ExtSE40Draw(int32_t spnum,int32_t x,int32_t y,int32_t z,int16_t a,int16_t h)
 {
     static int32_t tempsectorz[MAXSECTORS];
@@ -4008,13 +4001,6 @@ static void getnumberptr256(const char *namestart, void *num, int32_t bytes, int
     }
 }
 
-#if 0
-int64_t ldistsqr(spritetype *s1,spritetype *s2)
-{
-    return (((int64_t)(s2->x - s1->x))*((int64_t)(s2->x - s1->x)) +
-            ((int64_t)(s2->y - s1->y))*((int64_t)(s2->y - s1->y)));
-}
-#endif
 
 static void TextEntryMode(int16_t startspr)
 {
@@ -4641,35 +4627,6 @@ static void Keys3d(void)
 
     if (usedcount && !helpon)
     {
-#if 0
-        if (!AIMING_AT_SPRITE)
-        {
-            count=0;
-            for (i=0; i<numwalls; i++)
-            {
-                if (wall[i].picnum == temppicnum) count++;
-                if (wall[i].overpicnum == temppicnum) count++;
-            }
-            for (i=0; i<numsectors; i++)
-            {
-                if (sector[i].ceilingpicnum == temppicnum) count++;
-                if (sector[i].floorpicnum == temppicnum) count++;
-            }
-        }
-        else
-        {
-            count=0;
-            statnum=0;
-
-            i = headspritestat[statnum];
-            while (i != -1)
-            {
-                nexti = nextspritestat[i];
-                if (sprite[i].picnum == temppicnum) count++;
-                i = nexti;
-            }
-        }
-#endif
         drawtileinfo("Clipboard",3,124,temppicnum,tempshade,temppal,tempcstat,templotag,temphitag,tempextra,tempblend,tempstatnum,0);
     }// end if usedcount
 
@@ -9835,24 +9792,6 @@ static int32_t loadtilegroups(const char *fn)
         Bmemcpy(&s_TileGroups[i], &blank, sizeof(blank));
     }
     tile_groups = 0;
-#if 0
-    // ---------- Init hardcoded tile group consisting of all named tiles
-    s_TileGroups[0].szText = Xstrdup("All named");
-    s_TileGroups[0].pIds = (int32_t *)Xmalloc(MAXTILES * sizeof(s_TileGroups[0].pIds[0]));
-
-    j = 0;
-    for (i=0; i<MAXTILES; i++)
-        if (names[i][0])
-            s_TileGroups[0].pIds[j++] = i;
-    if (j)
-    {
-        s_TileGroups[0].nIds = j;
-        s_TileGroups[0].key1 = 'Y';
-        s_TileGroups[0].key2 = 'y';
-        tile_groups++;
-    }
-    // --------------------
-#endif
     parsetilegroups(script);
 
     scriptfile_close(script);
@@ -10007,15 +9946,6 @@ void ExtUnInit(void)
     S_SoundShutdown();
     uninitgroupfile();
     DO_FREE_AND_NULL(testplay_addparam);
-#if 0
-    for (i = MAX_TILE_GROUPS-1; i >= 0; i--)
-    {
-        Xfree(s_TileGroups[i].pIds);
-        Xfree(s_TileGroups[i].szText);
-    }
-    for (i = numhelppages-1; i >= 0; i--) Xfree(helppage[i]);
-    Xfree(helppage);
-#endif
 
     Duke_CommonCleanup();
 }

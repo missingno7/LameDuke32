@@ -17,8 +17,6 @@ static inline int32_t ld_i32(uint32_t v)
 }
 
 static inline uint32_t ld_u32(int32_t v) { return (uint32_t)(uint32_t)v; }
-static inline int32_t ld_add32(int32_t a, int32_t b) { return ld_i32(ld_u32(a) + ld_u32(b)); }
-static inline int32_t ld_sub32(int32_t a, int32_t b) { return ld_i32(ld_u32(a) - ld_u32(b)); }
 static inline int32_t ld_mul32(int32_t a, int32_t b) { return ld_i32((uint32_t)((uint64_t)ld_u32(a) * (uint64_t)ld_u32(b))); }
 
 static inline int32_t ld_scale(int32_t a, int32_t b, unsigned shift)
@@ -63,13 +61,11 @@ static inline int32_t ld_divscale(int32_t a, int32_t b, unsigned shift)
     return ld_idiv32_checked(n,(int32_t)b);
 }
 
-#define scale(a,b,c) ld_scale((a),(b),0) /* replaced below by true signed division */
 static inline int32_t ld_scale_div(int32_t a, int32_t b, int32_t c)
 {
     int64_t n=(int64_t)(int32_t)a*(int32_t)b;
     return ld_idiv32_checked(n,(int32_t)c);
 }
-#undef scale
 #define scale(a,b,c) ld_scale_div((a),(b),(c))
 #define doublemulscale(a,b,c,d,e) ld_doublemulscale((a),(b),(c),(d),((unsigned)(e)&31u))
 #define divscale(a,b,c) ld_divscale((a),(b),((unsigned)(c)&31u))
@@ -98,9 +94,6 @@ LD_DIVSCALE_FIXED(25) LD_DIVSCALE_FIXED(26) LD_DIVSCALE_FIXED(27) LD_DIVSCALE_FI
 LD_DIVSCALE_FIXED(29) LD_DIVSCALE_FIXED(30) LD_DIVSCALE_FIXED(31) LD_DIVSCALE_FIXED(32)
 #undef LD_DOUBLEMULSCALE_FIXED
 #undef LD_DIVSCALE_FIXED
-
-static inline int32_t umin(int32_t a,int32_t b) { return ld_u32(a) < ld_u32(b) ? a : b; }
-static inline int32_t umax(int32_t a,int32_t b) { return ld_u32(a) > ld_u32(b) ? a : b; }
 
 void fill_dwords(void *dest, uint32_t value, uint32_t count);
 

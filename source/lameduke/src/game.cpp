@@ -13,13 +13,9 @@ namespace lameduke
    plus 3D Realms' HUD text, status bar, command line, main loop, bonus screen, saves and sector effectors,
    whose later forms are Duke Nukem 3D 1.5 GAME.C / PREMAP.C / ACTORS.C / MENUES.C (1996). */
 
-
-
-#include "game.h"
 #include "ld_actor_state.h"
 #include "ld_con_ref.h"
 #include "ld_render_effects.h"
-
 
 extern int MUSIC_Shutdown(void);
 extern int FX_Shutdown(void);
@@ -29,18 +25,15 @@ extern char fta_quotes[13][32];
 extern unsigned char scantoasc[128];
 extern unsigned char scantoascwithshift[128];
 
-extern short hudpulse;
-
 extern unsigned char keys[17];
 extern volatile unsigned char keystatus[256];
-extern int32_t turn_velocity, strafe_velocity, forward_velocity;
 extern char tempbuf[];
 extern int32_t qsetmode;
 extern short screenpeek;
 extern short myconnectindex;
 
 extern unsigned char typemessage[], typemessageleng;
-extern short moustat, menu_mouse, menu_previous_buttons, menu_drag, menu_x, menu_y;
+extern short menu_drag;
 
 extern int32_t reccnt;
 extern signed char syncangvel[], syncsvel[], syncvel[];
@@ -66,12 +59,11 @@ extern struct player_struct ps[17];
 
 extern int32_t msx[1024], msy[1024], tempwallptr;
 extern short connecthead, connectpoint2[], randomstash;
-extern short camerasprite, camsprite, gamepaused, numplayers;
+extern short numplayers;
 
 extern unsigned char  visibility, option[];
 
 extern int32_t totalclock, lockclock;
-extern short numanimwalls;
 
 /* GAME passes the full getangle result as the target. */
 
@@ -81,22 +73,12 @@ extern short numanimwalls;
 
 extern void FX_StopAllSounds(void);
 
-extern void precache(void);
-
-extern short disable_armor;
-extern unsigned char level_tick_state;
-extern signed char osyncvel[17], osyncsvel[17], osyncangvel[17];
-extern uint32_t osyncbits[17];
 extern struct sound_voice sound_voices[39];
 
 /* Inline Build helpers from the historical PRAGMAS.H. */
 
 extern short user_quote_time;
 extern ld_quote_source user_quote_source;
-extern short facing_sprite;
-extern char playerreadyflag[16];
-
-extern struct animwalltype animwall[256];
 
 /* Bonus-screen tally marks, x/y pairs, eight per episode (2:02304, GAME _DATA). */
 short bonus_xy[3][16] = {
@@ -111,7 +93,6 @@ short bonus_xy[3][16] = {
 #define bonus_points "points."
 #define bonus_squashed "Bad guys squashed"
 #define bonus_killed "Bad guys killed"
-extern int32_t current_menu;
 
 #define warp_title "Warp Mode"
 #define warp_episode "Episode"
@@ -771,29 +752,6 @@ void numtext_fixed(int32_t x, int32_t y, int32_t n, unsigned char s)
     }
 }
 
-/* Tally marks in groups of five. Survives commented out as scratchmarks() in Duke 1.5 GAME.C. */
-void scratchmarks(int32_t x, int32_t y, int32_t n, unsigned char s)
-{
-    enum { FIRST_METER_TILE = 0x570, FULL_METER_TILE = FIRST_METER_TILE + 5 };
-    int32_t i, ni;
-
-    ni = n / 5;
-    for (i = 0; i < ni; i++) {
-        overwritesprite(x - 2, y, FULL_METER_TILE, s, 0, 0);
-        x += tilesiz[FULL_METER_TILE].x - 1;
-    }
-    if (n % 5)
-        overwritesprite(x, y, FIRST_METER_TILE + n % 5, s, 0, 0);
-}
-
-/* Apply sprite animation to the candidates, before mask sorting. */
-void animatesprites(short daang)
-{
-    const ld_render_sprites view = ld_render_current_sprites();
-    ld_render_effect_visible_sprites(daang, &view);
-    ld_render_effect_sprite_palettes(view.palettes, view.count);
-}
-
 enum { MAX_SUBVIEWS = 2, MAX_OVERLAY_DRAWS = 256 };
 
 static struct {
@@ -1009,12 +967,6 @@ int ld_view_present_requested(short snum)
 }
 
 /* Legacy test entry point for a complete, rooms-only frame. */
-void displayrooms(short snum)
-{
-    ld_view_logical_frame(snum);
-    ld_view_present(snum);
-}
-
 void ld_view_player_hud(short player)
 {
     if (ps[player].newowner >= 0) {
@@ -1459,61 +1411,6 @@ void cameratext(void)
 }
 
 /* Update and draw the menu mouse pointer. */
-void update_menu_cursor(short tile)
-{
-    short mousx, mousy;
-    short shade = (unsigned char)next_text_shade();
-    int32_t scale;
-
-    menu_previous_buttons = menu_drag;
-    getmousevalues(&mousx, &mousy, &menu_drag);
-
-    if (menu_drag == 0 && menu_previous_buttons != 0)
-        menu_mouse = menu_previous_buttons;
-    if (menu_drag == 0 && menu_previous_buttons == 0)
-        menu_mouse = menu_drag;
-
-    if (moustat != 0) {
-        scale = ud.mouse_sensitivity + 129;
-        menu_x += (mousx * scale) >> 9;
-        {
-            int32_t delta = scale;
-
-            delta *= mousy;
-
-            menu_y = menu_y + (delta >> 9);
-        }
-        {
-            short pos_x = menu_x;
-
-            if (pos_x >= 0)
-                goto x_upper;
-            menu_x = 0;
-            goto x_clamped;
-        x_upper:
-            if (pos_x > 319)
-                menu_x = 319;
-        }
-    x_clamped:
-        {
-            short pos_y = menu_y;
-
-            if (pos_y < 0)
-                menu_y = 0;
-            else if (pos_y > 199)
-                menu_y = 199;
-        }
-    }
-
-    {
-        short x, y;
-
-        y = menu_y;
-        x = menu_x;
-        myos(x, y, tile, shade, 1);
-    }
-}
-
 void ld_draw_high_scores(short shade)
 {
     minitext(30, 36, textBytes(score_rank_title), 0);

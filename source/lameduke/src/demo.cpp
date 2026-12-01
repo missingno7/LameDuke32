@@ -14,7 +14,6 @@
 
 namespace lameduke
 {
-#include "game.h"
 
 extern int32_t lockclock;
 extern user_defs ud;
