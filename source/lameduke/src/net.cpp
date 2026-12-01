@@ -14,14 +14,4 @@ void initmultiplayers(unsigned char transport, unsigned char rate)
     connecthead = myconnectindex = 0; numplayers = 1;
     for (i=0; i<16; ++i) connectpoint2[i] = -1;
 }
-void uninitmultiplayers(void) {}
-void sendlogoff(void) {}
-void sendlogon(void) { ld_fatal("native network logon is not implemented"); }
-int32_t getoutputcirclesize(void) { return 0; }
-void sendpacket(short player, unsigned char *buffer, short length)
-{ (void)player; (void)buffer; (void)length; ld_fatal("network packet sent in single-player mode"); }
-short getpacket(short *player, unsigned char *buffer)
-{ (void)player; (void)buffer; return 0; }
-void flushpackets(void) {}
-
 } // namespace lameduke

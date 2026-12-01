@@ -878,7 +878,6 @@ void ld_finish_enterlevel(unsigned char g)
         syncangvel[i] = osyncangvel[i] = 0;
         syncbits[i] = osyncbits[i] = 0;
     }
-    waitforeverybody();
     if (option[0] == 7)
         setview(0, 0, 639, 479);
     else
