@@ -170,7 +170,7 @@ static constexpr struct { unsigned slot; GameFunction action; } legacyKeySlots[]
 };
 static kb_scancode legacyKeys[] = {sc_UpArrow, sc_DownArrow, sc_LeftArrow, sc_RightArrow, sc_RightControl};
 static_assert(ARRAY_SIZE(legacyKeys) == ARRAY_SIZE(legacyKeySlots), "one key per legacy slot");
-bool ld_input_classic_keys;
+bool classicKeysEnabled;
 static kb_scancode legacyMovementKeys[4][2];
 
 static const char *mousedefaults[MAXMOUSEBUTTONS] =
@@ -282,7 +282,7 @@ void CONFIG_SetDefaultKeys(const char (*keyptr)[kMaxGameFuncLen])
 
 static void applyKeyDefaults(bool classic)
 {
-    ld_input_classic_keys = classic;
+    classicKeysEnabled = classic;
     CONFIG_SetDefaultKeys(classic ? oldkeydefaults : keydefaults);
     if (classic)
         for (unsigned i = 0; i < ARRAY_SIZE(legacyKeySlots); ++i)
@@ -297,7 +297,7 @@ static void applyKeyDefaults(bool classic)
 
 bool CONFIG_UsesLegacyMovementKeys(GameFunction function)
 {
-    return ld_input_classic_keys &&
+    return classicKeysEnabled &&
         !memcmp(KeyboardKeys[function], legacyMovementKeys[function], sizeof(legacyMovementKeys[function]));
 }
 
@@ -306,11 +306,11 @@ static int setDefaultKeys(osdcmdptr_t parameters)
     if (parameters->numparms)
         return OSDCMD_SHOWHELP;
     applyKeyDefaults(!Bstrcmp(parameters->name, "ld_keys_classic"));
-    ld_input_clear();
+    I_ClearInput();
     return OSDCMD_OK;
 }
 
-void ld_input_register_key_defaults()
+void I_RegisterKeyDefaults()
 {
     static osdcvardata_t aim = { "ld_mouseaiming", "apply mouse Y to pitch", &aimmode, CVAR_INT, 0, 1 };
     OSD_RegisterCvar(&aim, osdcmd_cvar_set);
@@ -591,10 +591,10 @@ void CONFIG_ImportLegacy(const char *assets)
         gSetup.visibility = clamp<int>(settings[0], 7, 16);
         gSetup.brightness = min<int>(settings[2], 4);
         gSetup.effects = gSetup.effects && settings[3];
-        gSetup.effectsVolume = clamp<int>(int16_t(ld_v5_read_u16(settings + 7)), 0, 255);
+        gSetup.effectsVolume = clamp<int>(int16_t(V5_ReadU16(settings + 7)), 0, 255);
         gSetup.music = gSetup.music && settings[4];
-        gSetup.musicVolume = clamp<int>(int16_t(ld_v5_read_u16(settings + 9)), 0, 255);
-        gSetup.mouseSensitivity = clamp<int>(int16_t(ld_v5_read_u16(settings + 15)), 0, 255);
+        gSetup.musicVolume = clamp<int>(int16_t(V5_ReadU16(settings + 9)), 0, 255);
+        gSetup.mouseSensitivity = clamp<int>(int16_t(V5_ReadU16(settings + 15)), 0, 255);
     }
 }
 
@@ -702,7 +702,7 @@ bool SetupInput()
     if (CONTROL_Startup(controltype_keyboardandmouse, NULL, 120))
         return false;
     SetupGameButtons();
-    ld_input_register_key_defaults();
+    I_RegisterKeyDefaults();
     CONFIG_SetupMouse();
     CONFIG_ReadJoystick();
     CONFIG_ApplyJoystickMappings();
@@ -777,7 +777,7 @@ void CONFIG_WriteSetup()
         SCRIPT_PutNumber(scripthandle, "Screen Setup", "WindowPosY", g_windowPos.y, FALSE, FALSE);
     }
 
-    SCRIPT_PutNumber(scripthandle, "Controls", "ClassicKeys", ld_input_classic_keys, FALSE, FALSE);
+    SCRIPT_PutNumber(scripthandle, "Controls", "ClassicKeys", classicKeysEnabled, FALSE, FALSE);
     for (unsigned i = 0; i < ARRAY_SIZE(legacyKeySlots); ++i)
         SCRIPT_PutNumber(scripthandle, "ClassicKeyDefinitions", gamefunctions[legacyKeySlots[i].action],
                          legacyKeys[i], FALSE, FALSE);

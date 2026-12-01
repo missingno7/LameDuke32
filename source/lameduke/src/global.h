@@ -43,7 +43,7 @@ extern signed char recsyncsvel[16384];
 extern signed char recsyncangvel[16384];
 extern int32_t animatevel[LD_ANIMATION_CAPACITY];
 extern char playerreadyflag[16];
-extern ld_quote_source user_quote_source;
+extern QuoteSource user_quote_source;
 extern short menu_mouse;
 extern short menu_previous_buttons;
 extern unsigned char typemessageleng;

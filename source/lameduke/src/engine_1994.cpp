@@ -21,7 +21,7 @@ char spritepal[LD_MAXSPRITES], gotpic[LD_VIEW_TILE_BYTES];
 int32_t totalclock, totalclocklock, qsetmode = LD_LINEAR_MODE;
 int16_t moustat, numextras, numpalookups;
 extratype extra[MAXEXTRAS];
-int ld_sound_enabled;
+int soundEnabled;
 
 namespace
 {
@@ -49,7 +49,7 @@ void publishHeightmaps()
 
 bool readReplaySetup()
 {
-    int const fd = ld_open("SETUP.DAT", O_RDONLY | O_BINARY);
+    int const fd = openContent("SETUP.DAT", O_RDONLY | O_BINARY);
     if (fd < 0)
         return true;
     bool const valid = read(fd, option, sizeof option) == sizeof option &&
@@ -67,7 +67,7 @@ int32_t setsprite(int16_t i, int32_t x, int32_t y, int32_t z)
 int32_t clipmove(int32_t *x, int32_t *y, int32_t *z, int16_t *sect, int32_t dx, int32_t dy,
                  int32_t radius, int32_t ceil, int32_t floor, int32_t type)
 {
-    if (sect == &ps[0].cursectnum && ld_cheat_noclip())
+    if (sect == &ps[0].cursectnum && G_ToggleNoClip())
     {
         int32_t const nextX = *x + (dx >> 14), nextY = *y + (dy >> 14);
         int16_t nextSector = *sect;
@@ -100,7 +100,7 @@ int32_t movesprite(int16_t i, int32_t dx, int32_t dy, int32_t dz, int32_t radius
     if (sect >= 0 && sect != spr.sectnum)
         changespritesect(i, sect);
     z = spr.z + ((dz*tics) >> 3);
-    auto const *bounds = ld_legacy_sector(sect);
+    auto const *bounds = legacySector(sect);
     if (z > bounds->ceilingz && z <= bounds->floorz)
         spr.z = z;
     else if (!hit)
@@ -138,14 +138,14 @@ void neartag(int32_t x, int32_t y, int32_t z, int16_t sect, int16_t ang, int16_t
     ::neartag(x, y, z, sect, ang, ss, ww, sp, distance, range, 3, nullptr);
 }
 
-void ld_rotatepoint(int32_t px, int32_t py, int32_t x, int32_t y, int16_t angle, int32_t *ox, int32_t *oy)
+void rotatepoint1994(int32_t px, int32_t py, int32_t x, int32_t y, int16_t angle, int32_t *ox, int32_t *oy)
 {
     vec2_t point;
     ::rotatepoint({px, py}, {x, y}, angle, &point);
     *ox = point.x; *oy = point.y;
 }
-int32_t ld_legacy_sprite_angle(short i) { return i == -1 ? extra[MAXEXTRAS-2].tag[0] : sprite[i].ang; }
-uwallptr_t ld_legacy_wall(short i)
+int32_t legacySpriteAngle(short i) { return i == -1 ? extra[MAXEXTRAS-2].tag[0] : sprite[i].ang; }
+uwallptr_t legacyWall(short i)
 {
     if (i != -1)
         return reinterpret_cast<uwallptr_t>(&wall[i]);
@@ -153,17 +153,17 @@ uwallptr_t ld_legacy_wall(short i)
     // This alias lives in the canonical v5 sector tail. Keep its snapshot
     // outside the live wall tracker and retain the original point2 value.
     v5_walltype record;
-    ld_v5_decode_wall(&record, legacySectorTail + LD_V5_SECTOR_BYTES - LD_V5_WALL_BYTES);
+    V5_DecodeWall(&record, legacySectorTail + LD_V5_SECTOR_BYTES - LD_V5_WALL_BYTES);
     missingWall.x = record.x;
     missingWall.y = record.y;
     missingWall.point2 = record.point2;
     return &missingWall;
 }
-sectortype *ld_legacy_sector(short i)
+sectortype *legacySector(short i)
 {
     return (unsigned)i >= (unsigned)numsectors ? &missingSector : &sector[i];
 }
-int32_t ld_legacy_checkhitceiling(short sect)
+int32_t legacyCheckHitCeiling(short sect)
 {
     if (checkhitceiling(sect))
         return 1;
@@ -175,11 +175,11 @@ int32_t ld_legacy_checkhitceiling(short sect)
 
 int32_t legacyWallTailRead(uint32_t field)
 {
-    return ld_v5_read_i32(legacySectorTail + (field == LD_WORLD_X ? 2 : 6));
+    return V5_ReadI32(legacySectorTail + (field == LD_WORLD_X ? 2 : 6));
 }
 void legacyWallTailWrite(uint32_t field, int32_t value)
 {
-    ld_v5_write_i32(legacySectorTail + (field == LD_WORLD_X ? 2 : 6), value);
+    V5_WriteI32(legacySectorTail + (field == LD_WORLD_X ? 2 : 6), value);
 }
 
 static bool readV5Sidecars(const char *name, bool renderOnly = false)
@@ -189,15 +189,15 @@ static bool readV5Sidecars(const char *name, bool renderOnly = false)
         return false;
     bool ok = [&] {
         uint8_t header[22], wire[LD_V5_SPRITE_BYTES], count[2];
-        if (kread_and_test(file, header, sizeof header) || ld_v5_read_i32(header) != 5 ||
-            ld_v5_read_u16(header + 20) != numsectors)
+        if (kread_and_test(file, header, sizeof header) || V5_ReadI32(header) != 5 ||
+            V5_ReadU16(header + 20) != numsectors)
             return false;
         for (int i = 0; i < numsectors; ++i)
         {
             if (kread_and_test(file, wire, LD_V5_SECTOR_BYTES))
                 return false;
             v5_sectortype record;
-            ld_v5_decode_sector(&record, wire);
+            V5_DecodeSector(&record, wire);
             sectorHeights[i][0] = record.ceilingheinum;
             sectorHeights[i][1] = record.floorheinum;
             sectorHeightFlags[i] = (record.ceilingstat & 2) | ((record.floorstat & 2) << 1);
@@ -208,31 +208,31 @@ static bool readV5Sidecars(const char *name, bool renderOnly = false)
         }
         if (renderOnly)
             return true;
-        if (kread_and_test(file, count, sizeof count) || ld_v5_read_u16(count) != numwalls)
+        if (kread_and_test(file, count, sizeof count) || V5_ReadU16(count) != numwalls)
             return false;
         for (int i = 0; i < numwalls; ++i)
         {
             if (kread_and_test(file, wire, LD_V5_WALL_BYTES))
                 return false;
             v5_walltype record;
-            ld_v5_decode_wall(&record, wire);
+            V5_DecodeWall(&record, wire);
             wallLinks[i][0] = record.nextsector2;
             wallLinks[i][1] = record.nextwall2;
         }
         if (kread_and_test(file, count, sizeof count))
             return false;
-        unsigned const spritesOnDisk = ld_v5_read_u16(count);
+        unsigned const spritesOnDisk = V5_ReadU16(count);
         if (spritesOnDisk > LD_MAXSPRITES || spritesOnDisk != (unsigned)Numsprites)
             return false;
         klseek(file, spritesOnDisk * LD_V5_SPRITE_BYTES, SEEK_CUR);
-        if (kread_and_test(file, count, sizeof count) || ld_v5_read_u16(count) > MAXEXTRAS)
+        if (kread_and_test(file, count, sizeof count) || V5_ReadU16(count) > MAXEXTRAS)
             return false;
-        numextras = ld_v5_read_u16(count);
+        numextras = V5_ReadU16(count);
         for (int i = 0; i < numextras; ++i)
         {
             if (kread_and_test(file, wire, LD_V5_EXTRA_BYTES))
                 return false;
-            ld_v5_decode_extra(&extra[i], wire);
+            V5_DecodeExtra(&extra[i], wire);
         }
         return true;
     }();
@@ -333,7 +333,7 @@ void encodeWorld(uint8_t *sprites, uint8_t *sectors, uint8_t *walls, int16_t *se
             record.ceilingstat |= sectorHeightFlags[i] & 2;
             record.floorstat |= (sectorHeightFlags[i] >> 1) & 2;
         }
-        ld_v5_encode_sector(sectors + i*LD_V5_SECTOR_BYTES, &record);
+        V5_EncodeSector(sectors + i*LD_V5_SECTOR_BYTES, &record);
     }
     if (numsectors < LD_MAXSECTORS)
         memcpy(sectors + (LD_MAXSECTORS-1)*LD_V5_SECTOR_BYTES, legacySectorTail, sizeof legacySectorTail);
@@ -347,7 +347,7 @@ void encodeWorld(uint8_t *sprites, uint8_t *sectors, uint8_t *walls, int16_t *se
                       w.xrepeat, w.yrepeat, w.xpanning, w.ypanning, w.nextsector, w.nextwall,
                       wallLinks[i][0], wallLinks[i][1], w.lotag, w.hitag, w.extra};
         }
-        ld_v5_encode_wall(walls + i*LD_V5_WALL_BYTES, &record);
+        V5_EncodeWall(walls + i*LD_V5_WALL_BYTES, &record);
     }
     memcpy(sectorHeads, headspritesect, LD_MAXSECTORS*sizeof(*sectorHeads));
     memcpy(statusHeads, headspritestat, LD_MAXSTATUS*sizeof(*statusHeads));
@@ -363,7 +363,7 @@ void encodeWorld(uint8_t *sprites, uint8_t *sectors, uint8_t *walls, int16_t *se
             record.sectnum = LD_MAXSECTORS;
         if (record.statnum == MAXSTATUS)
             record.statnum = LD_MAXSTATUS;
-        ld_v5_encode_sprite(sprites + i*LD_V5_SPRITE_BYTES, &record);
+        V5_EncodeSprite(sprites + i*LD_V5_SPRITE_BYTES, &record);
         sectorPrev[i] = prevspritesect[i];
         sectorNext[i] = nextspritesect[i];
         if (sectorNext[i] >= LD_MAXSPRITES)
@@ -413,7 +413,7 @@ void restoreV5Sidecars(const v5_sectortype *sectors, const v5_walltype *walls)
     }
     publishHeightmaps();
     if (numsectors < LD_MAXSECTORS)
-        ld_v5_encode_sector(legacySectorTail, &sectors[LD_MAXSECTORS - 1]);
+        V5_EncodeSector(legacySectorTail, &sectors[LD_MAXSECTORS - 1]);
     else
         memset(legacySectorTail, 0, sizeof(legacySectorTail));
     detachedTailTouched = headspritesect_19941230(-1) >= 0;
@@ -431,9 +431,9 @@ void copybufbyte(intptr_t source, intptr_t dest, int32_t count)
 {
     memmove(reinterpret_cast<void *>(dest), reinterpret_cast<const void *>(source), count);
 }
-void ld_copybuf(intptr_t source, intptr_t dest, int32_t count) { copybufbyte(source, dest, count*4); }
+void copy1994Dwords(intptr_t source, intptr_t dest, int32_t count) { copybufbyte(source, dest, count*4); }
 
-void ld_fatal(const char *message) { LOG_F(ERROR, "%s", message); exit(3); }
+void FatalError(const char *message) { LOG_F(ERROR, "%s", message); exit(3); }
 
 void ld_check_world_extensions()
 {
@@ -476,10 +476,10 @@ void ld_check_world_extensions()
         LOG_F(INFO, "1994 world invariant enabled");
 }
 
-void ld_timer_start() {}
-void ld_timer_stop() {}
-void ld_timer_tick() { timerhandler(); }
-int ld_getch() { return 0; }
+void start1994Timer() {}
+void stop1994Timer() {}
+void tick1994Timer() { timerhandler(); }
+int readKey() { return 0; }
 
 void loadtile(int32_t tile) { if ((unsigned)tile < LD_MAXTILES) tileLoad(tile); }
 void setbrightness(char) {}
@@ -492,7 +492,7 @@ void precache()
     auto request = [](int16_t tile) {
         if ((unsigned)tile < LD_MAXTILES)
         {
-            ld_render_mark_logical_art(tile);
+            G_MarkLogicalArt(tile);
             loadtile(tile);
         }
     };

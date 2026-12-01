@@ -430,7 +430,7 @@ int runFrontend(int argc, const char *const *argv)
     if (!assetsOverride)
         Bstrncpyz(gSetup.content, assets.c_str(), sizeof(gSetup.content));
 
-    if (ld_platform_init(assets.c_str(), userdir, 0) ||
+    if (G_InitPlatform(assets.c_str(), userdir, 0) ||
         addsearchpath(assets.c_str()) != 0 || addsearchpath(userdir) != 0)
     {
         LOG_F(ERROR, "Could not initialize the content and profile paths.");
@@ -497,20 +497,20 @@ int runFrontend(int argc, const char *const *argv)
     S_Startup();
     videoSetPalette(gSetup.brightness, 0, 0);
     int result = 1;
-    if (ld_game_init() == 0)
+    if (G_Init() == 0)
     {
         ready = true;
         if (smokeDir)
         {
             Bstrncpyz(screenshot_dir, smokeDir, sizeof(screenshot_dir));
-            ld_enable_smoke_test();
+            G_EnableSmokeTest();
         }
         if (userMapFile)
-            ld_game_start(0, 0, 1);
+            G_StartGame(0, 0, 1);
         if (startupScript && executeConfig(startupScript))
             LOG_F(ERROR, "Could not execute %s", startupScript);
         else
-            result = quitevent ? 0 : lameduke_run_game();
+            result = quitevent ? 0 : G_RunGame();
         CONFIG_CaptureGameSettings();
         ready = false;
     }

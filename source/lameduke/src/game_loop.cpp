@@ -51,7 +51,7 @@ uint32_t liveNow()
 }
 }
 
-int ld_game_init(void)
+int G_Init(void)
 {
     read_userdefs();
     // The prototype starts with help quotes off, regardless of the stored setting.
@@ -66,108 +66,108 @@ int ld_game_init(void)
     initmultiplayers(0, 0);
     initlava();
     genspriteremaps();
-    ld_audio_init(ld_sound_enabled);
+    S_Init(soundEnabled);
     setgamemode();
 
-    if (!ld_headless)
+    if (!g_headless)
         inittimer();
     return 0;
 }
 
-void ld_game_start(uint8_t episode, uint8_t level, uint8_t skill)
+void G_StartGame(uint8_t episode, uint8_t level, uint8_t skill)
 {
-    ld_demo_end_level();
+    G_DemoEndLevel();
     newgame(episode, level, skill);
-    ld_demo_new_game();
+    G_DemoNewGame();
     levelRequested = true;
 }
 
-void ld_game_start_from_menu(unsigned char skill)
+void G_StartNewGame(unsigned char skill)
 {
-    ld_game_start(ps[0].volume, 0, skill);
+    G_StartGame(ps[0].volume, 0, skill);
     levelFromMenu = true;
 }
 
-void ld_game_reset_restored_view()
+void G_ResetRestoredView()
 {
-    ld_view_reset_interpolations();
+    G_ResetInterpolations();
     restoredView = true;
 }
 
-void ld_game_play_demo(int slot)
+void G_PlayDemo(int slot)
 {
     requestedDemo = slot;
 }
 
-bool ld_game_live_singleplayer()
+bool G_IsLiveSinglePlayer()
 {
     return numplayers == 1 && myconnectindex == 0 && !recstat &&
         (ps[0].gm & (MODE_GAME | MODE_DEMO | MODE_EOL | MODE_END)) == MODE_GAME &&
-        !ld_bonus_active();
+        !G_BonusActive();
 }
 
-void ld_game_board_load_failed(const char *filename, const char *reason)
+void G_ShowBoardLoadError(const char *filename, const char *reason)
 {
     LOG_F(ERROR, "Unable to load %s: %s.", filename, reason);
     auto basename = filename + strlen(filename);
     while (basename > filename && basename[-1] != '/' && basename[-1] != '\\')
         --basename;
     userMapFile = nullptr;
-    ld_music_stop_song();
+    S_StopMusic();
     ps[myconnectindex].gm = MODE_MENU;
     ps[screenpeek].cursectnum = -1;
     if (osd && (osd->flags & OSD_CAPTURE))
         OSD_HandleScanCode(sc_Escape, 1);
-    ld_input_clear();
+    I_ClearInput();
     Menu_Open(myconnectindex);
     Menu_ShowMapError(basename, reason);
 }
 
-void ld_game_start_demo(uint8_t episode, uint8_t level, uint8_t skill,
+void G_StartReplayLevel(uint8_t episode, uint8_t level, uint8_t skill,
                         uint32_t input_count)
 {
     newgame(episode, level, skill);
     enterlevel(MODE_DEMO);
     recstat = 2;
     reccnt = input_count ? (int32_t)(input_count - 1) : 0;
-    ld_view_reset_interpolations();
+    G_ResetInterpolations();
 }
 
-void ld_game_set_demo_smoothratio(int ratio)
+void G_SetDemoSmoothRatio(int ratio)
 {
     demoSmoothRatio = ratio;
 }
 
 /* Advance one attract or controlled-demo view at the original schedule. */
-void ld_game_render_frame(void)
+void G_RenderReplayFrame(void)
 {
     short view = screenpeek;
 
-    ld_view_set_ui(ld_view_demo_hud);
-    ld_view_logical_frame(view);
+    G_SetViewHud(G_DrawDemoHud);
+    G_RunLogicalView(view);
     int presented = 0;
-    if (ld_render_presentation_enabled())
+    if (G_PresentationEnabled())
     {
         if (demoSmoothRatio >= 0)
         {
-            ld_view_present_interpolated(view, demoSmoothRatio);
+            G_DrawInterpolatedView(view, demoSmoothRatio);
             presented = 1;
         }
         else
-            presented = ld_view_present_requested(view);
+            presented = G_DrawRequestedView(view);
     }
     if (ps[myconnectindex].gm & MODE_MENU)
     {
         ps[myconnectindex].gm &= ~MODE_TYPE;
         menus();
     }
-    ld_view_camera_icon(presented || (ps[myconnectindex].gm & MODE_MENU));
+    G_DrawCameraIcon(presented || (ps[myconnectindex].gm & MODE_MENU));
     pan3dsound();
-    ld_view_finish_page(presented || (ps[myconnectindex].gm & MODE_MENU));
+    G_FinishViewPage(presented || (ps[myconnectindex].gm & MODE_MENU));
 }
 
 /* playback() calls nonsharedkeys once before each catch-up/render iteration. */
-void ld_game_demo_iteration(void)
+void G_ReplayIteration(void)
 {
     nonsharedkeys();
 }
@@ -185,13 +185,13 @@ static void simulateDemoStep(const uint8_t input[8], bool interpolate)
                 | ((uint32_t)input[7] << 24);
     syncbits[0] &= ~0x180000UL;
     if (interpolate)
-        ld_view_update_interpolations(screenpeek);
+        G_UpdateInterpolations(screenpeek);
     domovethings();
     if (interpolate)
-        ld_view_finish_interpolations();
+        G_FinishInterpolations();
 }
 
-void ld_game_simulate_step(const uint8_t input[8])
+void G_SimulateReplayStep(const uint8_t input[8])
 {
     simulateDemoStep(input, demoSmoothRatio >= 0);
 }
@@ -209,8 +209,8 @@ void liveHud(short view)
         draw_pause_sign();
     if (!(ps[myconnectindex].gm & MODE_MENU))
     {
-        ld_view_player_hud(view);
-        ld_input_draw_quote();
+        G_DrawPlayerHud(view);
+        I_DrawInputQuote();
     }
     if (ps[myconnectindex].gm & MODE_TYPE)
         gametext(10, 140, typemessage, next_text_shade());
@@ -223,7 +223,7 @@ void readMessage()
         ps[myconnectindex].gm &= ~MODE_TYPE;
         typemessageleng = 0;
         typemessage[0] = 0;
-        ld_input_clear();
+        I_ClearInput();
         return;
     }
 
@@ -240,12 +240,12 @@ void readMessage()
 /* The debug warp screen keeps the selected episode and level on Escape. */
 void drawWarpFrame()
 {
-    ld_view_present(screenpeek);
-    ld_render_set_presenting(1);
-    if (ld_menu_take_key(MenuKey::PageUp)) ++ps[0].volume;
-    if (ld_menu_take_key(MenuKey::PageDown)) --ps[0].volume;
-    if (ld_menu_take_key(MenuKey::Up)) ++ps[0].level;
-    if (ld_menu_take_key(MenuKey::Down)) --ps[0].level;
+    G_DrawView(screenpeek);
+    G_SetPresenting(1);
+    if (M_TakeKey(MenuKey::PageUp)) ++ps[0].volume;
+    if (M_TakeKey(MenuKey::PageDown)) --ps[0].volume;
+    if (M_TakeKey(MenuKey::Up)) ++ps[0].level;
+    if (M_TakeKey(MenuKey::Down)) --ps[0].level;
     ps[0].level &= 15;
     ps[0].volume &= 3;
     gametext(112, 50, "Warp Mode", 0);
@@ -253,7 +253,7 @@ void drawWarpFrame()
     gametext(100, 88, "Level", 0);
     gamenumber(210, 68, ps[0].volume + 1, 0);
     gamenumber(210, 87, ps[0].level + 1, 0);
-    ld_render_set_presenting(0);
+    G_SetPresenting(0);
     nextpage();
 }
 
@@ -280,11 +280,11 @@ void runQuitScores()
                 do
                     shade = next_text_shade();
                 while (--steps);
-                ld_input_poll();
-                if (ld_input_take_action(gamefunc_Screenshot))
-                    ld_view_request_screenshot();
+                I_PollInput();
+                if (I_TakeAction(gamefunc_Screenshot))
+                    G_RequestScreenshot();
                 videoClearScreen(0);
-                ld_draw_high_scores(shade);
+                G_DrawHighScores(shade);
                 return true;
             }
             idle_waitevent_timeout(1);
@@ -295,7 +295,7 @@ void runQuitScores()
     {
         while (scoreFrame())
         {
-            ld_input_score_name(typemessage, typemessageleng, 31);
+            I_ReadScoreName(typemessage, typemessageleng, 31);
             keystatus[0x1c] = ::keyGetState(sc_Enter);
             keystatus[0x9c] = ::keyGetState(sc_kpad_Enter);
             bool const finished = getscorename(row, shade);
@@ -312,7 +312,7 @@ void runQuitScores()
     while (scoreFrame())
     {
         nextpage();
-        if (ld_input_keyboard_confirm())
+        if (I_KeyboardConfirm())
             break;
     }
 }
@@ -325,7 +325,7 @@ void pushSmokeKey(SDL_Scancode code, bool down)
     event.key.keysym.scancode = code;
     event.key.keysym.sym = SDL_GetKeyFromScancode(code);
     if (SDL_PushEvent(&event) != 1)
-        ld_fatal("Could not inject smoke-test SDL key");
+        FatalError("Could not inject smoke-test SDL key");
 }
 
 int SDLCALL filterSmokePointer(void *, SDL_Event *event)
@@ -451,14 +451,14 @@ struct SmokeRoute
                     phase = DismissIntermission;
                 break;
             case DismissIntermission:
-                if (ld_bonus_active())
+                if (G_BonusActive())
                 {
                     tap(SDL_SCANCODE_SPACE);
                     phase = StartMoving;
                 }
                 break;
             case StartMoving:
-                if (player.gm == MODE_GAME && !ld_bonus_active())
+                if (player.gm == MODE_GAME && !G_BonusActive())
                 {
                     if (player.volume != 0 || player.level != 0)
                         return false;
@@ -492,7 +492,7 @@ struct SmokeRoute
                 {
                     x = player.posx;
                     y = player.posy;
-                    ld_view_request_screenshot();
+                    G_RequestScreenshot();
                     phase = Resume;
                 }
                 break;
@@ -514,14 +514,14 @@ struct SmokeRoute
                 {
                     OSD_Dispatch("save 7");
                     OSD_Dispatch("snd_fxvolume 91");
-                    if (*ld_savegame_error() || gSetup.effectsVolume != 91 || ud.sound_volume != 91)
+                    if (*saveGameError() || gSetup.effectsVolume != 91 || ud.sound_volume != 91)
                         return false;
                     savedX = player.posx;
                     savedY = player.posy;
                     savedAmmo = player.ammo_amount;
                     savedAngle = player.ang;
                     savedHorizon = player.horiz;
-                    ld_view_request_screenshot();
+                    G_RequestScreenshot();
                     tap(SDL_SCANCODE_GRAVE);
                     phase = WaitClosed;
                 }
@@ -542,7 +542,7 @@ struct SmokeRoute
                 motion.motion.yrel = -110;
                 // Queue the scripted motion past the desktop pointer filter.
                 if (SDL_PeepEvents(&motion, 1, SDL_ADDEVENT, 0, 0) != 1)
-                    ld_fatal("Could not inject smoke-test SDL mouse motion");
+                    FatalError("Could not inject smoke-test SDL mouse motion");
                 startStep = liveSteps;
                 phase = StartWalking;
                 break;
@@ -580,7 +580,7 @@ struct SmokeRoute
                 if (consoleOpen())
                 {
                     OSD_Dispatch("load 7");
-                    if (*ld_savegame_error() || player.gm != MODE_GAME ||
+                    if (*saveGameError() || player.gm != MODE_GAME ||
                         player.posx != savedX || player.posy != savedY || player.ammo_amount != savedAmmo ||
                         player.ang != savedAngle || player.horiz != savedHorizon)
                         return false;
@@ -615,9 +615,9 @@ struct SmokeRoute
 };
 } // namespace
 
-void ld_enable_smoke_test() { smokeTest = true; }
+void G_EnableSmokeTest() { smokeTest = true; }
 
-int lameduke_run_game()
+int G_RunGame()
 {
     if (smokeTest)
         ud.debug = 0;
@@ -638,7 +638,7 @@ int lameduke_run_game()
     double firstPresentation = 0, lastPresentation = 0;
     int result = 0;
     mouseLockToWindow(1);
-    ld_input_start();
+    I_StartInput();
     if (ld_live_script_enabled)
     {
         timerSetCallback(nullptr);
@@ -661,15 +661,15 @@ int lameduke_run_game()
         int const ratio = ld_live_script_enabled || !r_interpolate ? 65536
             : calc_smoothratio(ClockTicks(min<unsigned>(elapsed, LD_LIVE_TICS),
                                          uint16_t((ticks - floor(ticks)) * 65536)), 0, 30);
-        auto const pending = focused && !(player.gm & MODE_TYPE) ? ld_input_preview_mouse() : MouseViewInput{};
-        fix16_t const rest = ld_input_mouse_aiming() ? ld_player_mouse_yaw_remainder(view) : 0;
+        auto const pending = focused && !(player.gm & MODE_TYPE) ? I_PreviewMouse() : MouseViewInput{};
+        fix16_t const rest = I_MouseAiming() ? mouseYawRemainder(view) : 0;
         bool const immediateYaw = pending.q16avel || appliedMouse.q16avel;
         fix16_t const pitch = pending.q16horz || appliedMouse.q16horz
-            ? ld_player_preview_pitch(view, pending.q16horz) : -1;
+            ? P_PreviewPitch(view, pending.q16horz) : -1;
         ClockTicks const renderClock = ::totalclock;
-        ld_view_present_interpolated(view, ratio, pending.q16avel + rest, pitch, immediateYaw);
+        G_DrawInterpolatedView(view, ratio, pending.q16avel + rest, pitch, immediateYaw);
         ::totalclock = renderClock;
-        ld_view_finish_page(1);
+        G_FinishViewPage(1);
         if (smokeTest)
         {
             if (!liveFrames++)
@@ -682,39 +682,39 @@ int lameduke_run_game()
     auto doneEntering = [&] {
         if (levelFromMenu)
         {
-            ld_input_poll();
-            ld_menu_update_cursor(614);
+            I_PollInput();
+            M_UpdateCursor(614);
             if (player.gm & MODE_GAME)
                 current_menu = 0;
             levelFromMenu = false;
         }
         viewReady = false;
-        ld_view_reset_interpolations();
+        G_ResetInterpolations();
         if (player.gm & MODE_GAME)
         {
-            ld_demo_entered_level();
-            if (cl_autosave && ld_game_live_singleplayer() &&
-                !ld_savegame_write(LD_SAVEGAME_AUTO))
-                LOG_F(WARNING, "Autosave failed: %s", ld_savegame_error());
+            G_DemoEnteredLevel();
+            if (cl_autosave && G_IsLiveSinglePlayer() &&
+                !G_SaveGame(LD_SAVEGAME_AUTO))
+                LOG_F(WARNING, "Autosave failed: %s", saveGameError());
         }
         liveClock = deadline = liveNow();
     };
     auto bonusFrame = [&] {
-        if (!ld_bonus_frame(appactive && !consoleOpen() && ld_input_keyboard_confirm()))
+        if (!G_DrawBonusFrame(appactive && !consoleOpen() && I_KeyboardConfirm()))
         {
-            ld_finish_enterlevel(MODE_GAME);
+            G_FinishEnterLevel(MODE_GAME);
             recstat = 0;
             doneEntering();
         }
     };
     auto beginEntry = [&] {
-        ld_demo_end_level();
+        G_DemoEndLevel();
         levelRequested = false;
         startAttract = false;
         demoCount = 0;
-        ld_input_set_movement(false);
+        I_SetMovementEnabled(false);
         enterlevel(MODE_GAME);
-        if (ld_bonus_active())
+        if (G_BonusActive())
             bonusFrame();
         else
         {
@@ -727,22 +727,22 @@ int lameduke_run_game()
     {
         if (requestedDemo >= 0)
         {
-            ld_demo_end_level();
+            G_DemoEndLevel();
             nextDemo = requestedDemo;
             requestedDemo = -1;
             startAttract = true;
             player.gm = MODE_DEMO;
             current_menu = 0;
             mouseLockToWindow(1);
-            ld_input_clear();
+            I_ClearInput();
         }
         bool const firstDemoFrame = startAttract && !levelRequested;
         if (startAttract && !levelRequested)
         {
-            ld_input_set_movement(false);
+            I_SetMovementEnabled(false);
             for (int attempt = 0; attempt < 8; ++attempt)
             {
-                demoCount = ld_load_attract_demo(nextDemo);
+                demoCount = G_LoadAttractDemo(nextDemo);
                 nextDemo = (nextDemo + 1) & 7;
                 if (demoCount)
                     break;
@@ -760,7 +760,7 @@ int lameduke_run_game()
         }
 
         bool const menu = (player.gm & MODE_MENU) != 0;
-        bool const bonus = ld_bonus_active();
+        bool const bonus = G_BonusActive();
         bool const live = !demoCount && (player.gm & MODE_GAME) && !menu && !bonus && !warping;
         bool const independent = live && !ud.gamepaused && player.dimensionmode == 3;
         if (!independent)
@@ -770,7 +770,7 @@ int lameduke_run_game()
             unsigned const ticks = demoCount ? (firstDemoFrame ? 0 : max(1, lockclock - totalclock + 1))
                                              : LD_LIVE_TICS;
             ld_live_script_time += ticks;
-            ld_input_script_ticks(ticks);
+            I_ScriptTicks(ticks);
         }
         uint32_t const beforeEvents = liveNow();
         if (!live)
@@ -804,20 +804,20 @@ int lameduke_run_game()
             // A console restore replaced the attract world during dispatch.
             demoCount = 0;
             recstat = 0;
-            ld_input_clear();
+            I_ClearInput();
         }
 
         bool const focused = appactive && !consoleOpen();
         if (focused != acceptInput || (menu != wasMenu && !bonus))
         {
-            ld_input_clear();
+            I_ClearInput();
             viewReady = false;
             appliedMouse = {};
             acceptInput = focused;
             wasMenu = menu;
         }
         bool const demo = demoCount != 0;
-        ld_input_set_movement(focused && !menu && !warping && !bonus &&
+        I_SetMovementEnabled(focused && !menu && !warping && !bonus &&
                               (player.gm & MODE_GAME) && !(player.gm & MODE_TYPE));
 
         // Refresh the menu from the last logical view between fixed updates.
@@ -826,7 +826,7 @@ int lameduke_run_game()
             (ld_live_script_enabled ? due : engineFPSLimit(!appactive));
         Menu_PollWheel(menu && focused && !bonus && !warping);
         if (live && focused && !(player.gm & MODE_TYPE))
-            ld_input_latch_wheel();
+            I_LatchWheel();
         if (!due && !levelRequested && !menuFrame)
         {
             if (!independent || !presentLive(screenpeek, focused))
@@ -843,13 +843,13 @@ int lameduke_run_game()
                 ::keyGetState(sc_Enter))
             {
                 frontendSetVideoMode(xres, yres, bpp, fullscreen ^ 1);
-                ld_input_clear();
+                I_ClearInput();
             }
-            appliedMouse = independent ? ld_input_preview_mouse() : MouseViewInput{};
-            ld_input_poll();
-            if (ld_input_take_action(gamefunc_Screenshot))
-                ld_view_request_screenshot();
-            if (!bonus && ld_input_take_action(gamefunc_Brightness))
+            appliedMouse = independent ? I_PreviewMouse() : MouseViewInput{};
+            I_PollInput();
+            if (I_TakeAction(gamefunc_Screenshot))
+                G_RequestScreenshot();
+            if (!bonus && I_TakeAction(gamefunc_Brightness))
             {
                 ud.brightness = (ud.brightness + 1) % 5;
                 videoSetPalette(ud.brightness, 0, 0);
@@ -866,18 +866,18 @@ int lameduke_run_game()
             continue;
         }
 
-        if (live && focused && !(player.gm & MODE_TYPE) && ld_game_live_singleplayer())
+        if (live && focused && !(player.gm & MODE_TYPE) && G_IsLiveSinglePlayer())
         {
-            bool const quickLoad = ld_input_take_action(gamefunc_Quick_Load);
-            bool const quickSave = ld_input_take_action(gamefunc_Quick_Save);
+            bool const quickLoad = I_TakeAction(gamefunc_Quick_Load);
+            bool const quickSave = I_TakeAction(gamefunc_Quick_Save);
             if (quickLoad || quickSave)
             {
-                bool const ok = quickLoad ? ld_savegame_read(LD_SAVEGAME_QUICK)
-                                          : ld_savegame_write(LD_SAVEGAME_QUICK);
-                ld_input_show_quote(ok ? (quickLoad ? "Game Loaded" : "Game Saved")
+                bool const ok = quickLoad ? G_LoadGame(LD_SAVEGAME_QUICK)
+                                          : G_SaveGame(LD_SAVEGAME_QUICK);
+                I_ShowInputQuote(ok ? (quickLoad ? "Game Loaded" : "Game Saved")
                                        : (quickLoad ? "Quick load failed" : "Quick save failed"));
                 if (!ok)
-                    OSD_Printf("%s\n", ld_savegame_error());
+                    OSD_Printf("%s\n", saveGameError());
                 else if (quickLoad)
                 {
                     liveClock = deadline = liveNow();
@@ -892,17 +892,17 @@ int lameduke_run_game()
                 readMessage();
             else
             {
-                ld_input_local_keys(!demo);
+                I_HandleLocalKeys(!demo);
                 if (player.gm & MODE_TYPE)
                     KB_FlushKeyboardQueue();
-                if (ud.debug && !(player.gm & MODE_TYPE) && ld_input_take_action(gamefunc_Debug_Warp))
+                if (ud.debug && !(player.gm & MODE_TYPE) && I_TakeAction(gamefunc_Debug_Warp))
                     warping = true;
             }
         }
         if (warping)
         {
             bool const cancel = focused && ::keyGetState(sc_Escape);
-            if (focused && ld_input_keyboard_confirm())
+            if (focused && I_KeyboardConfirm())
             {
                 warping = false;
                 for (auto const key : {sc_Enter, sc_kpad_Enter, sc_Space, sc_Escape})
@@ -948,21 +948,21 @@ int lameduke_run_game()
             {
                 uint32_t const drawClock = liveNow();
                 deadline += LD_LIVE_TICS;
-                ld_view_set_ui(liveHud);
-                ld_view_logical_frame(view);
+                G_SetViewHud(liveHud);
+                G_RunLogicalView(view);
                 if (liveNow() - drawClock >= LD_LIVE_TICS)
                     break;
             } while (int32_t(now - deadline) >= 0);
         }
         else if (hasWorld && due)
         {
-            ld_view_set_ui(demo ? ld_view_demo_hud : liveHud);
-            ld_view_logical_frame(view);
+            G_SetViewHud(demo ? G_DrawDemoHud : liveHud);
+            G_RunLogicalView(view);
         }
         if (menu && !menuFrame)
         {
             if (hasWorld)
-                ld_view_prepare_cameras();
+                G_PrepareCameras();
             pan3dsound();
             idle_waitevent_timeout(1);
             continue;
@@ -972,16 +972,16 @@ int lameduke_run_game()
         bool const deferPresentation = independent && !(player.gm & MODE_MENU);
         bool presented = false;
         if (deferPresentation)
-            ld_view_prepare_cameras();
+            G_PrepareCameras();
         else if (interpolateDemo && demoTics && player.dimensionmode == 3)
         {
             auto const elapsed = clamp(totalclock - lockclock + int(demoTics), 0, int(demoTics));
-            ld_view_present_interpolated(view, divscale16(elapsed, demoTics));
+            G_DrawInterpolatedView(view, divscale16(elapsed, demoTics));
             presented = true;
         }
         else if (hasWorld)
-            presented = ld_view_present_requested(view);
-        if (demo && focused && !(player.gm & MODE_MENU) && ld_input_take_action(gamefunc_Menu))
+            presented = G_DrawRequestedView(view);
+        if (demo && focused && !(player.gm & MODE_MENU) && I_TakeAction(gamefunc_Menu))
         {
             // The attract loop opens the main page before dispatching its menu.
             ::keySetState(sc_Escape, 0);
@@ -1011,22 +1011,22 @@ int lameduke_run_game()
                 liveClock += LD_LIVE_TICS;
                 if (!firstStep)
                 {
-                    ld_view_set_ui(liveHud);
-                    ld_view_logical_frame(view);
+                    G_SetViewHud(liveHud);
+                    G_RunLogicalView(view);
                     if (deferPresentation)
-                        ld_view_prepare_cameras();
+                        G_PrepareCameras();
                 }
                 firstStep = false;
                 synctics = LD_LIVE_TICS;
                 if (deferPresentation)
-                    ld_view_update_interpolations(view);
-                ld_demo_before_tick();
+                    G_UpdateInterpolations(view);
+                G_DemoBeforeTick();
                 domovethings();
-                ld_cheat_refresh_god();
-                ld_demo_after_tick();
+                G_RefreshGodMode();
+                G_DemoAfterTick();
                 if (deferPresentation)
                 {
-                    ld_view_finish_interpolations();
+                    G_FinishInterpolations();
                     viewReady = true;
                     if (smokeTest)
                         ++liveSteps;
@@ -1048,17 +1048,17 @@ int lameduke_run_game()
         if (deferPresentation && (drawMenu || ud.gamepaused || player.dimensionmode != 3))
         {
             viewReady = false;
-            presented = ld_view_present_requested(view);
+            presented = G_DrawRequestedView(view);
         }
         if (drawMenu)
         {
             player.gm &= ~MODE_TYPE;
             if (!menu)
             {
-                ld_input_clear();
+                I_ClearInput();
                 wasMenu = true;
             }
-            ld_draw_live_menus(now);
+            M_DisplayMenus(now);
             liveClock = liveNow();
             if (levelRequested)
             {
@@ -1066,10 +1066,10 @@ int lameduke_run_game()
                 continue;
             }
         }
-        if (demo && (player.gm & MODE_DEMO) && (!(player.gm & MODE_MENU) || !ld_live_menu_fullscreen()))
-            ld_view_camera_icon(1);
+        if (demo && (player.gm & MODE_DEMO) && (!(player.gm & MODE_MENU) || !Menu_Fullscreen()))
+            G_DrawCameraIcon(1);
         if (!deferPresentation || !viewReady)
-            ld_view_finish_page(presented || drawMenu);
+            G_FinishViewPage(presented || drawMenu);
         else
             presentLive(view, focused);
         pan3dsound();
@@ -1083,15 +1083,15 @@ int lameduke_run_game()
         }
         else if ((demo && (player.gm & MODE_GAME)) || (!demo && (player.gm & MODE_DEMO)))
         {
-            ld_demo_end_level();
+            G_DemoEndLevel();
             if (!demo)
                 nextDemo = 1;
             startAttract = true;
-            ld_input_clear();
+            I_ClearInput();
         }
     }
 
-    ld_demo_end_level();
+    G_DemoEndLevel();
     if (smokeTest && !result)
     {
         if (lastPresentation > firstPresentation)
@@ -1108,7 +1108,7 @@ int lameduke_run_game()
 
     if (!result)
         write_userdefs();
-    ld_input_stop();
+    I_StopInput();
     mouseLockToWindow(0);
     if (smokeTest)
         SDL_SetEventFilter(nullptr, nullptr);

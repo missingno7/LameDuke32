@@ -34,7 +34,7 @@ int32_t cache_sizes[128], cache_depth, cache_remaining;
 char *cache_cursor;
 
 static uint32_t sound_duration[NUM_SOUNDS];
-static struct ld_logical_voice active[LD_SOUND_VOICE_LIMIT];
+static struct LogicalVoice active[LD_SOUND_VOICE_LIMIT];
 static int device_handle[LD_SOUND_VOICE_LIMIT];
 static int32_t last_handle;
 static unsigned active_count;
@@ -142,9 +142,9 @@ static uint32_t voc_duration(const uint8_t *data, size_t length)
 
 static void mirror_start(unsigned slot)
 {
-    const struct ld_logical_voice *voice = &active[slot];
+    const struct LogicalVoice *voice = &active[slot];
     const struct sound_file *sample = &sound_file_table[voice->sound];
-    int const handle = ld_fx_play_voc_3d(sample->ptr, (uint32_t)sample->length, 0,
+    int const handle = S_PlayDeviceVoice(sample->ptr, (uint32_t)sample->length, 0,
                                          voice->angle, voice->distance,
                                          sound_priority(voice->sound), voice->sound);
     // AudioLib can reuse a finished voice's handle before its logical deadline.
@@ -155,11 +155,11 @@ static void mirror_start(unsigned slot)
     device_handle[slot] = handle;
 }
 
-void ld_sound_refresh_device(void)
+void S_RefreshDeviceVoices(void)
 {
-    ld_fx_stop_all_sounds();
+    S_StopDeviceVoices();
     memset(device_handle, 0, sizeof(device_handle));
-    if (ld_fx_device_active()) {
+    if (S_FXDeviceActive()) {
         for (unsigned slot = 0; slot < active_count; ++slot)
             mirror_start(slot);
         pan3dsound();
@@ -168,18 +168,18 @@ void ld_sound_refresh_device(void)
 
 static void finish_voice(unsigned slot)
 {
-    ld_render_effect_sound_finished(active[slot].sound);
+    G_FinishEffectSound(active[slot].sound);
     if (device_handle[slot] > 0)
-        ld_fx_stop_sound(device_handle[slot]);
+        S_StopDeviceVoice(device_handle[slot]);
     --active_count;
     memmove(active + slot, active + slot + 1, (active_count - slot) * sizeof(*active));
     memmove(device_handle + slot, device_handle + slot + 1,
             (active_count - slot) * sizeof(*device_handle));
-    active[active_count] = ld_logical_voice{};
+    active[active_count] = LogicalVoice{};
     device_handle[active_count] = 0;
 }
 
-void ld_sound_advance(unsigned tics)
+void S_AdvanceVoices(unsigned tics)
 {
     for (unsigned slot = 0; slot < active_count;) {
         uint32_t remaining = active[slot].remaining;
@@ -193,13 +193,13 @@ void ld_sound_advance(unsigned tics)
     }
 }
 
-void ld_sound_stop_all(void)
+void S_StopAllVoices(void)
 {
     while (active_count)
         finish_voice(0);
 }
 
-void ld_sound_set_reference_silent(void)
+void S_SetReferenceSilent(void)
 {
     reference_silent = 1;
 }
@@ -235,13 +235,13 @@ static int32_t start_logical_voice(short sound, unsigned angle, unsigned distanc
         finish_voice(victim);
     }
     unsigned slot = active_count++;
-    active[slot] = (struct ld_logical_voice){allocate_handle(), sound_duration[sound],
+    active[slot] = (struct LogicalVoice){allocate_handle(), sound_duration[sound],
                                             uint8_t(sound), uint8_t(angle), uint8_t(distance)};
     mirror_start(slot);
     return active[slot].handle;
 }
 
-void ld_sound_capture(struct ld_sound_snapshot *state)
+void S_CaptureVoices(struct SoundSnapshot *state)
 {
     memcpy(state->latest, sound_voices, sizeof(state->latest));
     memcpy(state->active, active, sizeof(active));
@@ -249,14 +249,14 @@ void ld_sound_capture(struct ld_sound_snapshot *state)
     state->toggle = ud.SoundToggle;
 }
 
-int ld_sound_validate(const struct ld_sound_snapshot *state)
+int S_ValidateVoices(const struct SoundSnapshot *state)
 {
     unsigned copies[NUM_SOUNDS] = {0};
     int empty = 0;
     if (state->last_handle < 0 || state->toggle > 1)
         return 0;
     for (unsigned slot = 0; slot < LD_SOUND_VOICE_LIMIT; ++slot) {
-        const struct ld_logical_voice *voice = &state->active[slot];
+        const struct LogicalVoice *voice = &state->active[slot];
         if (!voice->handle) {
             if (voice->remaining || voice->sound || voice->angle || voice->distance)
                 return 0;
@@ -286,7 +286,7 @@ int ld_sound_validate(const struct ld_sound_snapshot *state)
     return 1;
 }
 
-void ld_sound_restore(const struct ld_sound_snapshot *state)
+void S_RestoreVoices(const struct SoundSnapshot *state)
 {
     memcpy(sound_voices, state->latest, sizeof(state->latest));
     memcpy(active, state->active, sizeof(active));
@@ -295,7 +295,7 @@ void ld_sound_restore(const struct ld_sound_snapshot *state)
     active_count = 0;
     while (active_count < LD_SOUND_VOICE_LIMIT && active[active_count].handle)
         ++active_count;
-    ld_sound_refresh_device();
+    S_RefreshDeviceVoices();
 }
 
 /* BootLeg CacheMaster: allocate size bytes from the LIFO arena (exits on overflow). */
@@ -347,7 +347,7 @@ void loadsounds(void)
         return;
     sounds_loaded = 1;
     for (i = 0; i < NUM_SOUNDS; i++) {
-        fp = ld_open(sound_names[i], O_RDONLY | O_BINARY, S_IREAD);
+        fp = openContent(sound_names[i], O_RDONLY | O_BINARY, S_IREAD);
         if (fp != -1) {
             auto const length = buildvfs_length(fp);
             if (length <= 0 || length > INT32_MAX) gameexit("Invalid sound file length.");
@@ -365,26 +365,26 @@ void loadsounds(void)
 /* Stop the sequencer before replacing the bytes it references. */
 void playmusic(const char *name)
 {
-    if (!ld_music_device_active())
+    if (!S_MusicDeviceActive())
         return;
 
-    ld_music_stop_song();
-    FILE *file = name && *name ? ld_fopen(name, "rb") : nullptr;
+    S_StopMusic();
+    FILE *file = name && *name ? openContentFile(name, "rb") : nullptr;
     if (!file)
         return;
 
     size_t const length = fread(music_buffer, 1, sizeof(music_buffer), file);
     bool const complete = fgetc(file) == EOF && !ferror(file);
     fclose(file);
-    if (!complete || !length || ld_music_play_song(music_buffer, uint32_t(length), 1) != 0)
+    if (!complete || !length || S_PlayMusic(music_buffer, uint32_t(length), 1) != 0)
         LOG_F(WARNING, "Cannot play MIDI %s", name);
     else if (!ud.MusicToggle)
-        ld_music_pause();
+        S_PauseMusic();
 }
 
-void ld_restart_level_music()
+void S_RestartLevelMusic()
 {
-    playmusic(ld_music_name(ps[screenpeek].music));
+    playmusic(S_MusicName(ps[screenpeek].music));
 }
 
 /* Play sound num at map position x,y (owner sprite i, -1 = player 0). */
@@ -419,7 +419,7 @@ void xyzsound(short num, short i, int32_t x, int32_t y, int32_t z)
 
     voice = start_logical_voice(num, sndang >> 4, sndist >> 6);
     if (voice > 0)
-        ld_render_effect_sound_started(num, i, voice, x, y, z);
+        G_StartEffectSound(num, i, voice, x, y, z);
 }
 
 /* Play sound num at sprite i (inline copy of xyzsound). */
@@ -440,7 +440,7 @@ void stopsound(short num)
             break;
         }
     /* Preserve the original decrement after the synchronous stop callback. */
-    ld_render_effect_sound_finished(num);
+    G_FinishEffectSound(num);
 }
 
 /* Re-pan all playing sounds to their owners (call once per frame). */
@@ -450,7 +450,7 @@ void pan3dsound(void)
     short ca, sndang;
     int32_t j;
 
-    if (!ld_fx_device_active())
+    if (!S_FXDeviceActive())
         return;
     if (ud.camerasprite == -1) {
         cx = ps[screenpeek].posx;
@@ -471,7 +471,7 @@ void pan3dsound(void)
             sndist = klabs(cx - dx) + klabs(cy - dy);
             for (unsigned slot = 0; slot < active_count; ++slot)
                 if (active[slot].handle == sound_voices[j].voice && device_handle[slot] > 0) {
-                    ld_fx_pan_3d(device_handle[slot], sndang >> 4, sndist >> 6);
+                    S_PanDeviceVoice(device_handle[slot], sndang >> 4, sndist >> 6);
                     break;
                 }
         }

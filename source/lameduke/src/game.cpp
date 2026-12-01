@@ -58,12 +58,12 @@ short bonus_xy[3][16] = {
 /* The shared timer delivers the prototype's 120 Hz logical cadence. */
 void inittimer(void)
 {
-    ld_timer_start();
+    start1994Timer();
 }
 
 void uninittimer(void)
 {
-    ld_timer_stop();
+    stop1994Timer();
 }
 
 #define held(binding, scan) \
@@ -161,14 +161,14 @@ void timerhandler(void)
 void gameexit(char *t)
 {
     if (option[2] != 0)
-        ld_music_shutdown();
+        S_ShutdownMusic();
     if (option[1] != 0)
-        ld_fx_shutdown();
+        S_ShutdownFX();
     uninittimer();
-    ld_fatal(t);
+    FatalError(t);
 }
 
-int32_t ld_text_shade(unsigned phase)
+int32_t G_TextShade(unsigned phase)
 {
     return (engineGetSineTable()[phase & 2047] >> 10) + 16;
 }
@@ -176,7 +176,7 @@ int32_t ld_text_shade(unsigned phase)
 /* Pulsing text shade for logical updates of menus and HUD captions. */
 int32_t next_text_shade(void)
 {
-    return ld_text_shade(ld_render_effect_hud_pulse());
+    return G_TextShade(G_UpdateHudPulse());
 }
 
 /* Draw the chat message and the active help quote, decrementing their timers. */
@@ -185,12 +185,12 @@ void operatefta(short snum)
     int32_t offset = 0;
 
     if (user_quote_time > 0) {
-        ld_render_effect_user_quote();
+        G_UpdateUserQuote();
         if (user_quote_source == LD_QUOTE_TYPED_MESSAGE)
             minitext(8, 162, typemessage, 0);
     }
     if (ps[snum].fta[ps[snum].ftq] > 0) {
-        ld_render_effect_player_quote(snum);
+        G_UpdatePlayerQuote(snum);
         if (ps[snum].screen_size >= 0)
             offset -= 23;
         minitext(24, offset + 189, (unsigned char *)fta_quotes[ps[snum].ftq], 0);
@@ -379,8 +379,8 @@ short EGS(short sect, int32_t x, int32_t y, int32_t z, unsigned char cstat, shor
 
     i = insertsprite(sect, stat);
     if (i < 0)
-        ld_fatal("No free LameDuke sprite slot");
-    ld_view_reset_sprite(i);
+        FatalError("No free LameDuke sprite slot");
+    G_ResetSpriteInterpolation(i);
     sprite[i].y = y;
     sprite[i].cstat = cstat;
     sprite[i].picnum = picnum;
@@ -392,22 +392,22 @@ short EGS(short sect, int32_t x, int32_t y, int32_t z, unsigned char cstat, shor
     sprite[i].zvel = zvel;
     sprite[i].owner = owner;
     sprite[i].yvel = 0;
-    ld_actor_set_scalar(hittype[i][3], 0);
-    ld_actor_set_scalar(hittype[i][2], 0);
-    ld_actor_set_scalar(hittype[i][0], 0);
+    A_SetScalar(hittype[i][3], 0);
+    A_SetScalar(hittype[i][2], 0);
+    A_SetScalar(hittype[i][0], 0);
     sprite[i].z = z;
     sprite[i].x = x;
-    const int32_t *actor_header = ld_con_actor_header(picnum);
+    const int32_t *actor_header = CON_ActorHeader(picnum);
     if (actor_header) {
         uint32_t header_word = (uint32_t)(actor_header - script);
         sprite[i].extra = actor_header[0];
-        ld_actor_from_script(hittype[i][4], header_word + 1);
-        ld_actor_from_script(hittype[i][1], header_word + 2);
+        A_InitFromScript(hittype[i][4], header_word + 1);
+        A_InitFromScript(hittype[i][1], header_word + 2);
         if (picnum != 57)
             sprite[i].hitag = actor_header[3];
     } else {
-        ld_actor_set_scalar(hittype[i][4], 0);
-        ld_actor_set_scalar(hittype[i][1], 0);
+        A_SetScalar(hittype[i][4], 0);
+        A_SetScalar(hittype[i][1], 0);
     }
     return i;
 }
@@ -638,7 +638,7 @@ void genspriteremaps(void)
     int fp;
 
     resetparallax();
-    fp = ld_open(lookup_filename, O_RDWR | O_BINARY, S_IREAD);
+    fp = openContent(lookup_filename, O_RDWR | O_BINARY, S_IREAD);
     if (fp != -1)
         read(fp, &numl, 1);
     else
@@ -677,35 +677,35 @@ void numtext_fixed(int32_t x, int32_t y, int32_t n, unsigned char s)
 enum { MAX_SUBVIEWS = 2, MAX_OVERLAY_DRAWS = 256 };
 
 static struct {
-    ld_view_window reference;
-    ld_view_pass subviews[MAX_SUBVIEWS], main;
-    ld_lava_view lava;
-    ld_overlay_draw overlay[MAX_OVERLAY_DRAWS], previous_overlay[MAX_OVERLAY_DRAWS];
+    ViewWindow reference;
+    ViewPass subviews[MAX_SUBVIEWS], main;
+    LavaView lava;
+    OverlayDraw overlay[MAX_OVERLAY_DRAWS], previous_overlay[MAX_OVERLAY_DRAWS];
     unsigned subview_count, overlay_count, previous_overlay_count;
     int map, border, water, cameras_presented, camera;
     short player = -1;
     int32_t zoom, border_palette;
     double prep_time;
 } view_frame;
-static const ld_view_window camera_window = {0, 0, LD_CAMERA_SIZE - 1, LD_CAMERA_SIZE - 1};
+static const ViewWindow camera_window = {0, 0, LD_CAMERA_SIZE - 1, LD_CAMERA_SIZE - 1};
 static void (*view_ui)(short);
 static int collecting_view;
 
-void ld_view_set_ui(void (*update)(short))
+void G_SetViewHud(void (*update)(short))
 {
     view_ui = update;
 }
 
-int ld_view_collecting(void)
+int G_CollectingView(void)
 {
     return collecting_view;
 }
 
-void ld_view_capture_camera(int32_t x, int32_t y, int32_t z, short angle, short sect, short tile)
+void G_CaptureCamera(int32_t x, int32_t y, int32_t z, short angle, short sect, short tile)
 {
     if (view_frame.subview_count >= MAX_SUBVIEWS)
-        ld_fatal("too many camera views");
-    ld_view_pass *pass = &view_frame.subviews[view_frame.subview_count++];
+        FatalError("too many camera views");
+    ViewPass *pass = &view_frame.subviews[view_frame.subview_count++];
     pass->x = x;
     pass->y = y;
     pass->z = z;
@@ -713,20 +713,20 @@ void ld_view_capture_camera(int32_t x, int32_t y, int32_t z, short angle, short 
     pass->horizon = 100;
     pass->sector = sect;
     pass->target = tile;
-    ld_render_set_window(camera_window);
-    ld_render_pass(pass, 1);
+    G_SetViewWindow(camera_window);
+    G_RenderView(pass, 1);
 
     /* The 1:1 rotation also used the destination ART tile historically. */
-    ld_overlay_draw rotate;
-    ld_render_capture_overlay(&rotate, 1);
+    OverlayDraw rotate;
+    G_CaptureOverlay(&rotate, 1);
     rotatesprite(47 << 16, 47 << 16, 1 << 16, 0, tile);
-    ld_render_end_overlay();
-    ld_render_set_window(view_frame.reference);
+    G_EndOverlay();
+    G_SetViewWindow(view_frame.reference);
 }
 
-void ld_view_logical_frame(short snum)
+void G_RunLogicalView(short snum)
 {
-    bool const profile = !ld_headless && r_showfps == 3;
+    bool const profile = !g_headless && r_showfps == 3;
     double const start = profile ? timerGetFractionalTicks() : 0;
     void (*update_ui)(short) = view_ui;
     view_ui = NULL;
@@ -737,13 +737,13 @@ void ld_view_logical_frame(short snum)
     view_frame.previous_overlay_count = view_frame.player == snum && !view_frame.map
         ? view_frame.overlay_count : 0;
     memcpy(view_frame.previous_overlay, view_frame.overlay,
-           view_frame.previous_overlay_count * sizeof(ld_overlay_draw));
+           view_frame.previous_overlay_count * sizeof(OverlayDraw));
     view_frame.player = snum;
     view_frame.map = ps[snum].dimensionmode == 2;
-    ld_view_reference_window(screenpeek, &view_frame.reference);
-    ld_view_window old_window = ld_render_get_window();
-    ld_render_use_logical_target(1);
-    ld_view_pass *main = &view_frame.main;
+    G_GetReferenceWindow(screenpeek, &view_frame.reference);
+    ViewWindow old_window = G_GetViewWindow();
+    G_UseLogicalTarget(1);
+    ViewPass *main = &view_frame.main;
     main->x = ps[snum].posx;
     main->y = ps[snum].posy;
     main->z = ps[snum].posz;
@@ -755,18 +755,18 @@ void ld_view_logical_frame(short snum)
 
     if (!view_frame.map) {
         collecting_view = 1;
-        ld_render_set_window(view_frame.reference);
+        G_SetViewWindow(view_frame.reference);
         view_frame.border = (syncbits[snum] & (SB_ENLARGE_VIEW | SB_SHRINK_VIEW | SB_MAP)) != 0;
-        view_frame.border_palette = ld_render_get_pal();
+        view_frame.border_palette = G_GetViewPalette();
         if (view_frame.border) {
-            ld_overlay_draw border;
-            ld_render_capture_overlay(&border, 1);
+            OverlayDraw border;
+            G_CaptureOverlay(&border, 1);
             permanentwritesprite(0, 0, 0x492, 0, 0, 0, LD_UI_WIDTH - 1, LD_UI_HEIGHT - 1);
-            ld_render_end_overlay();
+            G_EndOverlay();
         }
         animatewalls();
-        ld_render_snapshot_lava(&view_frame.lava);
-        ld_render_reset_tile_use();
+        G_SnapshotLava(&view_frame.lava);
+        G_ResetTileUse();
         animatecamsprite(snum);
         if (ud.camerasprite >= 0) {
             short camera = ud.camerasprite;
@@ -775,67 +775,67 @@ void ld_view_logical_frame(short snum)
             main->y = sprite[camera].y;
             main->z = sprite[camera].z;
             main->angle = sprite[camera].ang;
-            main->horizon = ld_render_effect_camera_horizon(camera);
+            main->horizon = G_UpdateCameraHorizon(camera);
             main->sector = sprite[camera].sectnum;
         }
-        ld_render_pass(main, 1);
-        view_frame.water = ld_render_tile_used(572) && ld_render_art_resident(572);
+        G_RenderView(main, 1);
+        view_frame.water = G_TileUsed(572) && G_ArtResident(572);
         collecting_view = 0;
     }
 
-    ld_render_capture_overlay(view_frame.overlay, MAX_OVERLAY_DRAWS);
+    G_CaptureOverlay(view_frame.overlay, MAX_OVERLAY_DRAWS);
     if (update_ui)
         update_ui(snum);
-    view_frame.overlay_count = ld_render_end_overlay();
-    ld_render_use_logical_target(0);
-    ld_render_set_window(old_window);
+    view_frame.overlay_count = G_EndOverlay();
+    G_UseLogicalTarget(0);
+    G_SetViewWindow(old_window);
     view_frame.prep_time = profile ? timerGetFractionalTicks() - start : 0;
 }
 
 static void draw_camera_views()
 {
-    if (view_frame.map || view_frame.cameras_presented || !ld_render_presentation_enabled())
+    if (view_frame.map || view_frame.cameras_presented || !G_PresentationEnabled())
         return;
     view_frame.cameras_presented = 1;
-    ld_render_present_lava(&view_frame.lava);
+    G_DrawLava(&view_frame.lava);
     for (unsigned i = 0; i < view_frame.subview_count; ++i)
-        ld_render_pass(&view_frame.subviews[i], 0);
+        G_RenderView(&view_frame.subviews[i], 0);
 }
 
-void ld_view_prepare_cameras()
+void G_PrepareCameras()
 {
     ClockTicks const renderClock = ::totalclock;
     draw_camera_views();
     ::totalclock = renderClock;
 }
 
-static void draw_view_frame(ld_view_window window, int ratio, short player, fix16_t mouseYaw, fix16_t mousePitch,
+static void draw_view_frame(ViewWindow window, int ratio, short player, fix16_t mouseYaw, fix16_t mousePitch,
                             bool immediateYaw)
 {
-    ld_view_pass *main = &view_frame.main;
+    ViewPass *main = &view_frame.main;
     if (view_frame.map) {
         draw2dscreen(main->x, main->y, main->angle, view_frame.zoom, 0);
         return;
     }
     videoClearScreen(0);
-    ld_render_set_window(window);
+    G_SetViewWindow(window);
     if (view_frame.border) {
-        ld_render_set_pal(view_frame.border_palette);
+        G_SetViewPalette(view_frame.border_palette);
         permanentwritesprite(0, 0, 0x492, 0, 0, 0, LD_UI_WIDTH - 1, LD_UI_HEIGHT - 1);
     }
     draw_camera_views();
-    ld_render_pass(main, 0, ratio, view_frame.camera ? -1 : player, mouseYaw, mousePitch, immediateYaw);
-    if (videoGetRenderMode() == REND_POLYMOST || view_frame.water || ld_render_present_tile_used(572))
+    G_RenderView(main, 0, ratio, view_frame.camera ? -1 : player, mouseYaw, mousePitch, immediateYaw);
+    if (videoGetRenderMode() == REND_POLYMOST || view_frame.water || G_PresentedTileUsed(572))
         renderApplyWaterReflection();
-    ld_render_draw_view_overlay(view_frame.overlay, view_frame.overlay_count,
+    G_DrawViewOverlay(view_frame.overlay, view_frame.overlay_count,
                                 view_frame.previous_overlay, view_frame.previous_overlay_count, ratio);
 }
 
-void ld_view_present_interpolated(short player, int ratio, fix16_t mouseYaw, fix16_t mousePitch, bool immediateYaw)
+void G_DrawInterpolatedView(short player, int ratio, fix16_t mouseYaw, fix16_t mousePitch, bool immediateYaw)
 {
-    ld_view_window previous_window = ld_render_get_window();
-    int32_t previous_palette = ld_render_get_pal();
-    auto window = ld_render_scale_window(view_frame.reference);
+    ViewWindow previous_window = G_GetViewWindow();
+    int32_t previous_palette = G_GetViewPalette();
+    auto window = G_ScaleViewWindow(view_frame.reference);
     bool statusBar = false;
     if (!hud_statusbarmode || hud_stats)
         for (unsigned i = 0; i < view_frame.overlay_count; ++i)
@@ -845,72 +845,72 @@ void ld_view_present_interpolated(short player, int ratio, fix16_t mouseYaw, fix
                 break;
             }
     if (statusBar && !hud_statusbarmode)
-        window.bottom = min(window.bottom, ld_view_statusbar_top() - 1);
+        window.bottom = min(window.bottom, G_StatusBarTop() - 1);
 
-    bool const profile = !ld_headless && r_showfps == 3;
+    bool const profile = !g_headless && r_showfps == 3;
     double const start = profile ? timerGetFractionalTicks() : 0;
-    ld_render_set_presenting(1);
+    G_SetPresenting(1);
     draw_view_frame(window, ratio, player, mouseYaw, mousePitch, immediateYaw);
-    ld_view_draw_hud_text(view_frame.player, statusBar, view_frame.prep_time,
+    G_DrawHudText(view_frame.player, statusBar, view_frame.prep_time,
                           profile ? timerGetFractionalTicks() - start : 0);
-    ld_render_set_window(previous_window);
-    ld_render_set_pal(previous_palette);
-    ld_render_set_presenting(0);
+    G_SetViewWindow(previous_window);
+    G_SetViewPalette(previous_palette);
+    G_SetPresenting(0);
 }
 
-void ld_view_present(short)
+void G_DrawView(short)
 {
-    ld_view_present_interpolated(-1, 65536);
+    G_DrawInterpolatedView(-1, 65536);
 }
 
-int ld_view_present_requested(short snum)
+int G_DrawRequestedView(short snum)
 {
-    ld_view_present(snum);
+    G_DrawView(snum);
     return 1;
 }
 
 /* Legacy test entry point for a complete, rooms-only frame. */
-void ld_view_player_hud(short player)
+void G_DrawPlayerHud(short player)
 {
     if (ps[player].newowner >= 0) {
         cameratext();
     } else {
-        ld_render_ui_anchor(LD_UI_BOTTOM);
-        ld_render_set_weapon_overlay(true);
+        G_SetUiAnchor(LD_UI_BOTTOM);
+        G_SetWeaponOverlay(true);
         displayweapon(player);
-        ld_render_set_weapon_overlay(false);
-        ld_render_ui_anchor(LD_UI_CENTER);
+        G_SetWeaponOverlay(false);
+        G_SetUiAnchor(LD_UI_CENTER);
         displaystatus(player);
-        ld_render_ui_anchor(LD_UI_BOTTOM_LEFT);
+        G_SetUiAnchor(LD_UI_BOTTOM_LEFT);
         operatefta(player);
-        ld_render_ui_anchor(LD_UI_CENTER);
+        G_SetUiAnchor(LD_UI_CENTER);
     }
 }
 
-void ld_view_demo_hud(short player)
+void G_DrawDemoHud(short player)
 {
     if (ps[player].newowner >= 0 || ud.camerasprite == -1)
-        ld_view_player_hud(player);
+        G_DrawPlayerHud(player);
 }
 
-void ld_view_camera_icon(int presented)
+void G_DrawCameraIcon(int presented)
 {
     if (ud.camerasprite < 0)
         return;
-    ld_overlay_draw icon;
-    ld_render_capture_overlay(&icon, 1);
-    ld_render_ui_anchor(LD_UI_BOTTOM_RIGHT);
+    OverlayDraw icon;
+    G_CaptureOverlay(&icon, 1);
+    G_SetUiAnchor(LD_UI_BOTTOM_RIGHT);
     overwritesprite(268, 156, 481, 0, 4, 0);
-    ld_render_ui_anchor(LD_UI_CENTER);
-    unsigned count = ld_render_end_overlay();
+    G_SetUiAnchor(LD_UI_CENTER);
+    unsigned count = G_EndOverlay();
     if (presented) {
-        ld_render_set_presenting(1);
-        ld_render_draw_overlay(&icon, count);
-        ld_render_set_presenting(0);
+        G_SetPresenting(1);
+        G_DrawOverlay(&icon, count);
+        G_SetPresenting(0);
     }
 }
 
-void ld_view_finish_page(int presented)
+void G_FinishViewPage(int presented)
 {
     if (presented)
         nextpage();
@@ -919,7 +919,7 @@ void ld_view_finish_page(int presented)
 /* Draw the spinning PAUSE sign (tile 1139) while the game is paused. */
 void draw_pause_sign(void)
 {
-    short phase = ld_render_effect_pause_sign();
+    short phase = G_UpdatePauseSign();
 
     rotatesprite(160 << 16, (100 - tilesiz[1139].y / 2 - 8) << 16,
         ((int32_t)phase << 3) - 4096, phase, 1139);
@@ -949,15 +949,15 @@ void nonsharedkeys(void)
         keystatus[0x32] = 0;
         ud.MusicToggle ^= 1;
         if (ud.MusicToggle == 0)
-            ld_music_pause();
+            S_PauseMusic();
         else
-            ld_music_continue();
+            S_ContinueMusic();
     }
     if (option[1] && keystatus[0x1f]) {
         keystatus[0x1f] = 0;
         ud.SoundToggle ^= 1;
         if (ud.SoundToggle == 0)
-            ld_sound_stop_all();
+            S_StopAllVoices();
     }
     if (keystatus[0x2f]) {
         keystatus[0x2f] = 0;
@@ -970,11 +970,11 @@ void nonsharedkeys(void)
         if (screenpeek == -1)
             screenpeek = connecthead;
         if (ps[screenpeek].dimensionmode == 3) {
-            if (!ld_headless)
+            if (!g_headless)
                 videoClearScreen(0);
             overwritesprite(0, 0, 1170, 0, 0, 0);
             nextpage();
-            if (!ld_headless)
+            if (!g_headless)
                 videoClearScreen(0);
             overwritesprite(0, 0, 1170, 0, 0, 0);
             nextpage();
@@ -987,8 +987,8 @@ void nonsharedkeys(void)
     if (keystatus[0x11] && ud.debug && (ps[myconnectindex].gm & MODE_TYPE) == 0) {
         keystatus[0x11] = 0;
         while ((keystatus[0x1c] | keystatus[0x9c] | keystatus[0x39] | keystatus[1]) == 0) {
-            ld_view_logical_frame(screenpeek);
-            ld_view_present_requested(screenpeek);
+            G_RunLogicalView(screenpeek);
+            G_DrawRequestedView(screenpeek);
             if (keystatus[0xc9]) {
                 ps[0].volume++;
                 keystatus[0xc9] = 0;
@@ -1033,15 +1033,15 @@ void displaystatus(short snum)
         return;
     if ((sector[ps[snum].cursectnum].lotag & 0x7fff) == 15)
         myos(160, 120, 1136, 0, 1);
-    ld_render_set_status_overlay(true);
+    G_SetStatusOverlay(true);
     if (ps[snum].screen_size >= 0) {
-        ld_render_ui_anchor(LD_UI_LEFT);
+        G_SetUiAnchor(LD_UI_LEFT);
         overwritesprite(0, 0, 1380, 0, 0, 0);
-        ld_render_ui_anchor(LD_UI_BOTTOM);
+        G_SetUiAnchor(LD_UI_BOTTOM);
         overwritesprite(160, 189, 1381, 0, 1, 0);
-        ld_render_ui_anchor(LD_UI_LEFT);
+        G_SetUiAnchor(LD_UI_LEFT);
         numtext_fixed(82, 6, ps[snum].score, 0);
-        ld_render_ui_anchor(LD_UI_BOTTOM);
+        G_SetUiAnchor(LD_UI_BOTTOM);
         numtext_fixed(119, 186, ps[snum].health, 0);
         for (i = 0; i < 25; i++)
             if (i < ps[snum].health >> 2)
@@ -1079,7 +1079,7 @@ void displaystatus(short snum)
             break;
         }
     }
-    ld_render_ui_anchor(LD_UI_LEFT);
+    G_SetUiAnchor(LD_UI_LEFT);
     if (ps[snum].show_inventory) {
         overwritesprite(0, 28, 1398, 0, 0, 0);
         if (ps[snum].steroids_on)
@@ -1103,8 +1103,8 @@ void displaystatus(short snum)
         if (ps[snum].inventory[1])
             overwritesprite(13, 141, 713, 0, 0, 0);
     }
-    ld_render_ui_anchor(LD_UI_CENTER);
-    ld_render_set_status_overlay(false);
+    G_SetUiAnchor(LD_UI_CENTER);
+    G_SetStatusOverlay(false);
 }
 
 /* Record one tick of input into the demo buffers. Ken Silverman's recording code, Build GAME.C (1994). */
@@ -1130,7 +1130,7 @@ void domovethings(void)
     randomstash = krand();
     ud.camerasprite = -1;
     lockclock += synctics;
-    ld_sound_advance(synctics); /* logical voices age on the simulation clock */
+    S_AdvanceVoices(synctics); /* logical voices age on the simulation clock */
     doanimations(synctics);
     if (ud.gamepaused == 0) {
         if (recstat == 1)
@@ -1186,9 +1186,9 @@ void advanceBonus(uint32_t elapsed)
 
 void drawIntermission()
 {
-    if (!ld_headless)
+    if (!g_headless)
         videoClearScreen(0);
-    ld_render_set_presenting(1);
+    G_SetPresenting(1);
     short const shade = bonusShade;
     switch (ps[0].volume) {
     case 0:
@@ -1223,7 +1223,7 @@ void drawIntermission()
             minitext(140, y, bonus_points, row == 0 ? 0 : shade);
         }
     }
-    ld_render_set_presenting(0);
+    G_SetPresenting(0);
     nextpage();
 }
 }
@@ -1237,12 +1237,12 @@ void dobonus(void)
     bonusActive = true;
 }
 
-bool ld_bonus_active()
+bool G_BonusActive()
 {
     return bonusActive;
 }
 
-bool ld_bonus_frame(bool confirm)
+bool G_DrawBonusFrame(bool confirm)
 {
     uint32_t const elapsed = uint32_t(totalclock) - bonusStart;
     confirm |= menu_drag != 0;
@@ -1268,22 +1268,22 @@ void cameratext(void)
 {
     short shade = (unsigned char)next_text_shade();
 
-    ld_render_ui_anchor(LD_UI_LEFT);
+    G_SetUiAnchor(LD_UI_LEFT);
     myos(10, 10, 275, shade, 2);
-    ld_render_ui_anchor(LD_UI_RIGHT);
+    G_SetUiAnchor(LD_UI_RIGHT);
     myos(274, 10, 276, shade, 2);
-    ld_render_ui_anchor(LD_UI_BOTTOM_LEFT);
+    G_SetUiAnchor(LD_UI_BOTTOM_LEFT);
     myos(10, 160, 277, shade, 2);
-    ld_render_ui_anchor(LD_UI_BOTTOM_RIGHT);
+    G_SetUiAnchor(LD_UI_BOTTOM_RIGHT);
     myos(274, 160, 278, shade, 2);
-    ld_render_ui_anchor(LD_UI_LEFT);
+    G_SetUiAnchor(LD_UI_LEFT);
     if (totalclock & 16)
         myos(18, 20, 279, shade, 2);
-    ld_render_ui_anchor(LD_UI_CENTER);
+    G_SetUiAnchor(LD_UI_CENTER);
 }
 
 /* Update and draw the menu mouse pointer. */
-void ld_draw_high_scores(short shade)
+void G_DrawHighScores(short shade)
 {
     minitext(30, 36, textBytes(score_rank_title), 0);
     minitext(50, 36, textBytes(score_quote_title), 0);
@@ -1336,7 +1336,7 @@ void movetransports(void)
                 j = headspritesect[sect];
                 while (j >= 0) {
                     if (hittype[i][1]) {
-                        ld_actor_modified_slot(hittype[i][1])--;
+                        A_ModifiedSlot(hittype[i][1])--;
                         break;
                     }
                     if (sprite[j].statnum != STAT_EFFECTOR && sprite[j].statnum != STAT_TRANSPORT &&
@@ -1347,10 +1347,10 @@ void movetransports(void)
                                 sprite[j].x = sprite[k].x;
                                 sprite[j].y = sprite[k].y;
                                 sprite[j].z = sprite[k].z;
-                                ld_view_reset_actor_position(j);
+                                G_ResetActorInterpolation(j);
                                 setsprite(j, sprite[j].x, sprite[j].y, sprite[j].z);
-                                ld_actor_set_scalar(hittype[k][1], 10);
-                                ld_actor_set_scalar(hittype[i][1], 10);
+                                A_SetScalar(hittype[k][1], 10);
+                                A_SetScalar(hittype[i][1], 10);
                             }
                             k = nextspritestat[k];
                         }
@@ -1390,8 +1390,8 @@ void movetransports(void)
                                         ps[p].posz = sprite[m].z;
                                     else
                                         ps[p].posz = sector[sprite[m].sectnum].floorz - 0x2400;
-                                    ld_actor_set_scalar(hittype[m][0], 20);
-                                    ld_actor_set_scalar(hittype[i][0], 20);
+                                    A_SetScalar(hittype[m][0], 20);
+                                    A_SetScalar(hittype[i][0], 20);
                                 }
                                 if (sectlotag == 1) {
                                     if (ps[p].on_ground)
@@ -1399,19 +1399,19 @@ void movetransports(void)
                                     ps[p].posx += sprite[m].x - sprite[i].x;
                                     ps[p].posy += sprite[m].y - sprite[i].y;
                                     ps[p].posz = sprite[m].z - 0x600;
-                                    ld_actor_set_scalar(hittype[m][0], 1);
-                                    ld_actor_set_scalar(hittype[i][0], 1);
+                                    A_SetScalar(hittype[m][0], 1);
+                                    A_SetScalar(hittype[i][0], 1);
                                 }
                                 if (sectlotag == 2) {
                                     spritesound(10, ps[p].i);
                                     ps[p].posx += sprite[m].x - sprite[i].x;
                                     ps[p].posy += sprite[m].y - sprite[i].y;
                                     ps[p].posz = sector[sprite[m].sectnum].ceilingz + 0x600;
-                                    ld_actor_set_scalar(hittype[m][0], 1);
-                                    ld_actor_set_scalar(hittype[i][0], 1);
+                                    A_SetScalar(hittype[m][0], 1);
+                                    A_SetScalar(hittype[i][0], 1);
                                 }
                                 ps[p].cursectnum = sprite[m].sectnum;
-                                ld_view_reset_player(p);
+                                G_ResetPlayerInterpolation(p);
                                 if (sector[ps[p].cursectnum].lotag & 0x7fff) {
                                     for (k = 0; k < 20; k++)
                                         spawn(ps[p].i, 215);
@@ -1423,7 +1423,7 @@ void movetransports(void)
                         m = nextspritestat[m];
                     }
                     } else
-                        ld_actor_modified_slot(hittype[i][0])--;
+                        A_ModifiedSlot(hittype[i][0])--;
                 }
         nextplayer:
                 p = connectpoint2[p];
@@ -1439,11 +1439,11 @@ void read_userdefs(void)
     int fp;
 
     recstat = 0;
-    if (!ld_headless)
+    if (!g_headless)
     {
         // The resolver reads the user overlay first, then the original data.
         // Leave the live settings owned by cfg and CVARs.
-        if (auto *file = ld_fopen(userdefs_filename, "rb"))
+        if (auto *file = openContentFile(userdefs_filename, "rb"))
         {
             char names[12][33];
             int32_t scores[12];
@@ -1458,7 +1458,7 @@ void read_userdefs(void)
         }
         return;
     }
-    fp = ld_open(userdefs_filename, O_RDWR | O_BINARY, S_IREAD);
+    fp = openContent(userdefs_filename, O_RDWR | O_BINARY, S_IREAD);
     if (fp == -1) {
         ud.mouse_sensitivity = 128;
         ud.visibility = 13;
@@ -1480,7 +1480,7 @@ void write_userdefs(void)
 {
     char temp[64];
     snprintf(temp, sizeof(temp), "%s.%" PRIu32 ".tmp", userdefs_filename, processId());
-    auto *file = ld_fopen(temp, "wb");
+    auto *file = openContentFile(temp, "wb");
     if (file)
     {
         bool const written = fwrite(&ud, 1, sizeof(ud), file) == sizeof(ud) &&
@@ -1492,7 +1492,7 @@ void write_userdefs(void)
         snprintf(destination, sizeof(destination), "%s/%s", CONFIG_UserDirectory(), userdefs_filename);
         if (written && closed && publishFile(source, destination, true))
             return;
-        ld_unlink(temp);
+        removeUserFile(temp);
     }
     LOG_F(WARNING, "Could not write USERDEFS.TMP in the user profile.");
 }
@@ -1501,15 +1501,15 @@ void write_userdefs(void)
 void saveplayer(char spot)
 {
 
-    if (!ld_savegame_write((unsigned char)spot))
-        LOG_F(ERROR, "%s", ld_savegame_error());
+    if (!G_SaveGame((unsigned char)spot))
+        LOG_F(ERROR, "%s", saveGameError());
 }
 
 void loadplayer(char spot)
 {
 
-    if (!ld_savegame_read((unsigned char)spot))
-        LOG_F(ERROR, "%s", ld_savegame_error());
+    if (!G_LoadGame((unsigned char)spot))
+        LOG_F(ERROR, "%s", saveGameError());
 }
 
 /* Sector effector logic (status 3). */
@@ -1550,30 +1550,30 @@ void moveeffectors(void)
                 }
             if (j >= 0) {
                 if (t[3] == 0)
-                    ld_actor_set_scalar(t[3], (int32_t)klabs(sprite[i].x - sprite[j].x) +
+                    A_SetScalar(t[3], (int32_t)klabs(sprite[i].x - sprite[j].x) +
                         (int32_t)klabs(sprite[i].y - sprite[j].y));
                 sprite[i].xvel = t[3];
                 sprite[i].x = sprite[j].x;
                 sprite[i].y = sprite[j].y;
                 sprite[i].ang += l * q;
-                ld_actor_modified_slot(t[2]) += (int32_t)l * (int32_t)q;
+                A_ModifiedSlot(t[2]) += (int32_t)l * (int32_t)q;
             }
             ms(i);
             break;
         case 2:
             if (t[4] > 0 && t[0] == 0) {
                 if (sprite[i].hitag > t[4])
-                    ld_actor_modified_slot(t[4])++;
+                    A_ModifiedSlot(t[4])++;
                 else {
-                    ld_actor_set_scalar(t[0], 1);
+                    A_SetScalar(t[0], 1);
                     sprite[i].xvel = 16;
                 }
             }
             if (t[0] > 0) {
-                ld_actor_modified_slot(t[0])++;
+                A_ModifiedSlot(t[0])++;
                 if (t[0] > 24) {
-                    ld_actor_set_scalar(t[0], -1);
-                    ld_actor_set_scalar(t[4], -1);
+                    A_SetScalar(t[0], -1);
+                    A_SetScalar(t[4], -1);
                     break;
                 }
                 sprite[i].xvel++;
@@ -1602,11 +1602,11 @@ void moveeffectors(void)
                 palette = sprite[i].owner;
                 sector[sect].ceilingpal = palette >> 8;
                 sector[sect].floorpal = palette;
-                ld_actor_set_scalar(t[0], sprite[i].shade);
+                A_SetScalar(t[0], sprite[i].shade);
             } else {
                 sector[sect].ceilingpal = 0;
                 sector[sect].floorpal = 0;
-                ld_actor_set_scalar(t[0], t[3]);
+                A_SetScalar(t[0], t[3]);
             }
             sector[sect].floorshade = sector[sect].ceilingshade = t[0];
             endwall = sector[sect].wallptr + sector[sect].wallnum;
@@ -1619,14 +1619,14 @@ void moveeffectors(void)
             short endwall;
 
             if ((randomstash / (sprite[i].hitag + 1)) & 1) {
-                ld_actor_set_scalar(t[1], sprite[i].shade);
-                ld_actor_set_scalar(t[0], sprite[i].shade);
+                A_SetScalar(t[1], sprite[i].shade);
+                A_SetScalar(t[0], sprite[i].shade);
                 sector[sect].ceilingpal = sprite[i].owner >> 8;
                 sector[sect].floorpal = sprite[i].owner;
             } else {
-                ld_actor_copy_cell(t[1], t[2]);
+                A_CopyCell(t[1], t[2]);
                 sector[sect].ceilingpal = 0;
-                ld_actor_set_scalar(t[0], t[3]);
+                A_SetScalar(t[0], t[3]);
                 sector[sect].floorpal = 0;
             }
             sector[sect].ceilingshade = sector[sect].floorshade = t[1];
@@ -1641,7 +1641,7 @@ void moveeffectors(void)
         case 5:
             p = findplayer(i, &x);
             if (sprite[i].owner == -1) {
-                ld_actor_set_scalar(t[4], 0);
+                A_SetScalar(t[4], 0);
                 l = 0x7fffffff;
                 while (1) {
                     sprite[i].owner = LocateTheLocator(t[4], -1);
@@ -1651,7 +1651,7 @@ void moveeffectors(void)
                         q = sprite[i].owner;
                         l = klabs(sprite[ps[p].i].x - sprite[q].x) + klabs(sprite[ps[p].i].y - sprite[q].y);
                     }
-                    ld_actor_modified_slot(t[4])++;
+                    A_ModifiedSlot(t[4])++;
                 }
                 sprite[i].owner = q;
                 sprite[i].zvel = ksgn(sprite[q].z - sprite[i].z) << 4;
@@ -1670,14 +1670,14 @@ void moveeffectors(void)
             q = getincangle(sprite[i].ang, x, 3);
             sprite[i].ang += q;
             if ((krand() >> 8) >= 223) {
-                ld_actor_modified_slot(t[2]) += (int32_t)q;
+                A_ModifiedSlot(t[2]) += (int32_t)q;
                 sector[sect].ceilingshade = 127;
             } else {
-                ld_actor_modified_slot(t[2]) += (int32_t)getincangle(t[2] + 512, getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y), 2);
+                A_ModifiedSlot(t[2]) += (int32_t)getincangle(t[2] + 512, getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y), 2);
                 sector[sect].ceilingshade = 0;
             }
             if (ifhitbyweapon(i) >= 0) {
-                ld_actor_modified_slot(t[3])++;
+                A_ModifiedSlot(t[3])++;
                 ps[p].score += 10000;
                 if (t[3] == 5) {
                     sprite[i].zvel += 1024;
@@ -1692,7 +1692,7 @@ void moveeffectors(void)
             break;
         case 6:
             if (t[4] > 0) {
-                ld_actor_modified_slot(t[4])--;
+                A_ModifiedSlot(t[4])--;
                 if (t[4] >= 224)
                     sprite[i].xvel -= 8;
                 if (t[4] > 127 && t[4] < 224)
@@ -1700,7 +1700,7 @@ void moveeffectors(void)
                 if (t[4] < 128)
                     sprite[i].xvel += 8;
                 if (t[4] < 96) {
-                    ld_actor_set_scalar(t[4], 0);
+                    A_SetScalar(t[4], 0);
                     sprite[i].xvel = 256;
                 }
             } else
@@ -1710,7 +1710,7 @@ void moveeffectors(void)
                 if (sprite[j].lotag == 14 && sprite[j].hitag == sprite[i].hitag && hittype[j][0] == t[0]) {
                     sprite[j].xvel = sprite[i].xvel;
                     x++;
-                    ld_actor_copy_cell(hittype[j][4], t[4]);
+                    A_CopyCell(hittype[j][4], t[4]);
                 }
         case 14: {
             int32_t d;
@@ -1720,18 +1720,18 @@ void moveeffectors(void)
             d = klabs(sprite[sprite[i].owner].x - sprite[i].x) + klabs(sprite[sprite[i].owner].y - sprite[i].y);
             if (d < 1024) {
                 if (st == 6 && (sprite[sprite[i].owner].hitag & 1))
-                    ld_actor_set_scalar(t[4], 256);
-                ld_actor_modified_slot(t[3])++;
+                    A_SetScalar(t[4], 256);
+                A_ModifiedSlot(t[3])++;
                 sprite[i].owner = LocateTheLocator(t[3], t[0]);
                 if (sprite[i].owner == -1) {
-                    ld_actor_set_scalar(t[3], 0);
+                    A_SetScalar(t[3], 0);
                     sprite[i].owner = LocateTheLocator(0, t[0]);
                 }
             }
             if (sprite[i].xvel) {
                 x = getangle(sprite[sprite[i].owner].x - sprite[i].x, sprite[sprite[i].owner].y - sprite[i].y);
                 q = getincangle(sprite[i].ang, x, 3);
-                ld_actor_modified_slot(t[2]) += (int32_t)q;
+                A_ModifiedSlot(t[2]) += (int32_t)q;
                 sprite[i].ang += q;
                 if (sprite[i].xvel == 256 && sound_voices[32].num == 0) {
                     d = 1;
@@ -1742,7 +1742,7 @@ void moveeffectors(void)
                     stopsound(32);
                 for (p = connecthead; p >= 0; p = connectpoint2[p])
                     if (sector[ps[p].cursectnum].hitag == sector[sect].hitag && sector[ps[p].cursectnum].hitag != -1) {
-                        ld_rotatepoint(sprite[i].x, sprite[i].y, ps[p].posx, ps[p].posy, q, &ps[p].posx, &ps[p].posy);
+                        rotatepoint1994(sprite[i].x, sprite[i].y, ps[p].posx, ps[p].posy, q, &ps[p].posx, &ps[p].posy);
                         if (d)
                             ps[p].posz -= 1024;
                         ps[p].posx += (engineGetSineTable()[(sprite[i].ang + 512) & 2047] * sprite[i].xvel) >> 14;
@@ -1753,7 +1753,7 @@ void moveeffectors(void)
                 for (j = headspritesect[sect]; j >= 0; j = nextspritesect[j])
                     if (sprite[j].picnum != 175 && sprite[j].picnum != 34 && sprite[j].picnum != 283
                         && sector[sect].hitag != 65535) {
-                        ld_rotatepoint(sprite[i].x, sprite[i].y, sprite[j].x, sprite[j].y, q, &sprite[j].x, &sprite[j].y);
+                        rotatepoint1994(sprite[i].x, sprite[i].y, sprite[j].x, sprite[j].y, q, &sprite[j].x, &sprite[j].y);
                         sprite[j].x += (engineGetSineTable()[(sprite[i].ang + 512) & 2047] * sprite[i].xvel) >> 14;
                         sprite[j].y += (engineGetSineTable()[sprite[i].ang & 2047] * sprite[i].xvel) >> 14;
                         sprite[j].ang += q;
@@ -1765,7 +1765,7 @@ void moveeffectors(void)
         }
         case 8:
         case 9:
-            if (getanimationgoal(ld_sector_ref(sect, LD_WORLD_CEILING_Z)) < 0)
+            if (getanimationgoal(World_SectorRef(sect, LD_WORLD_CEILING_Z)) < 0)
                 break;
             if (sector[sect].lotag & 0x8000)
                 x = -t[3];
@@ -1804,23 +1804,23 @@ void moveeffectors(void)
         case 10:
             if ((sector[sect].lotag & 0x7fff) == 23) {
                 if (sector[sect].lotag & 0x8000) {
-                    ld_actor_modified_slot(t[0])++;
+                    A_ModifiedSlot(t[0])++;
                     if (t[0] > sprite[i].hitag) {
                         operatesectors(sect, i);
-                        ld_actor_set_scalar(t[0], 0);
+                        A_SetScalar(t[0], 0);
                     }
                 }
             } else if (sector[sect].floorz > sector[sect].ceilingz) {
                 if (t[1] == 0) {
-                    ld_actor_modified_slot(t[0])++;
+                    A_ModifiedSlot(t[0])++;
                     if (t[0] > sprite[i].hitag) {
                         operatesectors(sect, i);
-                        ld_actor_set_scalar(t[1], 1);
+                        A_SetScalar(t[1], 1);
                     }
                 }
             } else {
-                ld_actor_set_scalar(t[0], 0);
-                ld_actor_set_scalar(t[1], 0);
+                A_SetScalar(t[0], 0);
+                A_SetScalar(t[1], 0);
             }
             break;
         case 11:
@@ -1830,21 +1830,21 @@ void moveeffectors(void)
                 short last;
 
                 step = (sprite[i].yvel >> 3) * t[3];
-                ld_actor_modified_slot(t[2]) += step;
-                ld_actor_modified_slot(t[4]) += step;
+                A_ModifiedSlot(t[2]) += step;
+                A_ModifiedSlot(t[4]) += step;
                 ms(i);
                 j = (short)sector[sect].wallptr;
                 last = (short)(j + sector[sect].wallnum);
                 for (; j < last; j++)
                     for (p = connecthead; p >= 0; p = connectpoint2[p])
                         if (clipinsidebox({ps[p].posx, ps[p].posy}, j, 128) == 1) {
-                            ld_actor_modified_slot(t[4]) -= step;
-                            ld_actor_modified_slot(t[2]) -= step;
+                            A_ModifiedSlot(t[4]) -= step;
+                            A_ModifiedSlot(t[2]) -= step;
                             ms(i);
                         }
                 if (t[4] <= -511 || t[4] >= 512) {
-                    ld_actor_set_scalar(t[4], 0);
-                    ld_actor_modified_slot(t[2]) &= 0xffffff00;
+                    A_SetScalar(t[4], 0);
+                    A_ModifiedSlot(t[2]) &= 0xffffff00;
                     ms(i);
                 }
             }
@@ -1860,7 +1860,7 @@ void moveeffectors(void)
                     wall[j].shade = t[1];
                 sector[sect].floorshade = t[1];
                 sector[sect].ceilingshade = t[2];
-                ld_actor_set_scalar(t[0], 0);
+                A_SetScalar(t[0], 0);
             } else if (t[0] == 2) {
                 if (sector[sect].floorshade > sprite[i].shade) {
                     short startwall, endwall;
@@ -1872,7 +1872,7 @@ void moveeffectors(void)
                     for (j = startwall; j < endwall; j++)
                         wall[j].shade -= 2;
                 } else
-                    ld_actor_set_scalar(t[0], 0);
+                    A_SetScalar(t[0], 0);
             }
             break;
         }
@@ -1884,7 +1884,7 @@ void moveeffectors(void)
                     if (sprite[j].picnum == 57 && sprite[j].shade == -32 && sprite[j].hitag == sprite[i].hitag) {
                         for (j = headspritestat[STAT_EFFECTOR]; j >= 0; j = nextspritestat[j])
                             if (sprite[j].lotag == 13 && sprite[j].hitag == sprite[i].hitag)
-                                ld_actor_set_scalar(hittype[j][2], 1);
+                                A_SetScalar(hittype[j][2], 1);
                         break;
                     }
             } else {
@@ -1898,7 +1898,7 @@ void moveeffectors(void)
                     sector[sect].floorz += (t[1] - sector[sect].floorz) >> 1;
                 }
                 if (t[3] == 1) {
-                    ld_actor_modified_slot(t[3])++;
+                    A_ModifiedSlot(t[3])++;
                     sector[sect].ceilingstat ^= 1;
                     if (sprite[i].ang == 512) {
                         k = sector[sect].wallptr + sector[sect].wallnum;
@@ -1911,7 +1911,7 @@ void moveeffectors(void)
                         }
                     }
                 }
-                ld_actor_modified_slot(t[2])++;
+                A_ModifiedSlot(t[2])++;
                 if (t[2] > 7) {
                     if (t[3] != 2)
                         sector[sect].ceilingshade = 127;
@@ -1944,7 +1944,7 @@ void moveeffectors(void)
                     zv = -(krand() & 511) - 512;
                     pic += 235;
                     k = insertsprite(sect, 5);
-                    ld_view_reset_sprite(k);
+                    G_ResetSpriteInterpolation(k);
                     sprite[k].x = sx;
                     sprite[k].y = sy;
                     sprite[k].z = sz;
@@ -1957,21 +1957,21 @@ void moveeffectors(void)
                     sprite[k].owner = i;
                     sprite[k].yvel = 0;
                     sprite[k].cstat = 0;
-                    ld_actor_set_scalar(hittype[k][3], 0);
+                    A_SetScalar(hittype[k][3], 0);
                     sprite[k].shade = -8;
-                    ld_actor_set_scalar(hittype[k][2], 0);
-                    const int32_t *actor = ld_con_actor_header(pic);
-                    ld_actor_set_scalar(hittype[k][0], 0);
+                    A_SetScalar(hittype[k][2], 0);
+                    const int32_t *actor = CON_ActorHeader(pic);
+                    A_SetScalar(hittype[k][0], 0);
                     if (actor != NULL) {
                         uint32_t header_word = (uint32_t)(actor - script);
                         sprite[k].extra = actor[0];
-                        ld_actor_from_script(hittype[k][4], header_word + 1);
-                        ld_actor_from_script(hittype[k][1], header_word + 2);
+                        A_InitFromScript(hittype[k][4], header_word + 1);
+                        A_InitFromScript(hittype[k][1], header_word + 2);
                         if (pic != 57)
                             sprite[k].hitag = actor[3];
                     } else {
-                        ld_actor_set_scalar(hittype[k][4], 0);
-                        ld_actor_set_scalar(hittype[k][1], 0);
+                        A_SetScalar(hittype[k][4], 0);
+                        A_SetScalar(hittype[k][1], 0);
                     }
                 }
             }
@@ -1982,21 +1982,21 @@ void moveeffectors(void)
                 sprite[i].xvel = 16;
                 if (t[4] == 1) {
                     if ((sprite[i].yvel >> 3) < t[3]) {
-                        ld_actor_set_scalar(t[4], 0);
+                        A_SetScalar(t[4], 0);
                         break;
                     }
-                    ld_actor_modified_slot(t[3])++;
+                    A_ModifiedSlot(t[3])++;
                 }
                 if (t[4] == 2) {
-                    ld_actor_modified_slot(t[3])--;
+                    A_ModifiedSlot(t[3])--;
                     if (t[3] < 1)
-                        ld_actor_set_scalar(t[4], 0);
+                        A_SetScalar(t[4], 0);
                 }
                 ms(i);
             }
             break;
         case 16:
-            ld_actor_modified_slot(t[2]) += 32;
+            A_ModifiedSlot(t[2]) += 32;
             if (sector[sect].floorz < sector[sect].ceilingz)
                 sprite[i].shade = 0;
             else if (sector[sect].ceilingz < t[3]) {
@@ -2037,7 +2037,7 @@ void moveeffectors(void)
                 }
                 if (t[1] == 0)
                     break;
-                ld_actor_set_scalar(t[1], 0);
+                A_SetScalar(t[1], 0);
                 for (p = connecthead; p >= 0; p = connectpoint2[p])
                     if (ps[p].cursectnum == sect)
                         for (j = headspritestat[STAT_EFFECTOR]; j >= 0; j = nextspritestat[j])
@@ -2047,7 +2047,7 @@ void moveeffectors(void)
                                 ps[p].cursectnum = sprite[j].sectnum;
                                 ps[p].posy += sprite[j].y - sprite[i].y;
                                 setsprite(ps[p].i, ps[p].posx, ps[p].posy, ps[p].posz + 9216);
-                                ld_view_reset_player(p);
+                                G_ResetPlayerInterpolation(p);
                             }
             }
             break;
@@ -2090,7 +2090,7 @@ void moveeffectors(void)
                 FTA(8);
                 for (l = headspritestat[STAT_EFFECTOR]; l >= 0; l = nextspritestat[l])
                     if ((sprite[l].lotag & 0x7fff) == 19 && sprite[l].hitag == sprite[i].hitag && hittype[l][0] == 0)
-                        ld_actor_set_scalar(hittype[l][0], 1);
+                        A_SetScalar(hittype[l][0], 1);
             }
             break;
         case 20: {
@@ -2108,14 +2108,14 @@ void moveeffectors(void)
 
                 dx = (engineGetSineTable()[(sprite[i].ang + 512) & 2047] * sprite[i].xvel) >> 14;
                 dy = (engineGetSineTable()[sprite[i].ang & 2047] * sprite[i].xvel) >> 14;
-                ld_actor_modified_slot(t[3]) += sprite[i].xvel;
+                A_ModifiedSlot(t[3]) += sprite[i].xvel;
                 sprite[i].x += dx;
                 sprite[i].y += dy;
                 if (t[3] <= 0 || (t[3] >> 6) == (sprite[i].yvel >> 6)) {
                     sprite[i].x -= dx;
                     sprite[i].y -= dy;
                     setsprite(i, sprite[i].x, sprite[i].y, sprite[i].z);
-                    ld_actor_set_scalar(t[0], 0);
+                    A_SetScalar(t[0], 0);
                     break;
                 }
                 for (j = headspritesect[sect]; j >= 0; j = nextspritesect[j])
@@ -2146,7 +2146,7 @@ void moveeffectors(void)
                 height = &sector[sect].floorz;
             if (t[0] == 1) {
                 sprite[i].xvel = ksgn(sprite[i].z - *height) * (sprite[i].yvel << 4);
-                ld_actor_modified_slot(t[0])++;
+                A_ModifiedSlot(t[0])++;
             }
             if (sector[sect].extra == 0) {
                 *height += sprite[i].xvel;
@@ -2160,10 +2160,10 @@ void moveeffectors(void)
             break;
         case 22:
             if (t[1]) {
-                if (getanimationgoal(ld_sector_ref(t[0], LD_WORLD_CEILING_Z)) >= 0)
+                if (getanimationgoal(World_SectorRef(t[0], LD_WORLD_CEILING_Z)) >= 0)
                     sector[sect].ceilingz += synctics * sprite[i].yvel;
                 else
-                    ld_actor_set_scalar(t[1], 0);
+                    A_SetScalar(t[1], 0);
             }
             break;
         case 23:
@@ -2184,7 +2184,7 @@ void moveeffectors(void)
                     l = msx[t[1] + (int32_t)x];
                     if (q < sector[l].floorz && (sector[l].lotag & 1)) {
                         q = sector[l].floorz;
-                        ld_actor_set_scalar(t[2], (int32_t)l);
+                        A_SetScalar(t[2], (int32_t)l);
                     }
                 }
                 for (x = 0; x < t[0]; x++) {
@@ -2233,9 +2233,9 @@ void moveeffectors(void)
             break;
         case 25:
             if (sprite[i].ang)
-                ld_actor_modified_slot(t[2]) += 64;
+                A_ModifiedSlot(t[2]) += 64;
             if (ifhitsectors(i) >= 0) {
-                ld_actor_modified_slot(t[3])++;
+                A_ModifiedSlot(t[3])++;
                 if (t[3] == 4) {
                     deletesprite(i);
                     goto BOLT;
@@ -2301,27 +2301,27 @@ void moveeffectors(void)
             p = findplayer(i, &x);
             if (ps[p].health > 0) {
                 if (t[0] < 0) {
-                    ld_actor_modified_slot(t[0])++;
+                    A_ModifiedSlot(t[0])++;
                     ud.camerasprite = i;
                 } else if (recstat == 2 && ps[p].newowner == -1) {
                     if (cansee(sprite[i].x, sprite[i].y, sprite[i].z, sprite[i].sectnum, ps[p].posx, ps[p].posy, ps[p].posz, ps[p].cursectnum)) {
                         if (x < (unsigned)sprite[i].hitag) {
-                            ld_actor_set_scalar(t[0], 999);
+                            A_SetScalar(t[0], 999);
                             ud.camerasprite = i;
                             sprite[i].ang = getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y);
                             sprite[i].yvel = 100 + ((sprite[i].z - ps[p].posz) / 257);
                         } else if (t[0] == 999) {
                             if (ud.camerasprite == i)
-                                ld_actor_set_scalar(t[0], 0);
+                                A_SetScalar(t[0], 0);
                             else
-                                ld_actor_set_scalar(t[0], -20);
+                                A_SetScalar(t[0], -20);
                             ud.camerasprite = i;
                         }
                     } else if (t[0] == 999) {
                         if (ud.camerasprite == i)
-                            ld_actor_set_scalar(t[0], 0);
+                            A_SetScalar(t[0], 0);
                         else
-                            ld_actor_set_scalar(t[0], -20);
+                            A_SetScalar(t[0], -20);
                         ud.camerasprite = i;
                     }
                 }
@@ -2342,7 +2342,7 @@ void moveeffectors(void)
             if (t[0] == 0)
                 lotsofglass(i, 15);
             if (t[0] < t[1])
-                ld_actor_modified_slot(t[0])++;
+                A_ModifiedSlot(t[0])++;
             else {
                 cstat = wall[t[2]].cstat;
                 wall[t[2]].cstat = cstat & (128 + 32 + 8 + 4 + 2);
@@ -2361,7 +2361,7 @@ void moveeffectors(void)
 
             wall[t[2]].overpicnum = 790 + frames[t[0]];
             wall[wall[t[2]].nextwall].overpicnum = 790 + frames[t[0] + 2];
-            ld_actor_modified_slot(t[0])++;
+            A_ModifiedSlot(t[0])++;
             if (t[0] > 9) {
                 deletesprite(i);
                 goto BOLT;

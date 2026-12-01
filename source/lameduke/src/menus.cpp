@@ -421,8 +421,8 @@ static void Menu_ReadSaveGameHeaders()
             Bsnprintf(slot, sizeof(slot), "%u", i);
         else
             Bstrcpy(slot, i == LD_SAVEGAME_QUICK ? "Quick" : "Auto");
-        ld_savegame_metadata info{};
-        switch (ld_savegame_slot_metadata(i, &info, slotThumbnails[i]))
+        SaveGameMetadata info{};
+        switch (G_GetSaveSlotMetadata(i, &info, slotThumbnails[i]))
         {
             case LD_SLOT_VALID:
                 Bsnprintf(slotNames[i], sizeof(slotNames[i]), "%s  E%u L%u  %.10s",
@@ -629,7 +629,7 @@ static void Menu_AboutToStartDisplaying(Menu_t *m)
             Menu_PrepareAxis();
             break;
         case MENU_SAVE:
-            hasSaveThumbnail = (ps[myconnectindex].gm & MODE_GAME) && ld_view_capture_thumbnail(saveThumbnail);
+            hasSaveThumbnail = (ps[myconnectindex].gm & MODE_GAME) && G_CaptureThumbnail(saveThumbnail);
             fallthrough__;
         case MENU_LOAD:
             Menu_ReadSaveGameHeaders();
@@ -657,10 +657,10 @@ static void Menu_FileSelect(int32_t input)
 
 static void Menu_SaveSlot(int slot)
 {
-    if (ld_savegame_write_preview(slot, hasSaveThumbnail ? saveThumbnail : nullptr))
+    if (G_SaveGamePreview(slot, hasSaveThumbnail ? saveThumbnail : nullptr))
         current_menu = 0;
     else
-        Bstrncpyz(slotError, ld_savegame_error(), sizeof(slotError));
+        Bstrncpyz(slotError, saveGameError(), sizeof(slotError));
 }
 
 static void Menu_Verify(int32_t input)
@@ -668,7 +668,7 @@ static void Menu_Verify(int32_t input)
     if (input)
     {
         Menu_SaveSlot(pendingSave);
-        if (*ld_savegame_error())
+        if (*saveGameError())
             Menu_Change(MENU_SAVE);
     }
 }
@@ -704,7 +704,7 @@ static void Menu_EntryLinkActivate(MenuEntry_t *entry)
                 OSD_Dispatch("stopdemo");
             else
             {
-                ld_game_play_demo(int(entry - ME_DEMO_PLAY));
+                G_PlayDemo(int(entry - ME_DEMO_PLAY));
                 Menu_Close(myconnectindex);
             }
             break;
@@ -714,35 +714,35 @@ static void Menu_EntryLinkActivate(MenuEntry_t *entry)
                 if (userMapSelected)
                 {
                     // The file selector uses a leading slash for the VFS
-                    // root. ld_read_path takes paths relative to that root.
+                    // root. findContentPath takes paths relative to that root.
                     const char *const relative = boardfilename + (boardfilename[0] == '/');
-                    auto const path = ld_read_path(relative);
+                    auto const path = findContentPath(relative);
                     Bstrncpyz(activeMap, path ? path : relative, sizeof(activeMap));
                     userMapFile = activeMap;
                 }
                 else
                     userMapFile = nullptr;
                 mouseLockToWindow(1);
-                ld_game_start_from_menu(M_SKILL.currentEntry);
+                G_StartNewGame(M_SKILL.currentEntry);
             }
             break;
         case MENU_LOAD:
             if (M_LOAD.currentEntry < LD_SAVEGAME_SLOTS)
             {
-                ld_demo_end_level();
+                G_DemoEndLevel();
                 loadplayer(M_LOAD.currentEntry);
-                if (!*ld_savegame_error())
+                if (!*saveGameError())
                     Menu_Close(myconnectindex);
                 else
-                    Bstrncpyz(slotError, ld_savegame_error(), sizeof(slotError));
+                    Bstrncpyz(slotError, saveGameError(), sizeof(slotError));
             }
             break;
         case MENU_SAVE:
             if (M_SAVE.currentEntry < LD_SAVEGAME_MANUAL_SLOTS)
             {
                 pendingSave = M_SAVE.currentEntry;
-                ld_savegame_metadata info{};
-                if (ld_savegame_slot_metadata(pendingSave, &info) == LD_SLOT_EMPTY)
+                SaveGameMetadata info{};
+                if (G_GetSaveSlotMetadata(pendingSave, &info) == LD_SLOT_EMPTY)
                     Menu_SaveSlot(pendingSave);
                 else
                     Menu_Change(MENU_SAVEVERIFY);
@@ -830,9 +830,9 @@ static void Menu_EntryOptionDidModify(MenuEntry_t *entry)
 static int32_t Menu_EntryRangeInt32Modify(MenuEntry_t *entry, int32_t newValue)
 {
     if (entry == &ME_SOUND_FXVOLUME)
-        ld_fx_set_volume(ud.sound_volume = newValue);
+        S_SetFXVolume(ud.sound_volume = newValue);
     else if (entry == &ME_SOUND_MUSICVOLUME)
-        ld_music_set_volume(ud.music_volume = newValue);
+        S_SetMusicVolume(ud.music_volume = newValue);
     else if (entry == &ME_JOYSTICKAXIS_SCALE)
         CONTROL_SetAnalogAxisScale(joyAxis, newValue, controldevice_joystick);
     else if (entry == &ME_JOYSTICKAXIS_DEAD)
@@ -1320,7 +1320,7 @@ static bool Menu_RunInput_MouseReturn()
 
 static bool Menu_TakeKey(MenuKey key)
 {
-    bool const used = ld_menu_take_key(key);
+    bool const used = M_TakeKey(key);
     menuKeyboardUsed |= used;
     return used;
 }
@@ -3079,17 +3079,7 @@ void menus()
     rotatesprite(160 << 16, (40 - tilesiz[tile].y / 2 - 8) << 16,
                  (int32_t(menu_zoom) << 3) - 4096, menu_zoom, tile);
     menutext(100, 40, text, 4, menu_y);
-    ld_menu_update_cursor(614);
-}
-
-bool ld_live_menu_fullscreen()
-{
-    return Menu_Fullscreen();
-}
-
-void ld_draw_live_menus(uint32_t now)
-{
-    M_DisplayMenus(now);
+    M_UpdateCursor(614);
 }
 
 // This function MUST NOT RECURSE. That is why Menu_Run is separate.
@@ -3123,7 +3113,7 @@ void M_DisplayMenus(uint32_t now)
         }
     }
     pagePending = false;
-    menuShade = ld_text_shade(((menuClock - menuStart) / LD_LIVE_TICS + 1) * 128);
+    menuShade = G_TextShade(((menuClock - menuStart) / LD_LIVE_TICS + 1) * 128);
 
     bool const mousestatus = mouseReadAbs(&m_mousepos, &g_mouseAbs);
     if (mousestatus && g_mouseClickState == MOUSE_PRESSED)
@@ -3145,7 +3135,7 @@ void M_DisplayMenus(uint32_t now)
         m_mouselastactivity = totalclock;
     }
 
-    mouseReturn = ld_menu_right_released();
+    mouseReturn = M_RightButtonReleased();
     m_mousecaught = mouseReturn;
     menuKeyboardUsed = false;
     if (appactive && !(osd && (osd->flags & OSD_CAPTURE)))

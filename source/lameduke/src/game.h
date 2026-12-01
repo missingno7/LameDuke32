@@ -7,25 +7,25 @@ namespace lameduke
 // The historical timer pulse rate also drives logical voice durations.
 constexpr unsigned LD_CLOCK_HZ = 120;
 
-int ld_game_init();
-int lameduke_run_game();
-void ld_enable_smoke_test();
-void ld_game_start(uint8_t episode, uint8_t level, uint8_t skill);
-void ld_game_reset_restored_view();
-void ld_game_play_demo(int slot);
-bool ld_game_live_singleplayer();
-bool ld_cheat_noclip();
-void ld_cheat_refresh_god();
-void ld_game_board_load_failed(const char *filename, const char *reason);
-void ld_game_start_demo(uint8_t episode, uint8_t level, uint8_t skill, uint32_t input_count);
-void ld_game_demo_iteration();
-void ld_game_set_demo_smoothratio(int ratio);
-void ld_game_simulate_step(const uint8_t input[8]);
-void ld_game_render_frame();
-void ld_finish_enterlevel(unsigned char mode);
-bool ld_bonus_active();
-bool ld_bonus_frame(bool confirm);
-void ld_game_start_from_menu(unsigned char skill);
+int G_Init();
+int G_RunGame();
+void G_EnableSmokeTest();
+void G_StartGame(uint8_t episode, uint8_t level, uint8_t skill);
+void G_ResetRestoredView();
+void G_PlayDemo(int slot);
+bool G_IsLiveSinglePlayer();
+bool G_ToggleNoClip();
+void G_RefreshGodMode();
+void G_ShowBoardLoadError(const char *filename, const char *reason);
+void G_StartReplayLevel(uint8_t episode, uint8_t level, uint8_t skill, uint32_t input_count);
+void G_ReplayIteration();
+void G_SetDemoSmoothRatio(int ratio);
+void G_SimulateReplayStep(const uint8_t input[8]);
+void G_RenderReplayFrame();
+void G_FinishEnterLevel(unsigned char mode);
+bool G_BonusActive();
+bool G_DrawBonusFrame(bool confirm);
+void G_StartNewGame(unsigned char skill);
 
 extern volatile int ld_live_script_enabled;
 extern uint32_t ld_live_script_time;
@@ -55,8 +55,8 @@ void movetransports(void);
 void myos(short x, short y, short tilenum, unsigned char shade,
                       unsigned char orientation);
 int32_t next_text_shade(void);
-int32_t ld_text_shade(unsigned phase);
-void ld_draw_high_scores(short shade);
+int32_t G_TextShade(unsigned phase);
+void G_DrawHighScores(short shade);
 void nonsharedkeys(void);
 void numtext(int32_t x, int32_t sy, int32_t n, unsigned char s);
 void numtext_fixed(int32_t x, int32_t y, int32_t n, unsigned char s);

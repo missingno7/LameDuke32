@@ -191,7 +191,7 @@ void ms(short i)
     endwall = sector[sn].wallnum + startwall;
     w = startwall;
     for (; w < endwall; w++) {
-        ld_rotatepoint(0, 0, msx[j], msy[j], hittype[i][2] & 2047, &tx, &ty);
+        rotatepoint1994(0, 0, msx[j], msy[j], hittype[i][2] & 2047, &tx, &ty);
         j++;
         dragpoint(w, sprite[i].x + tx, sprite[i].y + ty, 0);
     }
@@ -380,10 +380,10 @@ void moveactors(void)
                     switch (sprite[j].lotag) {
                     case 2:
                     case 21:
-                        ld_actor_set_scalar(hittype[j][0], 1);
+                        A_SetScalar(hittype[j][0], 1);
                         break;
                     case 3:
-                        ld_actor_set_scalar(hittype[j][4], 1);
+                        A_SetScalar(hittype[j][4], 1);
                         break;
                     case 23:
                         sprite[i].shade = 1;
@@ -403,7 +403,7 @@ void moveactors(void)
 
             if (moveAlong(i, sprite[i].zvel, 0))
                 sprite[i].ang += 1024;
-            ld_actor_modified_slot(t[1])++;
+            A_ModifiedSlot(t[1])++;
             j = ifhitbyweapon(i);
             if (j >= 0) {
                 if (sprite[i].extra < 0) {
@@ -412,19 +412,19 @@ void moveactors(void)
                     deletesprite(i);
                     continue;
                 }
-                ld_actor_set_scalar(t[2], -1);
+                A_SetScalar(t[2], -1);
                 sprite[i].ang += 1024;
             }
             switch (t[2]) {
             case 0:
                 if ((krand() >> 8) >= 251) {
-                    ld_actor_set_scalar(t[2], 1);
+                    A_SetScalar(t[2], 1);
                     goto shark_steer;
                 }
                 /* fall through */
             case -1:
                 if (t[2] == -1)
-                    ld_actor_modified_slot(t[2])++;
+                    A_ModifiedSlot(t[2])++;
 shark_steer:
                 /* j keeps the hit index when the shark steers toward the player. */
                 if ((krand() >> 8) >= 247)
@@ -434,11 +434,11 @@ shark_steer:
                     sprite[i].ang += j;
                 }
                 if (j < -32 || j > 32) {
-                    ld_actor_set_scalar(t[0], j < 0 ? 4 : 2);
+                    A_SetScalar(t[0], j < 0 ? 4 : 2);
                     if (sprite[i].xvel > 64)
                         sprite[i].xvel -= 8;
                 } else {
-                    ld_actor_set_scalar(t[0], frames[t[1] & 3]);
+                    A_SetScalar(t[0], frames[t[1] & 3]);
                     if (sprite[i].xvel < 112)
                         sprite[i].xvel += 8;
                 }
@@ -450,15 +450,15 @@ shark_steer:
                     sprite[i].z += 1024;
                 sprite[i].ang = sprite[i].ang + getincangle(sprite[i].ang, getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y), 3);
                 if (sprite[i].xvel < 144) {
-                    ld_actor_set_scalar(t[0], frames[t[1] & 3]);
+                    A_SetScalar(t[0], frames[t[1] & 3]);
                     sprite[i].xvel += 16;
                 } else
-                    ld_actor_set_scalar(t[0], 0);
+                    A_SetScalar(t[0], 0);
                 if (dist < 768) {
                     if ((krand() >> 8) >= 247)
-                        ld_actor_set_scalar(t[2], 2);
+                        A_SetScalar(t[2], 2);
                     else
-                        ld_actor_set_scalar(t[2], 0);
+                        A_SetScalar(t[2], 0);
                     sprite[i].ang += 1024;
                 }
                 break;
@@ -466,17 +466,17 @@ shark_steer:
                 sprite[i].x = ps[p].posx + (engineGetSineTable()[(ps[p].ang + 512) & 2047] >> 6);
                 sprite[i].y = (engineGetSineTable()[ps[p].ang & 2047] >> 6) + ps[p].posy;
                 sprite[i].z = ps[p].posz + 3072;
-                ld_actor_set_scalar(t[0], frames[t[1] & 3]);
+                A_SetScalar(t[0], frames[t[1] & 3]);
                 ps[p].ang += engineGetSineTable()[(t[1] << 8) & 2047] >> 12;
                 sprite[i].ang = ps[p].ang + 1024;
                 if ((krand() >> 8) >= 223)
-                    ld_actor_set_scalar(t[2], 0);
+                    A_SetScalar(t[2], 0);
                 break;
             }
             continue;
         }
         if (sprite[i].picnum == OOZ) {
-            if (++ld_actor_modified_slot(t[0]) > 1024) {
+            if (++A_ModifiedSlot(t[0]) > 1024) {
                 deletesprite(i);
                 continue;
             }
@@ -491,7 +491,7 @@ shark_steer:
             continue;
         }
         if (sprite[i].picnum >= 961 && sprite[i].picnum <= 968) {
-            ld_actor_modified_slot(t[1]) += 128;
+            A_ModifiedSlot(t[1]) += 128;
             if (t[0] == -4) {
                 setsprite(i, sprite[i].x, sprite[i].y, sprite[i].z);
                 sprite[i].cstat &= ~8;
@@ -500,15 +500,15 @@ shark_steer:
                     ps[p].kickback_pic = 0;
                     sprite[i].xvel = 128;
                     sprite[i].zvel = ((100 - ps[p].horiz) << 4) - 512;
-                    ld_actor_set_scalar(t[0], 0);
+                    A_SetScalar(t[0], 0);
                     ps[p].somethingonplayer = -1;
                 }
                 sprite[i].z = ps[p].posz - t[2] + 2048;
                 sprite[i].z += (100 - ps[p].horiz) << 4;
                 if (t[2] > 512)
-                    ld_actor_modified_slot(t[2]) -= 128;
+                    A_ModifiedSlot(t[2]) -= 128;
                 if (t[2] < 348)
-                    ld_actor_modified_slot(t[2]) += 128;
+                    A_ModifiedSlot(t[2]) += 128;
                 if (t[3] > 0) {
                     short frames[8] = { 5, 5, 6, 6, 7, 7, 6, 5 };
 
@@ -518,13 +518,13 @@ shark_steer:
                         spritesound(13, ps[p].i);
                     }
                     if (t[3] < 7)
-                        ld_actor_modified_slot(t[3])++;
+                        A_ModifiedSlot(t[3])++;
                     else
-                        ld_actor_set_scalar(t[3], 0);
+                        A_SetScalar(t[3], 0);
                 } else {
                     sprite[i].picnum = 966;
                     if ((krand() >> 8) >= 223)
-                        ld_actor_set_scalar(t[3], 1);
+                        A_SetScalar(t[3], 1);
                 }
                 sprite[i].xrepeat = (engineGetSineTable()[t[1] & 2047] >> 13) + 20;
                 sprite[i].yrepeat = (engineGetSineTable()[t[1] & 2047] >> 13) + 15;
@@ -535,10 +535,10 @@ shark_steer:
             if (sprite[i].xvel < 64 && dist < 512 && ps[p].somethingonplayer == -1) {
                 ps[p].somethingonplayer = i;
                 if (t[0] == 3 || t[0] == 2)
-                    ld_actor_set_scalar(t[2], 3072);
+                    A_SetScalar(t[2], 3072);
                 else
-                    ld_actor_set_scalar(t[2], -3328);
-                ld_actor_set_scalar(t[0], -4);
+                    A_SetScalar(t[2], -3328);
+                A_SetScalar(t[0], -4);
             } else if (t[0] == -3) {
                 if (sprite[i].xrepeat > 4)
                     sprite[i].xrepeat -= 4;
@@ -552,12 +552,12 @@ shark_steer:
             if (j >= 0) {
                 ps[p].score += 1000;
                 if (sprite[j].picnum == BULLET) {
-                    ld_actor_set_scalar(t[0], -3);
+                    A_SetScalar(t[0], -3);
                     continue;
                 }
                 if ((krand() >> 8) >= 251 && klabs(sector[sect].floorz - sector[sect].ceilingz) < 49152
                     && (t[0] == 0 || t[0] == 2))
-                    ld_actor_modified_slot(t[0])++;
+                    A_ModifiedSlot(t[0])++;
             }
             if (t[0] == -1) {
                 fall(sprite[i]);
@@ -573,7 +573,7 @@ shark_steer:
                     sprite[i].xrepeat = 40;
                     sprite[i].yrepeat = 16;
                     sprite[i].owner = -1;
-                    ld_actor_set_scalar(t[0], 0);
+                    A_SetScalar(t[0], 0);
                 }
                 continue;
             }
@@ -591,7 +591,7 @@ shark_steer:
                 else if (sprite[i].xrepeat < 32)
                     sprite[i].xrepeat += 4;
                 else {
-                    ld_actor_set_scalar(t[0], -1);
+                    A_SetScalar(t[0], -1);
                     dist = klabs(sprite[i].x - sprite[sprite[i].owner].x) + klabs(sprite[i].y - sprite[sprite[i].owner].y);
                     if (dist < 768)
                         deletesprite(sprite[i].owner);
@@ -606,8 +606,8 @@ shark_steer:
                         if (klabs(sprite[i].x - sprite[j].x) + klabs(sprite[i].y - sprite[j].y) < 768
                             && klabs(sprite[i].z - sprite[j].z) < 8192) {
                             sprite[i].owner = j;
-                            ld_actor_set_scalar(t[0], -2);
-                            ld_actor_set_scalar(t[1], 0);
+                            A_SetScalar(t[0], -2);
+                            A_SetScalar(t[1], 0);
                             goto BOLT;
                         }
                     }
@@ -619,7 +619,7 @@ shark_steer:
                     sprite[i].cstat &= ~8;
                     if (sector[sect].ceilingz + 6144 < sprite[i].z) {
                         sprite[i].z += 2048;
-                        ld_actor_modified_slot(t[0])++;
+                        A_ModifiedSlot(t[0])++;
                         continue;
                     }
                 } else {
@@ -646,7 +646,7 @@ shark_steer:
                 sprite[i].yrepeat = (engineGetSineTable()[t[1] & 2047] >> 13) + 16;
                 if ((krand() >> 8) >= 251 && klabs(sector[sect].floorz - sector[sect].ceilingz) < 49152) {
                     sprite[i].zvel = 0;
-                    ld_actor_modified_slot(t[0])++;
+                    A_ModifiedSlot(t[0])++;
                 }
             }
             if (t[0] == 1) {
@@ -661,7 +661,7 @@ shark_steer:
                 if (sprite[i].z < sector[sect].ceilingz + 4096) {
                     sprite[i].z = sector[sect].ceilingz + 4096;
                     sprite[i].xvel = 0;
-                    ld_actor_modified_slot(t[0])++;
+                    A_ModifiedSlot(t[0])++;
                 }
             }
             if (t[0] == 3) {
@@ -680,7 +680,7 @@ shark_steer:
                 }
                 if (sector[sect].floorz - 2048 < sprite[i].z) {
                     sprite[i].z = sector[sect].floorz - 2048;
-                    ld_actor_set_scalar(t[0], 0);
+                    A_SetScalar(t[0], 0);
                     sprite[i].xvel = 0;
                 }
             }
@@ -690,12 +690,12 @@ shark_steer:
                 continue;
             if (t[0] == 0) {
                 if (t[1] > 0)
-                    ld_actor_modified_slot(t[1])--;
+                    A_ModifiedSlot(t[1])--;
                 else {
                     sprite[i].yrepeat++;
                     sprite[i].xrepeat -= 2;
                     if (sprite[i].yrepeat > 8) {
-                        ld_actor_set_scalar(t[0], 1);
+                        A_SetScalar(t[0], 1);
                         sprite[i].xrepeat = 8;
                     }
                 }
@@ -703,7 +703,7 @@ shark_steer:
             if (t[0] == 1) {
                 fall(sprite[i]);
                 if (sector[sect].floorz - 2048 < sprite[i].z) {
-                    ld_actor_set_scalar(t[0], 2);
+                    A_SetScalar(t[0], 2);
                     spritesound(17, i);
                 }
             }
@@ -712,8 +712,8 @@ shark_steer:
                 sprite[i].yrepeat -= 2;
                 if (sprite[i].yrepeat < 2) {
                     sprite[i].z = sector[sect].ceilingz + 512;
-                    ld_actor_set_scalar(t[0], 0);
-                    ld_actor_set_scalar(t[1], krand() & 31);
+                    A_SetScalar(t[0], 0);
+                    A_SetScalar(t[1], krand() & 31);
                     sprite[i].xrepeat = 16;
                     sprite[i].yrepeat = 0;
                 }
@@ -722,7 +722,7 @@ shark_steer:
             /* Floor (930) and ceiling (931) turrets. */
             j = ifhitbyweapon(i);
             if (j >= 0) {
-                ld_actor_set_scalar(t[4], 0);
+                A_SetScalar(t[4], 0);
                 if (sprite[i].extra < 0) {
                     ps[p].score += 1000;
                     spawn(i, EXPLOSION);
@@ -730,20 +730,20 @@ shark_steer:
                         EGS(sect, sprite[i].x, sprite[i].y, sprite[i].z, 0, (short)(krand() % 11 + 235), -8, 32, 32,
                             krand() & 2047, (krand() & 128) + 64, -(krand() & 511) - 512, i, 5);
                     ps[p].actors_killed++;
-                    ld_actor_set_scalar(t[0], 2);
+                    A_SetScalar(t[0], 2);
                     sprite[i].xrepeat = sprite[i].yrepeat = 0;
                 }
             }
             if (t[0] == 0) {
-                ld_actor_set_scalar(t[4], 0);
+                A_SetScalar(t[4], 0);
                 if (sprite[i].xrepeat == 0) {
                     deletesprite(i);
                     continue;
                 }
                 if (dist < 4096) {
                     if (klabs(sprite[i].z - ps[p].posz) < 2048) {
-                        ld_actor_set_scalar(t[1], 0);
-                        ld_actor_modified_slot(t[0])++;
+                        A_SetScalar(t[1], 0);
+                        A_ModifiedSlot(t[0])++;
                     } else {
                         zstep = ksgn(ps[p].posz - sprite[i].z) << 11;
                         sprite[i].z += zstep;
@@ -757,8 +757,8 @@ shark_steer:
             if (t[0] == 1) {
                 sprite[i].ang += getincangle(sprite[i].ang, getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y), 1) << 1;
                 sprite[i].ang &= 0xff80;
-                if (++ld_actor_modified_slot(t[1]) < 8) {
-                    ld_actor_modified_slot(t[4]) ^= 1;
+                if (++A_ModifiedSlot(t[1]) < 8) {
+                    A_ModifiedSlot(t[4]) ^= 1;
                     if (t[4]) {
                         sprite[i].z -= 0x2000;
                         shoot(i, BULLET, 0);
@@ -767,38 +767,38 @@ shark_steer:
                     }
                 } else {
                     sprite[i].shade = 4;
-                    ld_actor_set_scalar(t[1], 0);
+                    A_SetScalar(t[1], 0);
                     if (dist > 1024) {
-                        ld_actor_set_scalar(t[0], 4);
+                        A_SetScalar(t[0], 4);
                         goto wait;
                     }
                 }
             }
             if (t[0] == 2) {
-                ld_actor_set_scalar(t[4], 0);
+                A_SetScalar(t[4], 0);
                 if (sprite[i].picnum == 930) {
                     sprite[i].z += 2048;
                     sector[sect].floorz += 2048;
                     if (sector[sect].floorz > t[3]) {
-                        ld_actor_set_scalar(t[0], 0);
+                        A_SetScalar(t[0], 0);
                         continue;
                     }
                 } else {
                     sprite[i].z -= 2048;
                     sector[sect].ceilingz -= 2048;
                     if (sector[sect].ceilingz < t[3]) {
-                        ld_actor_set_scalar(t[0], 0);
+                        A_SetScalar(t[0], 0);
                         continue;
                     }
                 }
             }
             if (t[0] > 3) {
 wait:
-                ld_actor_modified_slot(t[0])++;
+                A_ModifiedSlot(t[0])++;
                 if (dist > 4096)
-                    ld_actor_set_scalar(t[0], 2);
+                    A_SetScalar(t[0], 2);
                 else if (t[0] > 10)
-                    ld_actor_set_scalar(t[0], 1);
+                    A_SetScalar(t[0], 1);
                 sprite[i].ang = getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y);
             }
         } else if (sprite[i].picnum == HEAVYHBOMB) {
@@ -844,32 +844,32 @@ wait:
             if (l != 0 && sprite[i].hitag != 0) {
                 if (dist < l && klabs(sprite[i].z - ps[p].posz) < 12288) {
                     if (t[0] == 0) {
-                        ld_actor_set_scalar(t[0], 1);
+                        A_SetScalar(t[0], 1);
                         operatemasterswitches(sprite[i].lotag);
                         operateactivators(sprite[i].lotag);
                     }
                 } else
-                    ld_actor_set_scalar(t[0], 0);
+                    A_SetScalar(t[0], 0);
             } else {
                 j = checkcursectnums(sect);
                 if (j >= 0 && ps[j].on_ground) {
                     if (t[0] == 0) {
-                        ld_actor_set_scalar(t[0], 1);
+                        A_SetScalar(t[0], 1);
                         operatemasterswitches(sprite[i].lotag);
                         operateactivators(sprite[i].lotag);
                     }
                 } else
-                    ld_actor_set_scalar(t[0], 0);
+                    A_SetScalar(t[0], 0);
             }
         } else if (sprite[i].picnum >= 305 && sprite[i].picnum <= 308) {
             /* Flickering light. */
             if (dist > 0x2000)
                 continue;
             if (t[3] == 0)
-                ld_actor_set_scalar(t[3], sector[sect].floorshade);
+                A_SetScalar(t[3], sector[sect].floorshade);
             for (;;) {
                 if (t[2]) {
-                    ld_actor_modified_slot(t[2])--;
+                    A_ModifiedSlot(t[2])--;
                     sector[sect].floorshade = 20;
                     sector[sect].ceilingshade = 20;
                     goto BOLT;
@@ -881,9 +881,9 @@ wait:
                 }
                 if (krand() & 8)
                     break;
-                ld_actor_set_scalar(t[0], sprite[i].xrepeat);
-                ld_actor_set_scalar(t[1], sprite[i].yrepeat);
-                ld_actor_set_scalar(t[2], randomstash & 4);
+                A_SetScalar(t[0], sprite[i].xrepeat);
+                A_SetScalar(t[1], sprite[i].yrepeat);
+                A_SetScalar(t[2], randomstash & 4);
                 sprite[i].xrepeat = sprite[i].yrepeat = 0;
             }
             l = randomstash & 7;
@@ -907,21 +907,21 @@ wait:
                 sprite[i].picnum = 620 + t[2];
             else
                 sprite[i].picnum = 623 + t[2];
-            if (++ld_actor_modified_slot(t[2]) == 3)
-                ld_actor_set_scalar(t[2], 0);
+            if (++A_ModifiedSlot(t[2]) == 3)
+                A_SetScalar(t[2], 0);
             if (dist < 4096) {
-                ld_actor_modified_slot(t[0]) += 128;
+                A_ModifiedSlot(t[0]) += 128;
                 myos(246, 18, 611, (engineGetSineTable()[t[0] & 2047] >> 11) + 8, 1);
                 if (t[3] == 0) {
                     spritesound(26, i);
-                    ld_actor_set_scalar(t[3], 1);
+                    A_SetScalar(t[3], 1);
                 }
             } else {
-                ld_actor_set_scalar(t[3], 0);
+                A_SetScalar(t[3], 0);
                 stopsound(26);
             }
             if (t[1]) {
-                if (++ld_actor_modified_slot(t[1]) == 24) {
+                if (++A_ModifiedSlot(t[1]) == 24) {
                     ps[screenpeek].score += 100000;
                     stopsound(26);
                     deletesprite(i);
@@ -935,7 +935,7 @@ wait:
                 case 2:
                     for (j = headspritestat[STAT_EFFECTOR]; j >= 0; j = nextspritestat[j])
                         if (sprite[j].lotag == 3)
-                            ld_actor_set_scalar(hittype[j][4], 1);
+                            A_SetScalar(hittype[j][4], 1);
                 case 4:
                 case 7:
                 case 10:
@@ -954,7 +954,7 @@ wait:
             if (t[1] == 0) {
                 j = ifhitbyweapon(i);
                 if (j >= 0 && sprite[i].extra < 0)
-                    ld_actor_set_scalar(t[1], 1);
+                    A_SetScalar(t[1], 1);
             }
         } else if (sprite[i].picnum == 265) {
             sprite[i].owner += 8;
@@ -972,7 +972,7 @@ wait:
             if (dist > 4096)
                 continue;
             fall(sprite[i]);
-            if (++ld_actor_modified_slot(t[0]) > 1024) {
+            if (++A_ModifiedSlot(t[0]) > 1024) {
                 deletesprite(i);
                 continue;
             }
@@ -987,17 +987,17 @@ wait:
             j = ifhitbyweapon(i);
             if (j >= 0 && sprite[i].extra < 0) {
                 sprite[i].picnum = 273;
-                ld_actor_set_scalar(t[0], 0);
+                A_SetScalar(t[0], 0);
                 sprite[i].cstat &= ~1;
                 continue;
             }
             switch (t[0]) {
             case 0:
                 if (dist < 4096)
-                    ld_actor_modified_slot(t[0])++;
+                    A_ModifiedSlot(t[0])++;
                 break;
             case 1:
-                ld_actor_modified_slot(t[0])++;
+                A_ModifiedSlot(t[0])++;
                 sprite[i].ang = getangle(ps[p].posx - sprite[i].x, ps[p].posy - sprite[i].y);
                 if (dist != 0)
                     sprite[i].zvel = ((ps[p].posz + 2048 - sprite[i].z) << 8) / dist;
@@ -1012,7 +1012,7 @@ wait:
                 {
                     int32_t dz = sprite[i].zvel;
                     if (moveAlong(i, dz, 0))
-                        ld_actor_modified_slot(t[0])++;
+                        A_ModifiedSlot(t[0])++;
                 }
                 if (dist < 768) {
                     j = 1024 - (randomstash & 2047);
@@ -1030,7 +1030,7 @@ wait:
             case 3:
                 if (moveAlong(i, sprite[i].zvel, 0)) {
                     sprite[i].ang += 512;
-                    ld_actor_set_scalar(t[0], 1);
+                    A_SetScalar(t[0], 1);
                 }
                 break;
             }
@@ -1178,7 +1178,7 @@ void moveexplosions(void)
             } else {
                 sprite[i].xvel = (short)-sprite[i].xvel;
                 sprite[i].zvel = (short)-sprite[i].zvel;
-                ld_actor_set_scalar(hittype[i][1], 1);
+                A_SetScalar(hittype[i][1], 1);
             }
             continue;
         }
@@ -1187,7 +1187,7 @@ void moveexplosions(void)
                 deletesprite(i);
                 continue;
             }
-            ld_actor_modified_slot(t[0]) += 128;
+            A_ModifiedSlot(t[0]) += 128;
             if (t[0] > 2047) {
                 deletesprite(i);
                 continue;
@@ -1202,7 +1202,7 @@ void moveexplosions(void)
                 sprite[i].zvel = -1024;
                 sprite[i].xrepeat >>= 1;
                 sprite[i].yrepeat >>= 1;
-                ld_actor_modified_slot(t[0])++;
+                A_ModifiedSlot(t[0])++;
             }
             if (t[0] > 2) {
                 deletesprite(i);
@@ -1230,7 +1230,7 @@ void moveexplosions(void)
             }
             if (!ssp(i, 0) && sector[sect].floorz - 1024 < sprite[i].z) {
                 sprite[i].zvel = (short)-sprite[i].zvel;
-                if (++ld_actor_modified_slot(t[0]) == 3) {
+                if (++A_ModifiedSlot(t[0]) == 3) {
                     sprite[i].z = sector[sect].floorz - 512;
                     changespritestat(i, STAT_DEFAULT);
                     continue;
@@ -1240,12 +1240,12 @@ void moveexplosions(void)
         if (sprite[i].picnum >= 870 && sprite[i].picnum <= 873) {
             if (t[2]) {
                 if (t[4] < 256)
-                    ld_actor_modified_slot(t[4])++;
+                    A_ModifiedSlot(t[4])++;
                 else if (distance > 4096)
                     deletesprite(i);
                 continue;
             }
-            ld_actor_modified_slot(t[0])++;
+            A_ModifiedSlot(t[0])++;
             if (t[0] & 1)
                 sprite[i].picnum++;
             if (sprite[i].picnum == HEADPIECE)
@@ -1256,7 +1256,7 @@ void moveexplosions(void)
                 sprite[i].xvel = 0;
             sprite[i].zvel += 192;
             if (!ssp(i, 0)) {
-                ld_actor_modified_slot(t[1])++;
+                A_ModifiedSlot(t[1])++;
                 sprite[i].zvel = (short)-sprite[i].zvel;
             }
             if ((krand() >> 8) >= 239) {
@@ -1267,18 +1267,18 @@ void moveexplosions(void)
                 sprite[i].picnum = 871;
                 sprite[i].z = sector[sect].floorz - 512;
                 sprite[i].cstat |= krand() & 4;
-                ld_actor_set_scalar(t[2], 1);
+                A_SetScalar(t[2], 1);
             }
         }
         if (sprite[i].picnum >= 874 && sprite[i].picnum <= 877) {
             if (t[2]) {
                 if (t[4] < 256)
-                    ld_actor_modified_slot(t[4])++;
+                    A_ModifiedSlot(t[4])++;
                 else if (distance > 4096)
                     deletesprite(i);
                 continue;
             }
-            ld_actor_modified_slot(t[0])++;
+            A_ModifiedSlot(t[0])++;
             if (t[0] & 1)
                 sprite[i].picnum++;
             if (sprite[i].picnum == LEGPIECE)
@@ -1289,7 +1289,7 @@ void moveexplosions(void)
                 sprite[i].xvel = 0;
             sprite[i].zvel += 128;
             if (!ssp(i, 0)) {
-                ld_actor_modified_slot(t[1])++;
+                A_ModifiedSlot(t[1])++;
                 sprite[i].zvel = (short)-sprite[i].zvel;
             }
             if ((krand() >> 8) >= 239) {
@@ -1299,19 +1299,19 @@ void moveexplosions(void)
             if (sprite[i].z + 2048 > sector[sect].floorz && t[1] > 1) {
                 sprite[i].picnum = 875;
                 sprite[i].z = sector[sect].floorz - 512;
-                ld_actor_set_scalar(t[2], 1);
+                A_SetScalar(t[2], 1);
                 sprite[i].cstat |= krand() & 4;
             }
         }
         if (sprite[i].picnum >= 878 && sprite[i].picnum <= 881) {
             if (t[2]) {
                 if (t[4] < 256)
-                    ld_actor_modified_slot(t[4])++;
+                    A_ModifiedSlot(t[4])++;
                 else if (distance > 4096)
                     deletesprite(i);
                 continue;
             }
-            ld_actor_modified_slot(t[0])++;
+            A_ModifiedSlot(t[0])++;
             if (t[0] & 1)
                 sprite[i].picnum++;
             if (sprite[i].picnum == 882)
@@ -1322,7 +1322,7 @@ void moveexplosions(void)
                 sprite[i].xvel = 0;
             sprite[i].zvel += 192;
             if (!ssp(i, 0)) {
-                ld_actor_modified_slot(t[1])++;
+                A_ModifiedSlot(t[1])++;
                 sprite[i].zvel = (short)-sprite[i].zvel;
             }
             if ((krand() >> 8) >= 239) {
@@ -1332,14 +1332,14 @@ void moveexplosions(void)
             if (sprite[i].z + 4096 > sector[sect].floorz && t[1] > 1) {
                 sprite[i].picnum = 879;
                 sprite[i].z = sector[sect].floorz - 512;
-                ld_actor_set_scalar(t[2], 1);
+                A_SetScalar(t[2], 1);
                 sprite[i].cstat |= krand() & 4;
             }
         }
         if (sprite[i].picnum == FLAIR) {
             if (t[0] == 0)
-                ld_actor_set_scalar(t[1], (krand() & 3) + 1);
-            ld_actor_modified_slot(t[0])++;
+                A_SetScalar(t[1], (krand() & 3) + 1);
+            A_ModifiedSlot(t[0])++;
             if (sprite[i].xrepeat == 96)
                 sprite[i].xrepeat = 191;
             else
@@ -1371,7 +1371,7 @@ void moveexplosions(void)
                 sprite[i].z += sprite[i].zvel;
                 if (sprite[i].xvel > 16)
                     sprite[i].xvel -= 4;
-            } else if (++ld_actor_modified_slot(t[0]) == 2) {
+            } else if (++A_ModifiedSlot(t[0]) == 2) {
                 deletesprite(i);
             } else {
                 sprite[i].zvel = (short)-sprite[i].zvel;
@@ -1441,7 +1441,7 @@ void movefx(void)
 {
     short i;
     int32_t dist;
-    ld_music_id song;
+    MusicId song;
 
     for (i = headspritestat[STAT_FX]; i >= 0; i = nextspritestat[i]) {
         if (sprite[i].lotag > 999) {
@@ -1450,43 +1450,43 @@ void movefx(void)
             if ((dist >> 3) < sprite[i].hitag) {
                 if (hittype[i][0] == 0) {
                     spritesound(sprite[i].lotag - 1000, i);
-                    ld_actor_set_scalar(hittype[i][0], 1);
+                    A_SetScalar(hittype[i][0], 1);
                 }
             } else if (hittype[i][0] != 0) {
                 stopsound(sprite[i].lotag - 1000);
-                ld_actor_set_scalar(hittype[i][0], 0);
+                A_SetScalar(hittype[i][0], 0);
             }
         } else if (hittype[i][1] > 0) {
-            ld_actor_modified_slot(hittype[i][1]) -= 12;
+            A_ModifiedSlot(hittype[i][1]) -= 12;
             if (hittype[i][1] < 0) {
-                if (++ld_actor_modified_slot(hittype[i][0]) > 3)
-                    ld_actor_set_scalar(hittype[i][0], 0);
-                ld_actor_set_scalar(hittype[i][1], 0);
+                if (++A_ModifiedSlot(hittype[i][0]) > 3)
+                    A_SetScalar(hittype[i][0], 0);
+                A_SetScalar(hittype[i][1], 0);
             }
-            ld_music_set_volume(hittype[i][1]);
+            S_SetMusicVolume(hittype[i][1]);
         } else {
             dist = (klabs(sprite[ps[screenpeek].i].x - sprite[i].x)
                 + klabs(sprite[ps[screenpeek].i].y - sprite[i].y));
             switch (hittype[i][0]) {
             case 0: case 2:
                 if (hittype[i][0] == 0)
-                    song = ld_level_music(ps[screenpeek].volume, ps[screenpeek].level);
+                    song = S_LevelMusicId(ps[screenpeek].volume, ps[screenpeek].level);
                 else
-                    song = ld_environment_music(sprite[i].lotag);
-                ld_actor_modified_slot(hittype[i][0])++;
+                    song = S_EnvironmentMusicId(sprite[i].lotag);
+                A_ModifiedSlot(hittype[i][0])++;
                 if (song != LD_MUSIC_NONE && song != ps[screenpeek].music) {
                     ps[screenpeek].music = song;
-                    playmusic(ld_music_name(song));
-                    ld_music_set_volume(ud.music_volume);
+                    playmusic(S_MusicName(song));
+                    S_SetMusicVolume(ud.music_volume);
                 }
                 break;
             case 1:
                 if ((dist >> 3) < sprite[i].hitag)
-                    ld_actor_set_scalar(hittype[i][1], ud.music_volume);
+                    A_SetScalar(hittype[i][1], ud.music_volume);
                 break;
             case 3:
                 if ((dist >> 3) >= sprite[i].hitag)
-                    ld_actor_set_scalar(hittype[i][1], ud.music_volume);
+                    A_SetScalar(hittype[i][1], ud.music_volume);
                 break;
             }
         }
@@ -1537,14 +1537,14 @@ burst:
             if (t[0] == 0) {
                 if (checkcursectnums(t[1]) >= 0) {
                     sprite[i].ang = (short)getangle(msx[t[4] + 1] - sprite[i].x, msy[t[4] + 1] - sprite[i].y);
-                    ld_actor_modified_slot(t[0])++;
+                    A_ModifiedSlot(t[0])++;
                 } else {
                     for (j = headspritesect[t[1]]; j >= 0; j = nextspritesect[j]) {
                         if (sprite[j].picnum != 627)
                             continue;
                         sprite[i].ang = (short)getangle(msx[t[4] + 1] - sprite[i].x, msy[t[4] + 1] - sprite[i].y);
                         setsprite(j, msx[t[4] + 1], msy[t[4] + 1], sprite[j].z);
-                        ld_actor_modified_slot(t[0])++;
+                        A_ModifiedSlot(t[0])++;
                         goto nextstandable;
                     }
                 }
@@ -1555,14 +1555,14 @@ burst:
                 }
                 ssp(i, 0);
                 if (sect == t[1])
-                    ld_actor_modified_slot(t[0])++;
+                    A_ModifiedSlot(t[0])++;
             } else if (t[0] == 2 || t[0] == 7) {
                 sprite[i].z += 1536;
                 if (t[0] == 2) {
                     if (sector[sect].floorz - sprite[i].z < 12288 && sprite[i].picnum > CRANE)
                         sprite[i].picnum--;
                     if (sector[sect].floorz - sprite[i].z < 5120)
-                        ld_actor_modified_slot(t[0])++;
+                        A_ModifiedSlot(t[0])++;
                 }
                 if (t[0] == 7) {
                     if (sector[sect].floorz - sprite[i].z >= 5120)
@@ -1575,7 +1575,7 @@ burst:
                             if (ps[p].on_crane == i)
                                 ps[p].on_crane = -1;
                         }
-                        ld_actor_modified_slot(t[0])++;
+                        A_ModifiedSlot(t[0])++;
                         sprite[i].owner = -1;
                     }
                 }
@@ -1593,13 +1593,13 @@ burst:
                                 break;
                             }
                     }
-                    ld_actor_set_scalar(t[2], 0);
-                    ld_actor_modified_slot(t[0])++;
+                    A_SetScalar(t[2], 0);
+                    A_ModifiedSlot(t[0])++;
                     continue;
                 }
             } else if (t[0] == 4) {
-                if (++ld_actor_modified_slot(t[2]) > 10)
-                    ld_actor_modified_slot(t[0])++;
+                if (++A_ModifiedSlot(t[2]) > 10)
+                    A_ModifiedSlot(t[0])++;
             } else if (t[0] == 5 || t[0] == 8) {
                 if (t[0] == 8 && sprite[i].picnum < 1177) {
                     int32_t z = sprite[i].z;
@@ -1610,7 +1610,7 @@ burst:
                     spritetype *s = &sprite[i];
                     int32_t goal = msx[t[4] + 2];
                     if (s->z < goal) {
-                        ld_actor_modified_slot(t[0])++;
+                        A_ModifiedSlot(t[0])++;
                         sprite[i].xvel = 0;
                     } else {
                         sprite[i].z -= 1536;
@@ -1629,10 +1629,10 @@ burst:
                     int32_t dy = sprite[i].y - y;
                     int32_t dx = sprite[i].x - msx[t[4]];
                     if (dx * dx + dy * dy < 0x4000)
-                        ld_actor_modified_slot(t[0])++;
+                        A_ModifiedSlot(t[0])++;
                 }
             } else if (t[0] == 9) {
-                ld_actor_set_scalar(t[0], 0);
+                A_SetScalar(t[0], 0);
             }
 crane_hook:
             setsprite(msy[t[4] + 2], sprite[i].x, sprite[i].y, sprite[i].z - 8704);

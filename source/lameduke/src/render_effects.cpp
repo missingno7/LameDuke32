@@ -48,10 +48,10 @@ void initlava(void)
 }
 
 static unsigned char lava_input[LAVA_PIXELS];
-unsigned char ld_logical_art, ld_lava_evolved;
+unsigned char logicalArt, lavaEvolved;
 
 static void animate_visible(short angle, const short *indices, int32_t count,
-                            const ld_render_sprites &draw, bool apply);
+                            const VisibleSprites &draw, bool apply);
 static void advance_wall(short index);
 static void advance_lava_field(unsigned char *field);
 static void sample_lava_field(const unsigned char *field, int32_t phase, unsigned char *samples);
@@ -72,115 +72,115 @@ static unsigned art_bit(short tile)
     }
 }
 
-void ld_render_mark_logical_art(short tile)
+void G_MarkLogicalArt(short tile)
 {
     unsigned bit = art_bit(tile);
     if (bit && tilesiz[tile].x > 0 && tilesiz[tile].y > 0)
-        ld_logical_art |= bit;
+        logicalArt |= bit;
 }
 
-int ld_render_art_resident(short tile)
+int G_ArtResident(short tile)
 {
-    return (ld_logical_art & art_bit(tile)) != 0;
+    return (logicalArt & art_bit(tile)) != 0;
 }
 
-void ld_render_effect_visibility(const ld_render_visibility *seen)
+void G_UpdateViewVisibility(const ViewVisibility *seen)
 {
     if (seen->tiles[49 >> 3] & 2)
-        ld_render_mark_logical_art(49);
+        G_MarkLogicalArt(49);
     if (seen->tiles[570 >> 3] & 4)
-        ld_render_mark_logical_art(570);
+        G_MarkLogicalArt(570);
     if (seen->tiles[572 >> 3] & 16)
-        ld_render_mark_logical_art(572);
+        G_MarkLogicalArt(572);
     merge_bits(gotpic, seen->tiles, sizeof(seen->tiles));
     merge_bits(show2dwall, seen->walls, sizeof(seen->walls));
     merge_bits(show2dsprite, seen->sprites, sizeof(seen->sprites));
 }
 
-void ld_render_effect_tile_used(int32_t tile)
+void G_MarkTileUsed(int32_t tile)
 {
-    ld_render_mark_logical_art(tile);
+    G_MarkLogicalArt(tile);
     gotpic[(uint32_t)tile >> 3] |= 1u << (tile & 7);
 }
 
-void ld_render_effect_clear_tile_feed(void)
+void G_ClearTileFeed(void)
 {
     gotpic[49 >> 3] &= ~2;
     gotpic[570 >> 3] &= 0xeb;
 }
 
-void ld_render_effect_visible_sprites(short angle, const ld_render_sprites *view)
+void G_UpdateVisibleSprites(short angle, const VisibleSprites *view)
 {
     animate_visible(angle, view->indices, view->count, *view, true);
 }
 
-void ld_render_snapshot_sprites(short angle, const ld_render_sprites &view)
+void G_SnapshotSprites(short angle, const VisibleSprites &view)
 {
     animate_visible(angle, view.indices, view.count, view, false);
 }
 
-void ld_render_effect_sprite_palettes(const char *palettes, int32_t count)
+void G_UpdateSpritePalettes(const char *palettes, int32_t count)
 {
     if (count)
         memcpy(spritepal, palettes, count);
 }
 
-int32_t ld_render_effect_clock(void)
+int32_t G_ViewEffectClock(void)
 {
     totalclocklock = totalclock;
     return totalclocklock;
 }
 
-short ld_render_effect_camera_horizon(short camera)
+short G_UpdateCameraHorizon(short camera)
 {
     auto &horizon = sprite[camera].yvel;
     horizon = clamp<int>(horizon, 0, 199);
     return horizon;
 }
 
-short ld_render_effect_camera_screen(short screen, short player)
+short G_UpdateCameraScreen(short screen, short player)
 {
     if (hittype[screen][0] >= 11) {
-        ld_actor_set_scalar(hittype[screen][0], 0);
+        A_SetScalar(hittype[screen][0], 0);
         if (ps[player].newowner >= 0)
             sprite[screen].owner = ps[player].newowner;
         return sprite[screen].owner;
     }
-    ld_actor_modified_slot(hittype[screen][0])++;
+    A_ModifiedSlot(hittype[screen][0])++;
     return -1;
 }
 
-void ld_render_effect_wall(short index)
+void G_UpdateWallEffect(short index)
 {
     advance_wall(index);
 }
 
-void ld_render_effect_lava(unsigned char *tile)
+void G_StepLava(unsigned char *tile)
 {
     advance_lava_field(tile);
     sample_lava_field(lavabakpic, lavanumframes - 1, tile);
 }
 
-void ld_render_logical_lava(void)
+void G_UpdateLava(void)
 {
-    if (ld_lava_evolved)
+    if (lavaEvolved)
         sample_lava_field(lavabakpic, lavanumframes - 1, lava_input);
     else
-        ld_render_read_art(49, lava_input);
+        G_ReadLogicalArt(49, lava_input);
     advance_lava_field(lava_input);
-    ld_lava_evolved = 1;
+    lavaEvolved = 1;
 }
 
-void ld_render_snapshot_lava(ld_lava_view *view)
+void G_SnapshotLava(LavaView *view)
 {
-    view->evolved = ld_lava_evolved;
+    view->evolved = lavaEvolved;
     if (view->evolved) {
         view->phase = lavanumframes - 1;
         memcpy(view->field, lavabakpic, sizeof(view->field));
     }
 }
 
-void ld_render_present_lava(const ld_lava_view *view)
+void G_DrawLava(const LavaView *view)
 {
     if (!view->evolved || tilesiz[49].x != LAVASIZ || tilesiz[49].y != LAVASIZ)
         return;
@@ -199,29 +199,29 @@ void ld_render_present_lava(const ld_lava_view *view)
     }
 }
 
-void ld_render_effect_user_quote(void)
+void G_UpdateUserQuote(void)
 {
     user_quote_time--;
 }
 
-void ld_render_effect_player_quote(short player)
+void G_UpdatePlayerQuote(short player)
 {
     ps[player].fta[ps[player].ftq]--;
 }
 
-short ld_render_effect_hud_pulse(void)
+short G_UpdateHudPulse(void)
 {
     hudpulse += 128;
     return hudpulse;
 }
 
-short ld_render_effect_pause_sign(void)
+short G_UpdatePauseSign(void)
 {
     ud.gamepaused = min(int(ud.gamepaused) + 348, 8192);
     return ud.gamepaused;
 }
 
-void ld_render_effect_weapon_visibility(int flash)
+void G_UpdateWeaponVisibility(int flash)
 {
     if (flash)
         visibility++;
@@ -229,12 +229,12 @@ void ld_render_effect_weapon_visibility(int flash)
         visibility = ud.visibility;
 }
 
-void ld_render_effect_sound_request(short number, short source)
+void G_RequestEffectSound(short number, short source)
 {
     spritesound(number, source);
 }
 
-void ld_render_effect_sound_started(short number, short source, int32_t voice,
+void G_StartEffectSound(short number, short source, int32_t voice,
                                     int32_t x, int32_t /* y */, int32_t z)
 {
     auto &sound = sound_voices[number];
@@ -246,7 +246,7 @@ void ld_render_effect_sound_started(short number, short source, int32_t voice,
     sound.num++;
 }
 
-void ld_render_effect_sound_finished(int32_t number)
+void G_FinishEffectSound(int32_t number)
 {
     if (sound_voices[number].num > 0)
         sound_voices[number].num--;
@@ -269,8 +269,8 @@ uint8_t ld_render_sprite_palette(short index, short sectnum)
         return palette;
 
     // APLAYER's override is in the fallback branch for actors with no action.
-    auto const &action = *ld_actor_cell_type(index, 4);
-    if (ld_con_actor_header(s.picnum) && action.kind == LD_CON_SCRIPT_REFERENCE &&
+    auto const &action = *A_GetCellType(index, 4);
+    if (CON_ActorHeader(s.picnum) && action.kind == LD_CON_SCRIPT_REFERENCE &&
         action.value <= LD_CON_SCRIPT_WORDS - LD_ACTOR_ACTION_WORDS)
         return palette;
     if ((unsigned)s.sectnum >= (unsigned)numsectors || sector[s.sectnum].floorpal == 2)
@@ -281,7 +281,7 @@ uint8_t ld_render_sprite_palette(short index, short sectnum)
 
 /* Choose rotation/animation frames for visible sprites. Duke Nukem 3D 1.5 keeps the name (Ken's analyzesprites). */
 static void animate_visible(short daang, const short *indices, int32_t count,
-                            const ld_render_sprites &draw, bool apply)
+                            const VisibleSprites &draw, bool apply)
 {
     short j, k;
     int32_t l;
@@ -291,8 +291,8 @@ static void animate_visible(short daang, const short *indices, int32_t count,
         unsigned char flags = sprite[i].cstat;
         if ((sprite[i].xrepeat | sprite[i].yrepeat) == 0)
             continue;
-        const int32_t *action = ld_con_actor_header(sprite[i].picnum)
-            ? ld_actor_script_span(i, 4, LD_ACTOR_ACTION_WORDS) : nullptr;
+        const int32_t *action = CON_ActorHeader(sprite[i].picnum)
+            ? A_ScriptSpan(i, 4, LD_ACTOR_ACTION_WORDS) : nullptr;
         if (draw.palettes)
             draw.palettes[j] = ld_render_sprite_palette(i, sprite[i].sectnum);
         if (action) {
@@ -353,8 +353,8 @@ static void animate_visible(short daang, const short *indices, int32_t count,
             draw.picnums[j] = 1165 + (counter & 1);
             counter = (counter + 1) & 3;
             if (apply) {
-                ld_actor_modified_slot(hittype[i][0])++;
-                ld_actor_modified_slot(hittype[i][0]) &= 3;
+                A_ModifiedSlot(hittype[i][0])++;
+                A_ModifiedSlot(hittype[i][0]) &= 3;
                 counter = hittype[i][0];
             }
             flags |= 12;
@@ -439,7 +439,7 @@ static void advance_wall(short p)
             wall[i].picnum++;
         break;
     case 764: case 765: case 766: case 767:
-        if ((ld_rand() & 255) < 16) {
+        if ((legacyRand() & 255) < 16) {
             animwall[p].tag = wall[i].picnum;
             wall[i].picnum = 761;
         }
@@ -457,7 +457,7 @@ static void advance_wall(short p)
                 animwall[p].tag += 128;
                 if (++wall[i].overpicnum > FORCEFIELD + 2)
                     wall[i].overpicnum = FORCEFIELD;
-                if (ld_rand() & 4)
+                if (legacyRand() & 4)
                     wall[i].cstat ^= 128;
             }
             break;
@@ -477,8 +477,8 @@ static void advance_lava_field(unsigned char *dapic)
         z = LAVAMAXDROPS - lavanumdrops - 1;
     while (z >= 0)
     {
-        lavadropx[lavanumdrops] = (ld_rand() & (LAVASIZ - 1));
-        lavadropy[lavanumdrops] = (ld_rand() & (LAVASIZ - 1));
+        lavadropx[lavanumdrops] = (legacyRand() & (LAVASIZ - 1));
+        lavadropy[lavanumdrops] = (legacyRand() & (LAVASIZ - 1));
         lavadropsiz[lavanumdrops] = 1;
         lavanumdrops++;
         z--;
@@ -515,7 +515,7 @@ static void advance_lava_field(unsigned char *dapic)
     unsigned char *dest = lavabakpic + LAVASIZ + 3;
     for (x = 0; x < LAVASIZ; x++)
     {
-			ld_copybuf((intptr_t)source, (intptr_t)dest, LAVASIZ >> 2);
+			copy1994Dwords((intptr_t)source, (intptr_t)dest, LAVASIZ >> 2);
         source += LAVASIZ;
         dest += LAVASIZ + 2;
     }

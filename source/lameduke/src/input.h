@@ -15,32 +15,32 @@ struct MouseViewInput
 };
 
 extern int32_t MouseBias, aimmode;
-extern bool ld_input_classic_keys;
+extern bool classicKeysEnabled;
 
-void ld_input_clear();
-void ld_input_start();
-void ld_input_stop();
-void ld_input_script_ticks(unsigned ticks);
-void ld_input_set_movement(bool active);
-void ld_input_register_key_defaults();
-void ld_input_poll();
-void ld_input_latch_wheel();
-void ld_input_sample(short player);
-bool ld_input_keyboard_confirm();
-void ld_input_score_name(unsigned char *name, unsigned char &length, unsigned limit);
-MouseViewInput ld_input_take_mouse_view(short player);
-MouseViewInput ld_input_preview_mouse();
-bool ld_input_mouse_aiming();
-fix16_t ld_player_mouse_yaw_remainder(short player);
-fix16_t ld_player_preview_pitch(short player, fix16_t pitchDelta);
-void ld_reset_mouse_view();
-void ld_input_local_keys(bool inGame);
-bool ld_input_take_action(GameFunction function);
-void ld_input_show_quote(const char *text);
-void ld_input_draw_quote();
+void I_ClearInput();
+void I_StartInput();
+void I_StopInput();
+void I_ScriptTicks(unsigned ticks);
+void I_SetMovementEnabled(bool active);
+void I_RegisterKeyDefaults();
+void I_PollInput();
+void I_LatchWheel();
+void I_SampleInput(short player);
+bool I_KeyboardConfirm();
+void I_ReadScoreName(unsigned char *name, unsigned char &length, unsigned limit);
+MouseViewInput I_TakeMouseView(short player);
+MouseViewInput I_PreviewMouse();
+bool I_MouseAiming();
+fix16_t mouseYawRemainder(short player);
+fix16_t P_PreviewPitch(short player, fix16_t pitchDelta);
+void P_ResetMouseView();
+void I_HandleLocalKeys(bool inGame);
+bool I_TakeAction(GameFunction function);
+void I_ShowInputQuote(const char *text);
+void I_DrawInputQuote();
 
 enum class MenuKey { Up, Down, Left, Right, PageUp, PageDown, Accept, Back, Quit };
-bool ld_menu_take_key(MenuKey key);
-bool ld_menu_right_released();
-void ld_menu_update_cursor(short tile, short shade = -1);
+bool M_TakeKey(MenuKey key);
+bool M_RightButtonReleased();
+void M_UpdateCursor(short tile, short shade = -1);
 } // namespace lameduke

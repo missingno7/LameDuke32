@@ -31,7 +31,7 @@ int32_t hud_scale = 100;
 int32_t hud_statusbarmode = 1;
 int32_t hud_showmapname = 1;
 
-void ld_view_register_cvars()
+void G_RegisterViewCvars()
 {
     static osdcvardata_t cvars[] =
     {
@@ -57,24 +57,24 @@ constexpr int kLaserSight = 214;
 constexpr int kStatusBarTile = 1381;
 constexpr int kStatusBarY = 189;
 constexpr int kMapTitleTicks = 85 * (LD_CLOCK_HZ / 30);
-ld_view_window viewWindow = {0, 0, 319, 199};
+ViewWindow viewWindow = {0, 0, 319, 199};
 int32_t viewPalette;
 bool presenting;
 bool logicalTarget;
 bool mapPresentation;
 bool screenshotRequested;
-ld_ui_anchor uiAnchor;
+UiAnchor uiAnchor;
 bool weaponOverlay;
 bool statusOverlay;
-ld_overlay_draw *overlay;
+OverlayDraw *overlay;
 unsigned overlayCapacity, overlayCount;
-ld_render_visibility frameSeen;
+ViewVisibility frameSeen;
 
 int16_t indices[LD_MAXSPRITES], picnums[LD_MAXSPRITES];
 char palettes[LD_MAXSPRITES];
 uint8_t flags[LD_MAXSPRITES];
 int candidateCount;
-void drawOverlay(ld_overlay_draw const &draw, bool cameraTarget = false, int32_t xoff = 0, int32_t yoff = 0);
+void drawOverlay(OverlayDraw const &draw, bool cameraTarget = false, int32_t xoff = 0, int32_t yoff = 0);
 
 struct SpritePosition
 {
@@ -184,7 +184,7 @@ struct ScopedInterpolations
     }
 };
 
-void snapshotSpriteAppearance(ld_view_pass &pass)
+void snapshotSpriteAppearance(ViewPass &pass)
 {
     candidateCount = 0;
     for (int i = 0; i < LD_MAXSPRITES; ++i)
@@ -201,7 +201,7 @@ void snapshotSpriteAppearance(ld_view_pass &pass)
         flags[j] = uint8_t(spr.cstat);
     }
 
-    ld_render_snapshot_sprites(pass.angle, {indices, candidateCount, picnums, nullptr, flags});
+    G_SnapshotSprites(pass.angle, {indices, candidateCount, picnums, nullptr, flags});
     for (int i = 0; i < candidateCount; ++i)
         pass.appearance[indices[i]] = {picnums[i], flags[i], spriteGeneration[indices[i]]};
 }
@@ -268,7 +268,7 @@ void drawPistolLaser(short player, vec3_t const &pos, int16_t sect, fix16_t angl
     }
 }
 
-void drawPass(const ld_view_pass &pass, int ratio = 65536, short player = -1,
+void drawPass(const ViewPass &pass, int ratio = 65536, short player = -1,
               fix16_t mouseYaw = 0, fix16_t mousePitch = -1, bool immediateYaw = false)
 {
     vec3_t pos = {pass.x, pass.y, pass.z};
@@ -341,7 +341,7 @@ void drawPass(const ld_view_pass &pass, int ratio = 65536, short player = -1,
         memcpy(spriteX, logicalX, sizeof(logicalX));
 }
 
-void drawCamera(const ld_view_pass &pass)
+void drawCamera(const ViewPass &pass)
 {
     auto const tile = pass.target;
     if ((unsigned)tile >= MAXTILES)
@@ -372,30 +372,30 @@ void drawCamera(const ld_view_pass &pass)
     tileInvalidate(tile, -1, -1);
 }
 
-void beginView(const ld_view_pass &pass)
+void beginView(const ViewPass &pass)
 {
     if (!waloff[kReplayTile])
         tileCreate(kReplayTile, LD_CLASSIC_HEIGHT, LD_CLASSIC_WIDTH);
     renderSetTarget(kReplayTile, LD_CLASSIC_HEIGHT, LD_CLASSIC_WIDTH);
     const bool camera = pass.target >= 0;
-    auto const window = camera ? ld_view_window{0, 0, 95, 95} : viewWindow;
+    auto const window = camera ? ViewWindow{0, 0, 95, 95} : viewWindow;
     videoSetViewableArea(window.left, window.top, window.right, window.bottom);
     renderSetAspect(65536, 65536);
     ::totalclock = totalclock;
     memset(::gotpic, 0, sizeof(::gotpic));
 }
 
-void publishTiles(ld_render_visibility &seen)
+void publishTiles(ViewVisibility &seen)
 {
     seen = {};
     memcpy(seen.tiles, ::gotpic, sizeof seen.tiles);
     for (unsigned i = 0; i < sizeof seen.tiles; ++i)
         frameSeen.tiles[i] |= seen.tiles[i];
-    ld_render_effect_visibility(&seen);
+    G_UpdateViewVisibility(&seen);
     memset(::gotpic, 0, sizeof(::gotpic));
 }
 
-ld_view_window screenWindow()
+ViewWindow screenWindow()
 {
     int const canvas = xdim == LD_CLASSIC_WIDTH && ydim == LD_CLASSIC_HEIGHT
         ? xdim : min(xdim, scale(ydim, 4, 3));
@@ -407,7 +407,7 @@ ld_view_window screenWindow()
     };
 }
 
-void drawOverlay(ld_overlay_draw const &draw, bool cameraTarget, int32_t xoff, int32_t yoff)
+void drawOverlay(OverlayDraw const &draw, bool cameraTarget, int32_t xoff, int32_t yoff)
 {
     int32_t x = draw.x, y = draw.y, zoom = draw.zoom;
     bool const viewport = draw.kind == LD_ROTATE || (draw.flags & 2);
@@ -436,7 +436,7 @@ void drawOverlay(ld_overlay_draw const &draw, bool cameraTarget, int32_t xoff, i
         zoom = scale(zoom, hud_scale, 100);
     }
     int const shade = clamp<int>(draw.shade, 0, max(0, ::numshades - 1));
-    auto const full = ld_view_window{0, 0, xdim - 1, ydim - 1};
+    auto const full = ViewWindow{0, 0, xdim - 1, ydim - 1};
     auto clip = viewport && !cameraTarget ? screenWindow() : full;
     int tile = draw.tile;
     if (picanm[tile].sf & PICANM_ANIMTYPE_MASK)
@@ -445,7 +445,7 @@ void drawOverlay(ld_overlay_draw const &draw, bool cameraTarget, int32_t xoff, i
     {
         int const orientation = (centered ? RP_CENTERED : 0) | (viewport ? RP_VIEWPORT : 0)
             | (translucent ? RP_TRANSLUCENT : 0);
-        auto const bounds = cameraTarget ? full : viewport ? viewWindow : ld_view_window{0, 0, 319, 199};
+        auto const bounds = cameraTarget ? full : viewport ? viewWindow : ViewWindow{0, 0, 319, 199};
         int32_t const yoff = draw.kind == LD_OVERWRITE && viewport
             ? ((bounds.top + bounds.bottom + 1) / 2 - LD_UI_HEIGHT / 2) * 65536 : 0;
         RP_WRITE(renderPresentationTap, RP_OVERLAY, tile, x, y + yoff, zoom, draw.angle, shade,
@@ -506,9 +506,9 @@ void drawOverlay(ld_overlay_draw const &draw, bool cameraTarget, int32_t xoff, i
     renderSetAspect(viewingrange, oldAspect);
 }
 
-void submitOverlay(ld_overlay_draw draw)
+void submitOverlay(OverlayDraw draw)
 {
-    if ((ld_headless && !renderPresentationTap) || (unsigned)draw.tile >= LD_MAXTILES ||
+    if ((g_headless && !renderPresentationTap) || (unsigned)draw.tile >= LD_MAXTILES ||
         tilesiz[draw.tile].x <= 0 || tilesiz[draw.tile].y <= 0)
         return;
     draw.anchor = uiAnchor;
@@ -516,7 +516,7 @@ void submitOverlay(ld_overlay_draw draw)
     if (overlay)
     {
         if (overlayCount == overlayCapacity)
-            ld_fatal("View overlay command capacity exceeded");
+            FatalError("View overlay command capacity exceeded");
         draw.weapon = weaponOverlay;
         overlay[overlayCount++] = draw;
     }
@@ -537,7 +537,7 @@ void setWorldViewAspect()
     renderSetAspect(range, dosCanvas ? 65536 : 65536 * 6 / 5);
 }
 
-int ld_view_statusbar_top()
+int G_StatusBarTop()
 {
     int const top = kStatusBarY - (tilesiz[kStatusBarTile].y >> 1) - picanm[kStatusBarTile].yofs;
     return LD_UI_HEIGHT - (LD_UI_HEIGHT - top) * hud_scale / 100;
@@ -580,7 +580,7 @@ void drawFPS(double prepTime, double drawTime)
         frameCount = 0;
     }
 
-    auto const area = mapPresentation ? ld_view_window{0, 0, xdim - 1, ydim - 1} : screenWindow();
+    auto const area = mapPresentation ? ViewWindow{0, 0, xdim - 1, ydim - 1} : screenWindow();
     bool const small = xdim <= 640;
     int const glyphWidth = small ? 4 : 8;
     int const shadow = paletteGetClosestColor(0, 0, 0);
@@ -638,9 +638,9 @@ void drawMapName()
 }
 }
 
-void ld_view_draw_hud_text(short player, bool statusBar, double prepTime, double drawTime)
+void G_DrawHudText(short player, bool statusBar, double prepTime, double drawTime)
 {
-    if (ld_headless || player < 0)
+    if (g_headless || player < 0)
         return;
     drawFPS(prepTime, drawTime);
     if (mapPresentation || (ps[myconnectindex].gm & MODE_MENU))
@@ -653,27 +653,27 @@ void ld_view_draw_hud_text(short player, bool statusBar, double prepTime, double
 
     if (hud_stats)
     {
-        int const bottom = statusBar ? ld_view_statusbar_top() : LD_UI_HEIGHT;
+        int const bottom = statusBar ? G_StatusBarTop() : LD_UI_HEIGHT;
         int const seconds = ticks / int(LD_CLOCK_HZ);
         char line[64];
         Bsnprintf(line, sizeof(line), "T: %d:%02d.%02d", seconds / 60, seconds % 60,
                   ticks % int(LD_CLOCK_HZ) * 100 / int(LD_CLOCK_HZ));
-        ld_render_ui_anchor(LD_UI_BOTTOM_LEFT);
+        G_SetUiAnchor(LD_UI_BOTTOM_LEFT);
         minitext(2, bottom - 36, line, 0);
         Bsnprintf(line, sizeof(line), "K: %d/%d", p.actors_killed, p.max_actors_killed);
         minitext(2, bottom - 24, line, 0);
         Bsnprintf(line, sizeof(line), "S: %d/%d", p.secret_rooms, p.max_secret_rooms);
         minitext(2, bottom - 12, line, 0);
-        ld_render_ui_anchor(LD_UI_CENTER);
+        G_SetUiAnchor(LD_UI_CENTER);
     }
 }
 
-ld_render_sprites ld_render_current_sprites()
+VisibleSprites G_GetVisibleSprites()
 {
     return {indices, candidateCount, picnums, palettes, flags};
 }
 
-void ld_view_update_interpolations(short player)
+void G_UpdateInterpolations(short player)
 {
     geometryCount = 0;
     for (int i = 0; i < numsectors; ++i)
@@ -696,10 +696,10 @@ void ld_view_update_interpolations(short player)
     previousPlayer = previousView.owner < 0 ? player : -1;
 }
 
-void ld_view_finish_interpolations()
+void G_FinishInterpolations()
 {
     if (previousPlayer >= 0 && previousView.health <= 0 && ps[previousPlayer].health > 0)
-        ld_view_reset_player(previousPlayer);
+        G_ResetPlayerInterpolation(previousPlayer);
     movingCount = 0;
     for (int i = 0; i < geometryCount; ++i)
         if (*geometry[i].value != geometry[i].previous)
@@ -720,13 +720,13 @@ void ld_view_finish_interpolations()
     }
 }
 
-void ld_view_reset_interpolations()
+void G_ResetInterpolations()
 {
     geometryCount = movingCount = movingSpriteCount = 0;
     previousPlayer = -1;
 }
 
-void ld_view_reset_sprite(short index)
+void G_ResetSpriteInterpolation(short index)
 {
     if ((unsigned)index < LD_MAXSPRITES)
     {
@@ -735,25 +735,25 @@ void ld_view_reset_sprite(short index)
     }
 }
 
-void ld_view_reset_actor_position(short index)
+void G_ResetActorInterpolation(short index)
 {
     if ((unsigned)index < LD_MAXSPRITES)
         bpos[index].sector = -1;
 }
 
-void ld_view_reset_player(short player)
+void G_ResetPlayerInterpolation(short player)
 {
     if (previousPlayer == player)
         previousPlayer = -1;
-    ld_view_reset_actor_position(ps[player].i);
+    G_ResetActorInterpolation(ps[player].i);
 }
 
-void ld_render_pass(ld_view_pass *pass, int logical, int smoothratio, short player,
+void G_RenderView(ViewPass *pass, int logical, int smoothratio, short player,
                     int32_t mouseYaw, int32_t mousePitch, bool immediateYaw)
 {
     if (!logical)
     {
-        if (!ld_render_presentation_enabled())
+        if (!G_PresentationEnabled())
             return;
         if (pass->target >= 0)
             drawCamera(*pass);
@@ -768,14 +768,14 @@ void ld_render_pass(ld_view_pass *pass, int logical, int smoothratio, short play
         }
         return;
     }
-    if (ld_render_presentation_enabled())
+    if (G_PresentationEnabled())
     {
         snapshotSpriteAppearance(*pass);
         memcpy(pass->sprite_x, renderGet19941230SpriteX(), sizeof(pass->sprite_x));
     }
     auto const tap = renderPresentationTap;
     renderPresentationTap = nullptr;
-    pass->clock = ld_render_effect_clock();
+    pass->clock = G_ViewEffectClock();
     beginView(*pass);
     renderSet19941230Logical(true);
     spritesortcnt = 0;
@@ -797,9 +797,9 @@ void ld_render_pass(ld_view_pass *pass, int logical, int smoothratio, short play
         palettes[j] = renderGet19941230SectorSpritePalette(candidate.sectnum);
     }
 
-    auto const view = ld_render_current_sprites();
-    ld_render_effect_sprite_palettes(palettes, candidateCount);
-    ld_render_effect_visible_sprites(pass->angle, &view);
+    auto const view = G_GetVisibleSprites();
+    G_UpdateSpritePalettes(palettes, candidateCount);
+    G_UpdateVisibleSprites(pass->angle, &view);
     for (int i = 0, j = 0; i < spritesortcnt; ++i)
     {
         auto &candidate = tsprite[i];
@@ -810,25 +810,25 @@ void ld_render_pass(ld_view_pass *pass, int logical, int smoothratio, short play
         candidate.cstat = flags[j] & 127;
         ++j;
     }
-    ld_render_effect_sprite_palettes(palettes, candidateCount);
+    G_UpdateSpritePalettes(palettes, candidateCount);
     renderDrawMasks();
     publishTiles(pass->masks);
 
-    ld_render_effect_sprite_palettes(renderGet19941230SpritePalettes(), candidateCount);
+    G_UpdateSpritePalettes(renderGet19941230SpritePalettes(), candidateCount);
     renderSet19941230Logical(false);
 
     renderRestoreTarget();
     renderPresentationTap = tap;
 }
 
-int ld_render_presentation_enabled() { return !ld_headless || renderPresentationTap; }
+int G_PresentationEnabled() { return !g_headless || renderPresentationTap; }
 
-bool ld_view_capture_thumbnail(uint8_t *pixels)
+bool G_CaptureThumbnail(uint8_t *pixels)
 {
-    if (ld_headless)
+    if (g_headless)
         return false;
     auto const player = playerView(screenpeek);
-    ld_view_pass pass{};
+    ViewPass pass{};
     pass.x = player.pos.x;
     pass.y = player.pos.y;
     pass.z = player.pos.z;
@@ -874,49 +874,49 @@ bool ld_view_capture_thumbnail(uint8_t *pixels)
     return true;
 }
 
-void ld_render_reset_tile_use() { frameSeen = {}; }
-int ld_render_tile_used(short tile) { return (frameSeen.tiles[tile >> 3] >> (tile & 7)) & 1; }
-int ld_render_present_tile_used(short tile) { return bitmap_test(::gotpic, tile); }
-void ld_render_read_art(short tile, void *pixels)
+void G_ResetTileUse() { frameSeen = {}; }
+int G_TileUsed(short tile) { return (frameSeen.tiles[tile >> 3] >> (tile & 7)) & 1; }
+int G_PresentedTileUsed(short tile) { return bitmap_test(::gotpic, tile); }
+void G_ReadLogicalArt(short tile, void *pixels)
 {
     loadtile(tile);
     if (waloff[tile])
         memcpy(pixels, reinterpret_cast<const void *>(waloff[tile]), tilesiz[tile].x * tilesiz[tile].y);
 }
-void ld_render_use_logical_target(int enabled)
+void G_UseLogicalTarget(int enabled)
 {
     logicalTarget = enabled;
     if (enabled)
         mapPresentation = false;
 }
-void ld_render_set_presenting(int enabled) { presenting = enabled; }
-ld_view_window ld_render_get_window() { return viewWindow; }
-void ld_render_set_window(ld_view_window window) { viewWindow = window; }
-ld_view_window ld_render_scale_window(ld_view_window window) { return window; }
-int32_t ld_render_get_pal() { return viewPalette; }
-void ld_render_set_pal(int32_t pal) { viewPalette = pal; }
-void ld_render_ui_anchor(ld_ui_anchor anchor) { uiAnchor = anchor; }
-void ld_render_set_weapon_overlay(bool enabled) { weaponOverlay = enabled; }
-void ld_render_set_status_overlay(bool enabled) { statusOverlay = enabled; }
-void ld_render_capture_overlay(ld_overlay_draw *commands, unsigned capacity)
+void G_SetPresenting(int enabled) { presenting = enabled; }
+ViewWindow G_GetViewWindow() { return viewWindow; }
+void G_SetViewWindow(ViewWindow window) { viewWindow = window; }
+ViewWindow G_ScaleViewWindow(ViewWindow window) { return window; }
+int32_t G_GetViewPalette() { return viewPalette; }
+void G_SetViewPalette(int32_t pal) { viewPalette = pal; }
+void G_SetUiAnchor(UiAnchor anchor) { uiAnchor = anchor; }
+void G_SetWeaponOverlay(bool enabled) { weaponOverlay = enabled; }
+void G_SetStatusOverlay(bool enabled) { statusOverlay = enabled; }
+void G_CaptureOverlay(OverlayDraw *commands, unsigned capacity)
 {
     overlay = commands;
     overlayCapacity = capacity;
     overlayCount = 0;
 }
-unsigned ld_render_end_overlay()
+unsigned G_EndOverlay()
 {
     overlay = nullptr;
     return overlayCount;
 }
-void ld_render_draw_overlay(const ld_overlay_draw *commands, unsigned count)
+void G_DrawOverlay(const OverlayDraw *commands, unsigned count)
 {
     for (unsigned i = 0; i < count; ++i)
         drawOverlay(commands[i]);
 }
-void ld_render_present_page()
+void G_PresentViewPage()
 {
-    if (ld_headless)
+    if (g_headless)
         return;
     if (screenshotRequested)
     {
@@ -932,8 +932,8 @@ void ld_render_present_page()
     videoNextPage();
 }
 
-void ld_render_draw_view_overlay(const ld_overlay_draw *commands, unsigned count,
-                                const ld_overlay_draw *previous, unsigned previous_count, int ratio)
+void G_DrawViewOverlay(const OverlayDraw *commands, unsigned count,
+                                const OverlayDraw *previous, unsigned previous_count, int ratio)
 {
     unsigned weaponIndex = 0;
     for (unsigned i = 0; i < count; ++i)
@@ -959,22 +959,22 @@ void ld_render_draw_view_overlay(const ld_overlay_draw *commands, unsigned count
     }
 }
 
-void ld_view_request_screenshot() { screenshotRequested = true; }
+void G_RequestScreenshot() { screenshotRequested = true; }
 
 /* Apply player snum's screen size to the view window (setview with a screen_size margin). */
 void vscrn(short snum)
 {
-    ld_view_window window;
-    ld_view_reference_window(snum, &window);
+    ViewWindow window;
+    G_GetReferenceWindow(snum, &window);
     if (snum == screenpeek)
-        ld_render_set_window(ld_render_scale_window(window));
+        G_SetViewWindow(G_ScaleViewWindow(window));
 }
 
-void ld_view_reference_window(short snum, ld_view_window *window)
+void G_GetReferenceWindow(short snum, ViewWindow *window)
 {
     int32_t margin = ps[snum].screen_size;
     if (margin < 0) margin = 0;
-    *window = (ld_view_window){margin, margin, LD_CLASSIC_WIDTH - 1 - margin, LD_CLASSIC_HEIGHT - 1 - margin};
+    *window = (ViewWindow){margin, margin, LD_CLASSIC_WIDTH - 1 - margin, LD_CLASSIC_HEIGHT - 1 - margin};
 }
 
 void setview(int32_t x1, int32_t y1, int32_t x2, int32_t y2) { viewWindow = {x1, y1, x2, y2}; }
@@ -983,7 +983,7 @@ void drawmasks() {}
 void draw2dscreen(int32_t x, int32_t y, int32_t angle, int32_t zoom, int32_t)
 {
     RP_WRITE(renderPresentationTap, RP_MAP, x, y, angle, zoom);
-    if (!ld_render_presentation_enabled())
+    if (!G_PresentationEnabled())
         return;
     mapPresentation = true;
     videoClearScreen(0);
@@ -1066,7 +1066,7 @@ void overwritesprite(int32_t x, int32_t y, int32_t tile, int32_t shade, int32_t 
     if (!presenting && (unsigned)tile < LD_MAXTILES && tilesiz[tile].x > 0 && tilesiz[tile].y > 0)
     {
         frameSeen.tiles[tile >> 3] |= 1u << (tile & 7);
-        ld_render_effect_tile_used(tile);
+        G_MarkTileUsed(tile);
     }
     submitOverlay({x, y, 0, int16_t(tile), 0, int8_t(shade), uint8_t(flags), uint8_t(pal),
                    LD_OVERWRITE, LD_UI_CENTER});
@@ -1081,10 +1081,10 @@ void rotatesprite(int32_t x, int32_t y, int32_t zoom, int16_t angle, int16_t til
     if (!presenting && (unsigned)tile < LD_MAXTILES && tilesiz[tile].x > 0 && tilesiz[tile].y > 0)
     {
         frameSeen.tiles[tile >> 3] |= 1u << (tile & 7);
-        ld_render_effect_tile_used(tile);
+        G_MarkTileUsed(tile);
     }
     submitOverlay({x, y, zoom, tile, angle, 0, 0, uint8_t(viewPalette), LD_ROTATE, LD_UI_CENTER});
 }
-void nextpage() { ld_render_present_page(); }
+void nextpage() { G_PresentViewPage(); }
 void int5() {}
 } // namespace lameduke

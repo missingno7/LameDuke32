@@ -7,21 +7,21 @@ namespace lameduke
 
 enum { LEVEL_MUSIC_COUNT = LD_MUSIC_EPISODES * LD_MUSIC_LEVELS };
 
-ld_music_id ld_level_music(unsigned episode, unsigned level)
+MusicId S_LevelMusicId(unsigned episode, unsigned level)
 {
     if (episode >= LD_MUSIC_EPISODES || level >= LD_MUSIC_LEVELS)
         return LD_MUSIC_NONE;
     return 1 + episode * LD_MUSIC_LEVELS + level;
 }
 
-ld_music_id ld_environment_music(unsigned track)
+MusicId S_EnvironmentMusicId(unsigned track)
 {
     if (track >= LD_MUSIC_ENVIRONMENT)
         return LD_MUSIC_NONE;
     return 1 + LEVEL_MUSIC_COUNT + track;
 }
 
-const char *ld_music_name(ld_music_id id)
+const char *S_MusicName(MusicId id)
 {
     if (id == LD_MUSIC_NONE)
         return NULL;

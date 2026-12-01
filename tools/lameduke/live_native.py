@@ -181,7 +181,8 @@ def observe(request):
     bonus = 0
     transient = {"gm": 0}
     try:
-        gdb.execute(f"tbreak {prefix}ld_game_init")
+        entry = "lameduke::G_Init" if port else "ld_game_init"
+        gdb.execute(f"tbreak {entry}")
         gdb.execute("run")
         gdb.execute(f"set variable {prefix}ld_live_script_enabled = 1")
         while phase_index < len(phases):

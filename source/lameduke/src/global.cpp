@@ -41,7 +41,7 @@ int32_t neartaghitdist;
 
 int32_t recsyncbits[16384];
 unsigned char recsynctics[16384];
-ld_con_ref ld_con_emission;
+ConRef conEmission;
 int32_t reccnt;
 int32_t animatecnt;
 uint32_t syncbits[17];
@@ -57,13 +57,13 @@ signed char recsyncangvel[16384];
 int32_t animatevel[LD_ANIMATION_CAPACITY];
 int32_t script[LD_CON_SCRIPT_WORDS];
 char playerreadyflag[16];
-ld_quote_source user_quote_source;
+QuoteSource user_quote_source;
 short menu_mouse;
 short menu_previous_buttons;
 unsigned char typemessageleng;
 
-ld_con_ref ld_con_actor_roots[LD_CON_ACTOR_TILES];
-ld_con_ref ld_con_compiling_actor;
+ConRef conActorRoots[LD_CON_ACTOR_TILES];
+ConRef conCompilingActor;
 short screenpeek;
 short user_quote_time;
 short hudpulse;
@@ -72,7 +72,7 @@ unsigned char level_tick_state;
 unsigned char synctics;
 
 char music_fn[LD_MUSIC_EPISODES][LD_MUSIC_LEVELS][LD_MUSIC_NAME_BYTES];
-ld_con_ref ld_con_instruction;
+ConRef conInstruction;
 char *textptr;
 int32_t labelcnt;
 char *label;

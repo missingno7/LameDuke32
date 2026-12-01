@@ -367,8 +367,6 @@ extern int32_t m_mousewake_watchpoint, m_menuchange_watchpoint;
 # define MOUSEWATCHPOINTCONDITIONAL(condition) ((condition) || m_mousewake_watchpoint || m_menuchange_watchpoint == 3)
 #endif
 
-bool ld_live_menu_fullscreen();
-void ld_draw_live_menus(uint32_t now);
 
 void menus(void);
 } // namespace lameduke

@@ -7,8 +7,8 @@
 namespace lameduke
 {
 
-static ld_con_value cell_types[LD_ACTOR_ROWS * LD_ACTOR_CELLS];
-static const ld_con_value scalar_type = {LD_CON_SCALAR, 0};
+static ConValue cell_types[LD_ACTOR_ROWS * LD_ACTOR_CELLS];
+static const ConValue scalar_type = {LD_CON_SCALAR, 0};
 static unsigned unresolved_count;
 
 static unsigned cell_index(const int32_t *slot)
@@ -17,24 +17,24 @@ static unsigned cell_index(const int32_t *slot)
     uintptr_t base = (uintptr_t)hittype, address = (uintptr_t)slot;
     uintptr_t offset = address-base;
     if (address < base || offset >= sizeof(hittype) || offset % sizeof(int32_t))
-        ld_fatal("actor-cell write is outside the actor array");
+        FatalError("actor-cell write is outside the actor array");
     return (unsigned)(offset/sizeof(int32_t));
 }
 
-void ld_actor_set_scalar(int32_t &slot, int32_t value)
+void A_SetScalar(int32_t &slot, int32_t value)
 {
     cell_types[cell_index(&slot)] = scalar_type;
     slot = value;
 }
 
-int32_t &ld_actor_modified_slot(int32_t &slot)
+int32_t &A_ModifiedSlot(int32_t &slot)
 {
     unsigned index = cell_index(&slot);
-    cell_types[index] = ld_actor_modified_type(cell_types[index]);
+    cell_types[index] = A_ModifiedType(cell_types[index]);
     return slot;
 }
 
-void ld_actor_copy_cell(int32_t &destination, const int32_t &source)
+void A_CopyCell(int32_t &destination, const int32_t &source)
 {
     unsigned const to = cell_index(&destination), from = cell_index(&source);
     int32_t const value = source;
@@ -42,24 +42,24 @@ void ld_actor_copy_cell(int32_t &destination, const int32_t &source)
     destination = value;
 }
 
-void ld_actor_from_script(int32_t &destination, uint32_t word)
+void A_InitFromScript(int32_t &destination, uint32_t word)
 {
     unsigned const index = cell_index(&destination);
-    ld_con_value observation;
+    ConValue observation;
     if (word >= LD_CON_SCRIPT_WORDS)
-        ld_fatal("actor-cell source is outside the script buffer");
-    if (ld_con_observe_script_word(word, &observation) == LD_CON_OBSERVATION_INVALID)
-        ld_fatal("actor-cell source has inconsistent CON metadata");
+        FatalError("actor-cell source is outside the script buffer");
+    if (CON_ObserveScriptWord(word, &observation) == LD_CON_OBSERVATION_INVALID)
+        FatalError("actor-cell source has inconsistent CON metadata");
     int32_t const value = script[word];
-    cell_types[index] = ld_con_compiled_metadata()->words[word];
+    cell_types[index] = CON_GetCompiledMetadata()->words[word];
     destination = value;
 }
 
-const int32_t *ld_actor_script_span(unsigned row, unsigned cell, uint32_t words)
+const int32_t *A_ScriptSpan(unsigned row, unsigned cell, uint32_t words)
 {
     if (row >= LD_ACTOR_ROWS || cell >= LD_ACTOR_CELLS)
-        ld_fatal("actor-cell reference read is outside the actor array");
-    ld_con_value type = cell_types[row*LD_ACTOR_CELLS+cell];
+        FatalError("actor-cell reference read is outside the actor array");
+    ConValue type = cell_types[row*LD_ACTOR_CELLS+cell];
     if (type.kind == LD_CON_SCRIPT_REFERENCE && type.value < LD_CON_SCRIPT_WORDS &&
         words <= LD_CON_SCRIPT_WORDS - type.value)
         return script + type.value;
@@ -74,48 +74,48 @@ const int32_t *ld_actor_script_span(unsigned row, unsigned cell, uint32_t words)
     return NULL;
 }
 
-unsigned ld_actor_unresolved_count(void) { return unresolved_count; }
+unsigned A_UnresolvedCount(void) { return unresolved_count; }
 
-void ld_actor_export_cell(unsigned row, unsigned cell, ld_con_value *type, int32_t *bits)
+void A_ExportCell(unsigned row, unsigned cell, ConValue *type, int32_t *bits)
 {
     if (row >= LD_ACTOR_ROWS || cell >= LD_ACTOR_CELLS)
-        ld_fatal("actor-cell export is outside the actor array");
+        FatalError("actor-cell export is outside the actor array");
     if (type) *type = cell_types[row*LD_ACTOR_CELLS+cell];
     if (bits) *bits = hittype[row][cell];
 }
 
-int ld_actor_import_cell(unsigned row, unsigned cell, ld_con_value type, int32_t bits)
+int A_ImportCell(unsigned row, unsigned cell, ConValue type, int32_t bits)
 {
-    ld_con_value observation;
+    ConValue observation;
     if (row >= LD_ACTOR_ROWS || cell >= LD_ACTOR_CELLS) return 0;
     if ((type.kind == LD_CON_SCRIPT_REFERENCE && type.value >= LD_CON_SCRIPT_WORDS) ||
-        ld_actor_observe_value(type, (uint32_t)bits, &observation) == LD_CON_OBSERVATION_INVALID)
+        A_ObserveValue(type, (uint32_t)bits, &observation) == LD_CON_OBSERVATION_INVALID)
         return 0;
     cell_types[row*LD_ACTOR_CELLS+cell] = type;
     hittype[row][cell] = bits;
     return 1;
 }
 
-const ld_con_value *ld_actor_cell_type(unsigned row, unsigned cell)
+const ConValue *A_GetCellType(unsigned row, unsigned cell)
 {
     return row < LD_ACTOR_ROWS && cell < LD_ACTOR_CELLS ? &cell_types[row*LD_ACTOR_CELLS+cell] : NULL;
 }
 
-int ld_actor_observe_cell(unsigned row, unsigned cell, ld_con_value *out)
+int A_ObserveCell(unsigned row, unsigned cell, ConValue *out)
 {
-    const ld_con_value *type = ld_actor_cell_type(row, cell);
+    const ConValue *type = A_GetCellType(row, cell);
     if (!type) return LD_CON_OBSERVATION_INVALID;
-    return ld_actor_observe_value(*type, (uint32_t)hittype[row][cell], out);
+    return A_ObserveValue(*type, (uint32_t)hittype[row][cell], out);
 }
 
-int ld_actor_validate(unsigned *flat_index)
+int A_ValidateCells(unsigned *flat_index)
 {
     int first_result = LD_CON_OBSERVATION_OK;
     unsigned first = 0;
     for (unsigned i=0; i<LD_ACTOR_ROWS*LD_ACTOR_CELLS; ++i) {
         if (cell_types[i].kind == LD_CON_SCALAR && !cell_types[i].value) continue;
-        ld_con_value observation;
-        int result = ld_actor_observe_cell(i/LD_ACTOR_CELLS, i%LD_ACTOR_CELLS, &observation);
+        ConValue observation;
+        int result = A_ObserveCell(i/LD_ACTOR_CELLS, i%LD_ACTOR_CELLS, &observation);
         if (result == LD_CON_OBSERVATION_INVALID) {
             if (flat_index) *flat_index = i;
             return result;
@@ -129,24 +129,24 @@ int ld_actor_validate(unsigned *flat_index)
     return first_result;
 }
 
-ld_con_value ld_actor_modified_type(ld_con_value previous)
+ConValue A_ModifiedType(ConValue previous)
 {
     if (previous.kind == LD_CON_SCRIPT_REFERENCE || previous.kind == LD_CON_ADDRESS_EXPRESSION) {
-        ld_con_value expression = {LD_CON_ADDRESS_EXPRESSION, 0};
+        ConValue expression = {LD_CON_ADDRESS_EXPRESSION, 0};
         return expression;
     }
     return previous;
 }
 
-int ld_actor_observe_value(ld_con_value type, uint32_t bits, ld_con_value *out)
+int A_ObserveValue(ConValue type, uint32_t bits, ConValue *out)
 {
     if (type.kind == LD_CON_SCRIPT_REFERENCE) {
-        if (!out || type.value > LD_CON_SCRIPT_WORDS || bits != ld_con_reference_bits(type.value))
+        if (!out || type.value > LD_CON_SCRIPT_WORDS || bits != CON_ReferenceBits(type.value))
             return LD_CON_OBSERVATION_INVALID;
         *out = type;
         return LD_CON_OBSERVATION_OK;
     }
-    return ld_con_observe(type, bits, 0, sizeof(int32_t), out);
+    return CON_ObserveValue(type, bits, 0, sizeof(int32_t), out);
 }
 
 } // namespace lameduke

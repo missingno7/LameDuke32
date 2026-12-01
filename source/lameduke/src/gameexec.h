@@ -12,22 +12,22 @@ enum { LD_CON_SCRIPT_WORDS = 6144, LD_CON_LABELS = 512,
  * DOS/4GW layout (object 2 base 0x254000). Deterministic numeric projection
  * for reference words; never used to classify an integer as a reference. */
 #define LD_CON_HISTORICAL_SCRIPT_BASE UINT32_C(0x0026B6C8)
-enum ld_con_kind {
+enum ConValueKind {
     LD_CON_SCALAR = 0,
     LD_CON_SCRIPT_REFERENCE = 1,
     /* Original address arithmetic with a distinct tag and exact 32-bit bits. */
     LD_CON_ADDRESS_EXPRESSION = 2
 };
-typedef struct ld_con_value {
+typedef struct ConValue {
     uint32_t kind;
     uint32_t value; /* Reference: script-word index. Other metadata: zero.
                     * Scalar/expression observation: the exact 32 value bits. */
-} ld_con_value;
-typedef struct ld_con_metadata {
-    ld_con_value words[LD_CON_SCRIPT_WORDS];
-    ld_con_value labels[LD_CON_LABELS];
-} ld_con_metadata;
-enum ld_con_observation_result {
+} ConValue;
+typedef struct ConMetadata {
+    ConValue words[LD_CON_SCRIPT_WORDS];
+    ConValue labels[LD_CON_LABELS];
+} ConMetadata;
+enum ConObservationResult {
     LD_CON_OBSERVATION_OK = 0,
     LD_CON_OBSERVATION_ADDRESS_EXPRESSION = 1,
     LD_CON_OBSERVATION_INVALID = 2
@@ -35,26 +35,26 @@ enum ld_con_observation_result {
 
 /* Symbolic OR propagation. Scalar zero and OR with the same reference
  * preserve provenance. Other mixed operations produce an address expression. */
-ld_con_value ld_con_or(ld_con_value left, uint32_t left_bits,
-                      ld_con_value right, uint32_t right_bits);
+ConValue CON_MergeValueBits(ConValue left, uint32_t left_bits,
+                      ConValue right, uint32_t right_bits);
 /* Pure semantic observation. A valid address expression returns
  * LD_CON_OBSERVATION_ADDRESS_EXPRESSION and writes the kind and bits to out.
  * Wide raw/base arguments also support checking legacy images. */
-int ld_con_observe(ld_con_value metadata, uint64_t raw, uint64_t script_base,
-                   uint32_t word_bytes, ld_con_value *out);
+int CON_ObserveValue(ConValue metadata, uint64_t raw, uint64_t script_base,
+                   uint32_t word_bytes, ConValue *out);
 
 /* Read-only compiled image. Compiler scratch labels are not saved game state.
  * The backing metadata persists after loadefs releases the label/text cache. */
-const ld_con_metadata *ld_con_compiled_metadata(void);
-int ld_con_observe_script_word(uint32_t index, ld_con_value *out);
+const ConMetadata *CON_GetCompiledMetadata(void);
+int CON_ObserveScriptWord(uint32_t index, ConValue *out);
 
 
 /* A nonzero reference stores script word index + 1. Zero is null. A cursor
  * can refer to the end with an empty span; instruction reads need words. */
-typedef uint32_t ld_con_ref;
+typedef uint32_t ConRef;
 enum { LD_CON_NULL = 0, LD_CON_ACTOR_TILES = 4096 };
 
-static inline int ld_con_ref_fits(ld_con_ref ref, uint32_t words)
+static inline int CON_ReferenceFits(ConRef ref, uint32_t words)
 {
     return ref != LD_CON_NULL && ref - 1 <= LD_CON_SCRIPT_WORDS &&
            words <= LD_CON_SCRIPT_WORDS - (ref - 1);
@@ -67,15 +67,15 @@ static inline int ld_con_ref_fits(ld_con_ref ref, uint32_t words)
  * as a number. Control flow and dereferences use the compiler/actor tags
  * for identity. Word zero holds the tagged end of emission. */
 extern int32_t script[LD_CON_SCRIPT_WORDS];
-extern ld_con_ref ld_con_actor_roots[LD_CON_ACTOR_TILES];
-extern ld_con_ref ld_con_compiling_actor, ld_con_instruction, ld_con_emission;
+extern ConRef conActorRoots[LD_CON_ACTOR_TILES];
+extern ConRef conCompilingActor, conInstruction, conEmission;
 
 /* A transient view for historical consumers of the four-word actor header. */
-const int32_t *ld_con_actor_header(unsigned tile);
+const int32_t *CON_ActorHeader(unsigned tile);
 
 /* Numeric projection of a script reference. Every consumer that needs the
  * historical 32-bit value of a reference (compiler emission, raw observers,
  * consistency checks) uses this pair; nothing else derives it. */
-uint32_t ld_con_reference_base(void);
-uint32_t ld_con_reference_bits(uint32_t index);
+uint32_t CON_ReferenceBase(void);
+uint32_t CON_ReferenceBits(uint32_t index);
 } // namespace lameduke

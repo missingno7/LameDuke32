@@ -40,9 +40,9 @@ static writer_t canonicalWriter;
 static uint32_t demo_count;
 namespace
 {
-static ld_world_ref animation_targets[LD_ANIMATION_CAPACITY];
-static ld_con_value script_tags[LD_CON_SCRIPT_WORDS];
-static ld_con_value hittype_tags[LD_ACTOR_ROWS][LD_ACTOR_CELLS];
+static WorldRef animation_targets[LD_ANIMATION_CAPACITY];
+static ConValue script_tags[LD_CON_SCRIPT_WORDS];
+static ConValue hittype_tags[LD_ACTOR_ROWS][LD_ACTOR_CELLS];
 static uint32_t con_actor_words[LD_CON_ACTOR_TILES];
 static uint32_t con_instruction_word, con_compiling_actor_word, con_emission_word;
 static uint8_t spriteWire[LD_MAXSPRITES * LD_V5_SPRITE_BYTES];
@@ -50,31 +50,31 @@ static uint8_t sectorWire[LD_MAXSECTORS * LD_V5_SECTOR_BYTES];
 static uint8_t wallWire[LD_MAXWALLS * LD_V5_WALL_BYTES];
 static int16_t sectorHeads[LD_MAXSECTORS + 1], statusHeads[LD_MAXSTATUS + 1];
 static int16_t sectorPrev[LD_MAXSPRITES], sectorNext[LD_MAXSPRITES], statusNext[LD_MAXSPRITES];
-static int project_con_ref(ld_con_ref ref, unsigned span, uint32_t *word)
+static int project_con_ref(ConRef ref, unsigned span, uint32_t *word)
 {
     if (ref == LD_CON_NULL) {
         *word = 0;
         return 1;
     }
-    if (!ld_con_ref_fits(ref, span))
+    if (!CON_ReferenceFits(ref, span))
         return 0;
-    *word = ld_con_reference_bits(ref - 1);
+    *word = CON_ReferenceBits(ref - 1);
     return 1;
 }
 
 static int refresh_con_view(void)
 {
     for (unsigned tile = 0; tile < LD_CON_ACTOR_TILES; ++tile) {
-        if (!project_con_ref(ld_con_actor_roots[tile], 4, &con_actor_words[tile])) {
+        if (!project_con_ref(conActorRoots[tile], 4, &con_actor_words[tile])) {
             LOG_F(ERROR, "cannot project CON actor root for tile %u", tile);
             return 0;
         }
     }
-    if (!project_con_ref(ld_con_emission, 0, &con_emission_word) ||
-        !project_con_ref(ld_con_instruction, 0, &con_instruction_word) ||
-        !project_con_ref(ld_con_compiling_actor, 4, &con_compiling_actor_word)) {
+    if (!project_con_ref(conEmission, 0, &con_emission_word) ||
+        !project_con_ref(conInstruction, 0, &con_instruction_word) ||
+        !project_con_ref(conCompilingActor, 4, &con_compiling_actor_word)) {
         LOG_F(ERROR, "cannot project CON cursors (emission %u, instruction %u, actor %u)",
-                (unsigned)ld_con_emission, (unsigned)ld_con_instruction, (unsigned)ld_con_compiling_actor);
+                (unsigned)conEmission, (unsigned)conInstruction, (unsigned)conCompilingActor);
         return 0;
     }
     return 1;
@@ -83,22 +83,22 @@ static int refresh_con_view(void)
 static int refresh_canonical_animation(void)
 {
     unsigned slot;
-    if (!ld_animation_validate(&slot)) {
+    if (!G_ValidateAnimations(&slot)) {
         LOG_F(ERROR, "invalid animation target at slot %u", slot);
         return 0;
     }
     for (slot = 0; slot < LD_ANIMATION_CAPACITY; ++slot)
-        animation_targets[slot] = ld_animation_target(slot);
+        animation_targets[slot] = G_GetAnimationTarget(slot);
     return 1;
 }
 
 static int refresh_tags(void)
 {
-    const ld_con_metadata *metadata = ld_con_compiled_metadata();
+    const ConMetadata *metadata = CON_GetCompiledMetadata();
     for (unsigned i = 0; i < LD_CON_SCRIPT_WORDS; ++i) {
-        ld_con_value observation;
-        ld_con_value tag = metadata->words[i];
-        if (ld_con_observe(tag, (uint32_t)script[i], ld_con_reference_base(),
+        ConValue observation;
+        ConValue tag = metadata->words[i];
+        if (CON_ObserveValue(tag, (uint32_t)script[i], CON_ReferenceBase(),
                            sizeof(script[i]), &observation) == LD_CON_OBSERVATION_INVALID) {
             LOG_F(ERROR, "invalid CON tag at word %u", i);
             return 0;
@@ -107,9 +107,9 @@ static int refresh_tags(void)
     }
     for (unsigned row = 0; row < LD_ACTOR_ROWS; ++row) {
         for (unsigned cell = 0; cell < LD_ACTOR_CELLS; ++cell) {
-            ld_con_value observation;
-            ld_con_value tag = *ld_actor_cell_type(row, cell);
-            if (ld_actor_observe_value(tag, (uint32_t)hittype[row][cell],
+            ConValue observation;
+            ConValue tag = *A_GetCellType(row, cell);
+            if (A_ObserveValue(tag, (uint32_t)hittype[row][cell],
                                        &observation) == LD_CON_OBSERVATION_INVALID) {
                 LOG_F(ERROR, "invalid actor tag at row %u cell %u", row, cell);
                 return 0;
@@ -157,7 +157,7 @@ static int register_game_state(writer_t *writer)
         REGISTER("animateptr", animation_targets, sizeof(animation_targets));
     R(animategoal,4u*512u); R(animatevel,4u*512u);
     R(animatecnt,4); R(msx,4u*1024u); R(msy,4u*1024u); R(tempwallptr,4); R(level_tick_state,1);
-    R(randomseed,4); REGISTER("libc_rand_state", &ld_libc_rand_state, 4);
+    R(randomseed,4); REGISTER("libc_rand_state", &legacyRandState, 4);
     R(randomstash,2); R(lockclock,4); R(totalclock,4); R(totalclocklock,4); R(ud,21);
     R(neartagsprite,2); R(neartagsector,2); R(neartagwall,2); R(neartaghitdist,4); R(camsprite,2);
     R(numwalls,2); R(numsectors,2); R(spritepal,4096); R(show2dwall,1024); R(show2dsprite,512);

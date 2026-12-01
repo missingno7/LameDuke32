@@ -85,25 +85,25 @@ int stopDemo(osdcmdptr_t command)
 {
     if (command->numparms)
         return OSDCMD_SHOWHELP;
-    ld_demo_end_level();
+    G_DemoEndLevel();
     recordingName[0] = 0;
     recordOnEntry = false;
     return OSDCMD_OK;
 }
 }
 
-void ld_demo_register_commands()
+void G_RegisterDemoCommands()
 {
     OSD_RegisterFunction("recorddemo", "recorddemo [NAME.dmo]: record the next new game", recordDemo);
     OSD_RegisterFunction("stopdemo", "stopdemo: finish or cancel demo recording", stopDemo);
 }
 
-void ld_demo_new_game()
+void G_DemoNewGame()
 {
     recordOnEntry = recordingName[0] && !userMapFile;
 }
 
-void ld_demo_entered_level()
+void G_DemoEnteredLevel()
 {
     if (!recordOnEntry)
         return;
@@ -121,18 +121,18 @@ void ld_demo_entered_level()
     OSD_Printf("Recording %s. Use stopdemo to finish.\n", recordingName);
 }
 
-void ld_demo_before_tick()
+void G_DemoBeforeTick()
 {
     // Menus can advance wall, lava and HUD effects while the command clock is stopped.
     bool const opensMenu = (syncbits[0] & SB_ESCAPE) && ps[0].newowner == -1;
     if (recstat == 1 && (ud.debug || opensMenu || (syncbits[0] & (SB_PAUSE | SB_ENLARGE_VIEW | SB_SHRINK_VIEW))))
-        ld_demo_end_level();
+        G_DemoEndLevel();
 }
 
-void ld_demo_after_tick()
+void G_DemoAfterTick()
 {
     if (recstat == 1 && reccnt >= 16383)
-        ld_demo_end_level();
+        G_DemoEndLevel();
 }
 
 /* Original closedemowrite uses the arrays populated by record(), in this wire
@@ -144,7 +144,7 @@ void closedemowrite()
 
     char temporary[BMAX_PATH];
     Bsnprintf(temporary, sizeof(temporary), "%s.tmp", recordingName);
-    int const fd = ld_open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_BINARY, S_IREAD | S_IWRITE);
+    int const fd = openContent(temporary, O_WRONLY | O_CREAT | O_EXCL | O_BINARY, S_IREAD | S_IWRITE);
     if (fd < 0)
     {
         OSD_Printf("Could not create %s.\n", temporary);
@@ -154,7 +154,7 @@ void closedemowrite()
     if (!file)
     {
         close(fd);
-        ld_unlink(temporary);
+        removeUserFile(temporary);
         OSD_Printf("Could not open %s.\n", temporary);
         return;
     }
@@ -177,7 +177,7 @@ void closedemowrite()
     bool const closed = fclose(file) == 0;
 
     char source[BMAX_PATH];
-    auto const *path = ld_read_path(temporary);
+    auto const *path = findContentPath(temporary);
     if (path)
         Bstrncpyz(source, path, sizeof(source));
     auto const *profile = CONFIG_UserDirectory();
@@ -187,12 +187,12 @@ void closedemowrite()
         OSD_Printf("Recorded %d commands to %s.\n", reccnt, recordingName);
     else
     {
-        ld_unlink(temporary);
+        removeUserFile(temporary);
         OSD_Printf("Could not write %s. Use a new demo name.\n", recordingName);
     }
 }
 
-void ld_demo_end_level()
+void G_DemoEndLevel()
 {
     if (recstat != 1)
         return;
@@ -201,19 +201,19 @@ void ld_demo_end_level()
     recordingName[0] = 0;
 }
 
-unsigned ld_load_attract_demo(unsigned slot)
+unsigned G_LoadAttractDemo(unsigned slot)
 {
 
     char name[16];
     Bsnprintf(name, sizeof(name), "MYDEMO_%u.DMO", slot);
-    auto *file = ld_fopen(name, "rb");
+    auto *file = openContentFile(name, "rb");
     if (!file)
         return 0;
 
     uint8_t header[7];
     unsigned count = 0;
     if (fread(header, 1, sizeof(header), file) == sizeof(header))
-        count = uint32_t(ld_v5_read_i32(header + 3));
+        count = uint32_t(V5_ReadI32(header + 3));
     bool const valid = count >= 2 && count <= 16384 &&
         header[0] < 4 && header[1] < 9 && header[2] < 4 &&
         fread(recsyncvel, 1, count, file) == count &&
@@ -228,7 +228,7 @@ unsigned ld_load_attract_demo(unsigned slot)
 
     for (unsigned i = 0; i < count; ++i)
         recsyncbits[i] = B_LITTLE32(recsyncbits[i]);
-    ld_game_start_demo(header[0], header[1], header[2], count);
+    G_StartReplayLevel(header[0], header[1], header[2], count);
     return count;
 }
 
@@ -430,20 +430,20 @@ int runHeadlessReplay(int argc, const char *const *argv)
 
     auto *demo = fopen(demoPath, "rb");
     if (!demo)
-        ld_fatal("Cannot open demo");
+        FatalError("Cannot open demo");
     uint8_t header[7];
     if (fread(header, 1, sizeof header, demo) != sizeof header)
-        ld_fatal("Invalid demo header");
-    auto const count = uint32_t(ld_v5_read_i32(header + 3));
+        FatalError("Invalid demo header");
+    auto const count = uint32_t(V5_ReadI32(header + 3));
     if (count < 2 || count > 16384 || header[0] > 3 || header[1] > 9)
-        ld_fatal("Invalid demo level or input count");
+        FatalError("Invalid demo level or input count");
     std::vector<uint8_t> inputLanes(8*count);
     if (fread(inputLanes.data(), 1, inputLanes.size(), demo) != inputLanes.size() ||
         fgetc(demo) != EOF || ferror(demo) || fclose(demo))
-        ld_fatal("Invalid demo input extent");
+        FatalError("Invalid demo input extent");
 
-    if (ld_platform_init(assets, userdir, 1) || !readReplaySetup())
-        ld_fatal("Cannot initialize replay assets");
+    if (G_InitPlatform(assets, userdir, 1) || !readReplaySetup())
+        FatalError("Cannot initialize replay assets");
     if (!width)
     {
         bool const indexed = !polymost && (presentationPath || framebufferPath);
@@ -451,14 +451,14 @@ int runHeadlessReplay(int argc, const char *const *argv)
         height = indexed ? LD_CLASSIC_HEIGHT : 480;
     }
     if (!initializeHeadlessFrontend(assets, userdir, width, height, polymost))
-        ld_fatal("Cannot initialize headless Build frontend");
-    if (ld_game_init())
-        ld_fatal("Cannot initialize LameDuke");
-    ld_sound_set_reference_silent();
+        FatalError("Cannot initialize headless Build frontend");
+    if (G_Init())
+        FatalError("Cannot initialize LameDuke");
+    S_SetReferenceSilent();
     if (debug >= 0)
         ud.debug = debug;
-    ld_game_start_demo(header[0], header[1], header[2], count);
-    ld_game_set_demo_smoothratio(smoothratio);
+    G_StartReplayLevel(header[0], header[1], header[2], count);
+    G_SetDemoSmoothRatio(smoothratio);
     if (capturePath || framebufferPath || polymost)
         videoSetPalette(0, 0, 0);
 
@@ -467,39 +467,39 @@ int runHeadlessReplay(int argc, const char *const *argv)
     {
         schedule = fopen(schedulePath, "wb");
         if (!schedule)
-            ld_fatal("Cannot open schedule output");
+            FatalError("Cannot open schedule output");
         fputs("frame\tcursor\ttotalclock\tlockclock\tirq_requests\tirq_entries\n", schedule);
     }
     if (canonical && !canonicalOpen(canonical, count))
-        ld_fatal("Cannot open canonical output");
+        FatalError("Cannot open canonical output");
     if (presentationPath && !presentation_open(presentationPath))
-        ld_fatal("Cannot open presentation output");
+        FatalError("Cannot open presentation output");
     FILE *framebuffer = nullptr;
     if (framebufferPath)
     {
         framebuffer = fopen(framebufferPath, "wb");
         if (!framebuffer || fwrite("LDFB0002", 1, 8, framebuffer) != 8)
-            ld_fatal("Cannot open framebuffer output");
+            FatalError("Cannot open framebuffer output");
     }
 
     uint32_t cursor = 0, frames = 0, ticks = 0;
     bool captured = false;
     while (cursor < count-1 && cursor < limit)
     {
-        ld_game_demo_iteration();
+        G_ReplayIteration();
         while (totalclock > lockclock && cursor < limit)
         {
             if (cursor >= count)
-                ld_fatal("Demo drain exceeded stored inputs");
+                FatalError("Demo drain exceeded stored inputs");
             uint8_t input[8];
             for (unsigned lane = 0; lane < 4; ++lane)
                 input[lane] = inputLanes[lane*count + cursor];
-            auto const bits = uint32_t(ld_v5_read_i32(inputLanes.data() + 4*count + 4*cursor)) & ~0x180000u;
+            auto const bits = uint32_t(V5_ReadI32(inputLanes.data() + 4*count + 4*cursor)) & ~0x180000u;
             for (unsigned byte = 0; byte < 4; ++byte)
                 input[4+byte] = uint8_t(bits >> (8*byte));
-            ld_game_simulate_step(input);
+            G_SimulateReplayStep(input);
             if (canonical && !canonicalStep(cursor, input))
-                ld_fatal("Cannot write canonical state");
+                FatalError("Cannot write canonical state");
             ++cursor;
         }
         if (cursor >= limit)
@@ -511,13 +511,13 @@ int runHeadlessReplay(int argc, const char *const *argv)
             else if (capturePath || framebuffer)
                 renderPresentationTap = discardPresentation;
             RP_WRITE(renderPresentationTap, RP_FRAME, int32_t(frames + 1), int32_t(cursor), totalclock);
-            ld_game_render_frame();
+            G_RenderReplayFrame();
             RP_WRITE(renderPresentationTap, RP_PALETTE, curbasepal, curbrightness,
                      palfadergb.r, palfadergb.g, palfadergb.b, uint8_t(palfadedelta));
             RP_WRITE(renderPresentationTap, RP_END);
             renderPresentationTap = nullptr;
             if (framebuffer && !captureIndexedFrame(framebuffer))
-                ld_fatal("Cannot write framebuffer output");
+                FatalError("Cannot write framebuffer output");
             ++frames;
             if (capturePath && cursor >= captureCursor)
             {
@@ -526,10 +526,10 @@ int runHeadlessReplay(int argc, const char *const *argv)
             }
             if (schedule && fprintf(schedule, "%u\t%u\t%d\t%d\t%u\t%u\n", frames, cursor,
                                     totalclock, lockclock, ticks, ticks) < 0)
-                ld_fatal("Cannot write schedule row");
+                FatalError("Cannot write schedule row");
             do
             {
-                ld_timer_tick();
+                tick1994Timer();
                 ++ticks;
             } while (totalclock <= lockclock);
         }

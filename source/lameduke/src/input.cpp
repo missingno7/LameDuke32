@@ -184,7 +184,7 @@ bool takeKey(int scan)
 }
 } // namespace
 
-void ld_input_clear()
+void I_ClearInput()
 {
     KB_ClearKeysDown();
     KB_FlushKeyboardQueue();
@@ -200,42 +200,42 @@ void ld_input_clear()
     memset(keysDown, 0, sizeof(keysDown));
     deviceMovement = 0;
     pendingWheel = 0;
-    ld_reset_mouse_view();
+    P_ResetMouseView();
     cursorRemainderX = cursorRemainderY = 0;
     menu_drag = menu_previous_buttons = menu_mouse = 0;
 }
 
-void ld_input_start()
+void I_StartInput()
 {
     timerUpdateClock();
     keySetCallback(movementKey);
     timerSetCallback(liveTimerTick);
 }
 
-void ld_input_stop()
+void I_StopInput()
 {
     keySetCallback(nullptr);
     timerSetCallback(nullptr);
     movementActive = false;
 }
 
-void ld_input_script_ticks(unsigned ticks)
+void I_ScriptTicks(unsigned ticks)
 {
     while (ticks--)
         liveTimerTick();
 }
 
-void ld_input_set_movement(bool active)
+void I_SetMovementEnabled(bool active)
 {
     movementActive = active;
 }
 
-void ld_input_latch_wheel()
+void I_LatchWheel()
 {
     pendingWheel |= MOUSE_GetButtons() & (M_WHEELUP | M_WHEELDOWN);
 }
 
-void ld_input_poll()
+void I_PollInput()
 {
     g_mouseBits |= pendingWheel;
     pendingWheel = 0;
@@ -248,13 +248,13 @@ void ld_input_poll()
             deviceMovement |= uint64_t(1) << i;
 }
 
-bool ld_input_keyboard_confirm()
+bool I_KeyboardConfirm()
 {
     return ::keyGetState(sc_Enter) || ::keyGetState(sc_kpad_Enter) ||
            ::keyGetState(sc_Space) || ::keyGetState(sc_Escape);
 }
 
-void ld_input_score_name(unsigned char *name, unsigned char &length, unsigned limit)
+void I_ReadScoreName(unsigned char *name, unsigned char &length, unsigned limit)
 {
     while (int const ch = KB_GetCh())
     {
@@ -266,7 +266,7 @@ void ld_input_score_name(unsigned char *name, unsigned char &length, unsigned li
     }
 }
 
-bool ld_input_take_action(GameFunction function)
+bool I_TakeAction(GameFunction function)
 {
     if (!BUTTONJUSTPRESSED(function))
         return false;
@@ -285,7 +285,7 @@ static void biasMouse(int &x, int &y)
     }
 }
 
-bool ld_input_mouse_aiming()
+bool I_MouseAiming()
 {
     return (ud.mouseaiming ? BUTTON(gamefunc_Mouse_Aiming) : aimmode) && recstat == 0;
 }
@@ -310,13 +310,13 @@ static bool effectiveRun()
     return bool(BUTTON(gamefunc_Run)) != bool(ud.auto_run);
 }
 
-void ld_input_show_quote(const char *text)
+void I_ShowInputQuote(const char *text)
 {
     frontendQuote = text;
     quoteTime = totalclock;
 }
 
-void ld_input_draw_quote()
+void I_DrawInputQuote()
 {
     if (frontendQuote && uint32_t(totalclock) - quoteTime >= 2 * LD_CLOCK_HZ)
         frontendQuote = nullptr;
@@ -345,25 +345,25 @@ static uint32_t cycleWeapon(short player, int direction)
 }
 
 // Inspect the same relative motion MACT will consume at the next game update.
-MouseViewInput ld_input_preview_mouse()
+MouseViewInput I_PreviewMouse()
 {
     if (recstat != 0)
         return {};
     ControlInfo pending;
     CONTROL_PeekMouseInput(&pending);
     biasMouse(pending.mousex, pending.mousey);
-    if (ld_input_mouse_aiming())
+    if (I_MouseAiming())
         return mouseViewMotion(pending.mousex, pending.mousey);
     int const turn = commandByte(angvel + legacyMouseAxis(pending.mousex)) - commandByte(angvel);
     int const tics = effectiveRun() && !BUTTON(gamefunc_Crouch) ? 2 * LD_LIVE_TICS : LD_LIVE_TICS;
     return {turn * tics * fix16_one / 24, 0};
 }
 
-void ld_input_sample(short player)
+void I_SampleInput(short player)
 {
     if (player < 16)
         synctics = LD_LIVE_TICS;
-    if (!ud.mouseaiming && ld_input_take_action(gamefunc_Mouse_Aiming))
+    if (!ud.mouseaiming && I_TakeAction(gamefunc_Mouse_Aiming))
         aimmode ^= 1;
     if (ps[myconnectindex].gm & MODE_MENU)
     {
@@ -374,16 +374,16 @@ void ld_input_sample(short player)
         return;
     }
 
-    if (ld_input_take_action(gamefunc_AutoRun))
+    if (I_TakeAction(gamefunc_AutoRun))
     {
         ud.auto_run = !ud.auto_run;
-        ld_input_show_quote(ud.auto_run ? "Run mode ON" : "Run mode OFF");
+        I_ShowInputQuote(ud.auto_run ? "Run mode ON" : "Run mode OFF");
     }
 
     int mouseX = axes.mousex, mouseY = axes.mousey;
     biasMouse(mouseX, mouseY);
 
-    bool const aiming = ld_input_mouse_aiming();
+    bool const aiming = I_MouseAiming();
     if (!aiming)
     {
         angvel = commandByte(angvel + legacyMouseAxis(mouseX));
@@ -402,8 +402,8 @@ void ld_input_sample(short player)
         if (BUTTON(command.function))
             bits |= command.bit;
 
-    bool const next = ld_input_take_action(gamefunc_Next_Weapon);
-    bool const previous = ld_input_take_action(gamefunc_Previous_Weapon);
+    bool const next = I_TakeAction(gamefunc_Next_Weapon);
+    bool const previous = I_TakeAction(gamefunc_Previous_Weapon);
     if (!(bits & (SB_WEAPON_1 | SB_WEAPON_2 | SB_WEAPON_3 | SB_WEAPON_4 | SB_WEAPON_5)) && next != previous)
         bits |= cycleWeapon(player, next ? 1 : -1);
 
@@ -417,26 +417,26 @@ void ld_input_sample(short player)
     syncbits[player] = bits;
 }
 
-MouseViewInput ld_input_take_mouse_view(short player)
+MouseViewInput I_TakeMouseView(short player)
 {
     MouseViewInput const input = mouseView[player];
     mouseView[player] = {};
     return recstat == 0 ? input : MouseViewInput{};
 }
 
-void ld_input_local_keys(bool inGame)
+void I_HandleLocalKeys(bool inGame)
 {
     // Keep the original local toggles and text entry separate from sync input.
-    keystatus[0x20] = ld_input_take_action(gamefunc_Debug_Toggle);
-    keystatus[0x32] = ld_input_take_action(gamefunc_Toggle_Music);
-    keystatus[0x1f] = ld_input_take_action(gamefunc_Toggle_Sound);
-    keystatus[0x2f] = ld_input_take_action(gamefunc_Visibility);
-    keystatus[0x25] = ld_input_take_action(gamefunc_View_Player);
-    keystatus[0x14] = inGame && ld_input_take_action(gamefunc_Send_Message);
+    keystatus[0x20] = I_TakeAction(gamefunc_Debug_Toggle);
+    keystatus[0x32] = I_TakeAction(gamefunc_Toggle_Music);
+    keystatus[0x1f] = I_TakeAction(gamefunc_Toggle_Sound);
+    keystatus[0x2f] = I_TakeAction(gamefunc_Visibility);
+    keystatus[0x25] = I_TakeAction(gamefunc_View_Player);
+    keystatus[0x14] = inGame && I_TakeAction(gamefunc_Send_Message);
     nonsharedkeys();
 }
 
-bool ld_menu_take_key(MenuKey key)
+bool M_TakeKey(MenuKey key)
 {
     if (!appactive || (osd && (osd->flags & OSD_CAPTURE)))
         return false;
@@ -446,18 +446,18 @@ bool ld_menu_take_key(MenuKey key)
     switch (key)
     {
     case MenuKey::Up:
-        pressed = input->dir == dir_Up || ld_input_take_action(gamefunc_Move_Forward);
+        pressed = input->dir == dir_Up || I_TakeAction(gamefunc_Move_Forward);
         break;
     case MenuKey::Down:
-        pressed = input->dir == dir_Down || ld_input_take_action(gamefunc_Move_Backward);
+        pressed = input->dir == dir_Down || I_TakeAction(gamefunc_Move_Backward);
         break;
     case MenuKey::Left:
-        pressed = input->dir == dir_Left || ld_input_take_action(gamefunc_Turn_Left) ||
-                  ld_input_take_action(gamefunc_Strafe_Left);
+        pressed = input->dir == dir_Left || I_TakeAction(gamefunc_Turn_Left) ||
+                  I_TakeAction(gamefunc_Strafe_Left);
         break;
     case MenuKey::Right:
-        pressed = input->dir == dir_Right || ld_input_take_action(gamefunc_Turn_Right) ||
-                  ld_input_take_action(gamefunc_Strafe_Right);
+        pressed = input->dir == dir_Right || I_TakeAction(gamefunc_Turn_Right) ||
+                  I_TakeAction(gamefunc_Strafe_Right);
         break;
     case MenuKey::PageUp: return takeKey(sc_PgUp);
     case MenuKey::PageDown: return takeKey(sc_PgDn);
@@ -479,7 +479,7 @@ bool ld_menu_take_key(MenuKey key)
     return pressed;
 }
 
-bool ld_menu_right_released()
+bool M_RightButtonReleased()
 {
     static bool held;
     bool const down = (mouseReadButtons() & M_RIGHTBUTTON) != 0;
@@ -488,7 +488,7 @@ bool ld_menu_right_released()
     return release && appactive && !(osd && (osd->flags & OSD_CAPTURE));
 }
 
-void ld_menu_update_cursor(short tile, short shade)
+void M_UpdateCursor(short tile, short shade)
 {
     menu_previous_buttons = menu_drag;
     menu_drag = MOUSE_GetButtons() & (M_LEFTBUTTON | M_RIGHTBUTTON);

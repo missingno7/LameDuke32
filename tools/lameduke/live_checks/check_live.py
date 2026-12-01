@@ -53,7 +53,7 @@ def probe(request):
     def pump():
         call("handleevents" if port else "ld_pump_events")
         if port:
-            call("lameduke::ld_input_poll")
+            call("lameduke::I_PollInput")
 
     def command():
         call(prefix + "getinput", "0")
@@ -127,20 +127,20 @@ def probe(request):
             for clock in clocks:
                 for elapsed in (clock, clock + 1, clock + 3):
                     put("totalclock", start + elapsed)
-                    if not bool(call("lameduke::ld_bonus_frame", "false")):
+                    if not bool(call("lameduke::G_DrawBonusFrame", "false")):
                         raise RuntimeError(f"Bonus closed early at {elapsed}")
                     sample(elapsed, record=elapsed == clock)
             put("totalclock", start + 2048)
-            if bool(call("lameduke::ld_bonus_frame", "false")) or get("ps[0].score") != initial_score + scores[-1]:
+            if bool(call("lameduke::G_DrawBonusFrame", "false")) or get("ps[0].score") != initial_score + scores[-1]:
                 raise RuntimeError("The bonus timer did not end at 2048 without an extra award")
             call("lameduke::dobonus")
             emit(44, True)
             pump()
-            confirm = int(call("lameduke::ld_input_keyboard_confirm"))
-            closed = not bool(call("lameduke::ld_bonus_frame", str(confirm)))
+            confirm = int(call("lameduke::I_KeyboardConfirm"))
+            closed = not bool(call("lameduke::G_DrawBonusFrame", str(confirm)))
             if not closed:
                 raise RuntimeError("Space did not end the bonus screen")
-            call("lameduke::ld_finish_enterlevel", "4")
+            call("lameduke::G_FinishEnterLevel", "4")
             emit(44, False)
             pump()
         else:
@@ -259,7 +259,7 @@ def probe(request):
                 return False
 
         step = Step("lameduke::domovethings", internal=True)
-        draw = gdb.Breakpoint("lameduke::ld_view_present_interpolated", internal=True)
+        draw = gdb.Breakpoint("lameduke::G_DrawInterpolatedView", internal=True)
         try:
             # The inferior is paused at the start of a live command.
             time.sleep(1.2)
@@ -283,7 +283,7 @@ def probe(request):
     try:
         gdb.execute("set confirm off")
         gdb.execute("set pagination off")
-        initial = gdb.Breakpoint(prefix + ("ld_bonus_frame" if port else "getinput"))
+        initial = gdb.Breakpoint(prefix + ("G_DrawBonusFrame" if port else "getinput"))
         gdb.execute("run")
         initial.delete()
         window = int(evaluate("(unsigned) SDL_GetWindowID(sdl2GetWindow())"))
@@ -300,8 +300,8 @@ def probe(request):
         if port:
             call("timerSetCallback", "0")
             timer = int(evaluate("&'lameduke::(anonymous namespace)::liveTimerTick()'"))
-            call("lameduke::ld_input_clear")
-            call("lameduke::ld_input_set_movement", "true")
+            call("lameduke::I_ClearInput")
+            call("lameduke::I_SetMovementEnabled", "true")
         else:
             call("ld_timer_stop")
 
@@ -360,7 +360,7 @@ def probe(request):
         put("ud.debug", 0)
         call(prefix + "newgame", "0, 0, 1")
         samples["bonus_scores"], samples["next_level"] = bonus()
-        call("lameduke::ld_input_start" if port else "ld_timer_start_live")
+        call("lameduke::I_StartInput" if port else "ld_timer_start_live")
         samples["warp_cancel"] = warp(True, 82)
         samples["warp_confirm"] = warp(False, 81)
         if port:

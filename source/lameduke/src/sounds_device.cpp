@@ -18,7 +18,7 @@ namespace lameduke
 {
 
 void loadsounds();
-void ld_restart_level_music();
+void S_RestartLevelMusic();
 
 namespace
 {
@@ -87,7 +87,7 @@ void openDevices()
             gSetup.musicDevice = MIDI_GetDevice();
             if (!FX_Installed && (gSetup.musicDevice == ASS_OPL3 || gSetup.musicDevice == ASS_SF2))
             {
-                ld_music_shutdown();
+                S_ShutdownMusic();
                 LOG_F(WARNING, "AudioLib MIDI device %d requires an active PCM mixer", gSetup.musicDevice);
             }
             else
@@ -110,7 +110,7 @@ void S_ApplyVolume()
 
 void S_Startup()
 {
-    if (started || ld_headless)
+    if (started || g_headless)
         return;
     started = true;
     openDevices();
@@ -122,8 +122,8 @@ void S_Shutdown()
     if (!started)
         return;
     SDL_DelEventWatch(watchAudioDevice, nullptr);
-    ld_music_shutdown();
-    ld_fx_shutdown();
+    S_ShutdownMusic();
+    S_ShutdownFX();
     deviceChanged.store(false, std::memory_order_relaxed);
     started = false;
 }
@@ -132,13 +132,13 @@ void S_Restart()
 {
     if (!started)
         return;
-    ld_music_shutdown();
-    ld_fx_shutdown();
+    S_ShutdownMusic();
+    S_ShutdownFX();
     if (frontendReady())
         CONFIG_CaptureGameSettings();
     openDevices();
-    ld_sound_refresh_device();
-    ld_restart_level_music();
+    S_RefreshDeviceVoices();
+    S_RestartLevelMusic();
     deviceChanged.store(false, std::memory_order_relaxed);
 }
 
@@ -152,41 +152,41 @@ void S_Poll()
         S_Restart();
 }
 
-void ld_audio_init(int)
+void S_Init(int)
 {
     // Match the silent DOS replay profile even when no device can open.
     // The logical voice pool needs sample timing in the normal silent case too.
     option[1] = 1;
-    option[2] = !ld_headless;
+    option[2] = !g_headless;
     loadsounds();
 }
 
-int ld_fx_shutdown() { return FX_Shutdown(); }
-int ld_fx_device_active() { return effectsEnabled && FX_Installed; }
-void ld_fx_set_volume(int volume) { if (FX_Installed) FX_SetVolume(volume); }
+int S_ShutdownFX() { return FX_Shutdown(); }
+int S_FXDeviceActive() { return effectsEnabled && FX_Installed; }
+void S_SetFXVolume(int volume) { if (FX_Installed) FX_SetVolume(volume); }
 
-int ld_fx_play_voc_3d(char *data, uint32_t length, int pitch, int angle, int distance, int priority, uint32_t sound)
+int S_PlayDeviceVoice(char *data, uint32_t length, int pitch, int angle, int distance, int priority, uint32_t sound)
 {
-    if (!ld_fx_device_active() || !data || !length)
+    if (!S_FXDeviceActive() || !data || !length)
         return -1;
     return FX_Play3D(data, length, FX_ONESHOT, pitch, angle, distance, priority, fix16_one, sound);
 }
 
-int ld_fx_stop_sound(int handle)
+int S_StopDeviceVoice(int handle)
 {
     return FX_Installed && handle > 0 ? FX_StopSound(handle) : FX_Ok;
 }
 
-void ld_fx_stop_all_sounds() { if (FX_Installed) FX_StopAllSounds(false); }
+void S_StopDeviceVoices() { if (FX_Installed) FX_StopAllSounds(false); }
 
-int ld_fx_pan_3d(int handle, int angle, int distance)
+int S_PanDeviceVoice(int handle, int angle, int distance)
 {
     return FX_Installed ? FX_Pan3D(handle, angle, clamp(distance, 0, 255)) : FX_Ok;
 }
 
-int ld_music_device_active() { return midiActive; }
+int S_MusicDeviceActive() { return midiActive; }
 
-int ld_music_shutdown()
+int S_ShutdownMusic()
 {
     if (!midiActive)
         return MUSIC_Ok;
@@ -194,12 +194,12 @@ int ld_music_shutdown()
     return MUSIC_Shutdown();
 }
 
-void ld_music_set_volume(int volume) { if (midiActive) MUSIC_SetVolume(volume); }
-void ld_music_pause() { if (midiActive) MUSIC_Pause(); }
-void ld_music_continue() { if (midiActive) MUSIC_Continue(); }
-int ld_music_stop_song() { return midiActive ? MUSIC_StopSong() : MUSIC_Ok; }
+void S_SetMusicVolume(int volume) { if (midiActive) MUSIC_SetVolume(volume); }
+void S_PauseMusic() { if (midiActive) MUSIC_Pause(); }
+void S_ContinueMusic() { if (midiActive) MUSIC_Continue(); }
+int S_StopMusic() { return midiActive ? MUSIC_StopSong() : MUSIC_Ok; }
 
-int ld_music_play_song(unsigned char *data, uint32_t length, int loop)
+int S_PlayMusic(unsigned char *data, uint32_t length, int loop)
 {
     if (!midiActive || !validMidi(data, length))
         return MUSIC_Warning;

@@ -69,7 +69,7 @@ extern int32_t totalclock, totalclocklock;
 extern short moustat, numextras;
 extern extratype extra[MAXEXTRAS];
 extern int32_t qsetmode;
-extern int ld_sound_enabled;
+extern int soundEnabled;
 
 bool readReplaySetup();
 void encodeWorld(uint8_t *sprites, uint8_t *sectors, uint8_t *walls, int16_t *sectorHeads,
@@ -78,7 +78,7 @@ int32_t legacyWallTailRead(uint32_t field);
 void legacyWallTailWrite(uint32_t field, int32_t value);
 
 int32_t setsprite(int16_t i, int32_t x, int32_t y, int32_t z);
-void ld_rotatepoint(int32_t pivotx, int32_t pivoty, int32_t x, int32_t y, int16_t angle, int32_t *outx, int32_t *outy);
+void rotatepoint1994(int32_t pivotx, int32_t pivoty, int32_t x, int32_t y, int16_t angle, int32_t *outx, int32_t *outy);
 int32_t clipmove(int32_t *x, int32_t *y, int32_t *z, int16_t *sectnum, int32_t xv, int32_t yv,
                  int32_t radius, int32_t ceilingclearance, int32_t floorclearance, int32_t cliptype);
 int32_t movesprite(int16_t i, int32_t dx, int32_t dy, int32_t dz, int32_t radius,
@@ -109,30 +109,30 @@ void int5();
 void copybufbyte(intptr_t source, intptr_t dest, int32_t count);
 void clearbufbyte(intptr_t dest, int32_t count, int32_t value);
 
-extern uint32_t ld_libc_rand_state;
+extern uint32_t legacyRandState;
 enum { LD_CLASSIC_WIDTH = 320, LD_CLASSIC_HEIGHT = 200, LD_CLASSIC_PITCH = LD_CLASSIC_WIDTH,
        LD_UI_WIDTH = LD_CLASSIC_WIDTH, LD_UI_HEIGHT = LD_CLASSIC_HEIGHT,
        LD_CAMERA_SIZE = 96, LD_LINEAR_MODE = LD_CLASSIC_HEIGHT,
        LD_MAX_RENDER_DIMENSION = 8192 };
 
-void ld_timer_start();
-void ld_timer_stop();
-void ld_timer_tick();
-void ld_fatal(const char *message);
-int ld_rand();
-void ld_srand(unsigned seed);
-int ld_getch();
+void start1994Timer();
+void stop1994Timer();
+void tick1994Timer();
+void FatalError(const char *message);
+int legacyRand();
+void seedLegacyRand(unsigned seed);
+int readKey();
 void precache();
 void qsetmode640350();
 void restoreV5Sidecars(const v5_sectortype *sectors, const v5_walltype *walls);
 
 /* Call-site helpers for confirmed original compiler/layout behavior. */
-int32_t ld_legacy_sprite_angle(short index);
-int32_t ld_legacy_checkhitceiling(short sect);
-uwallptr_t ld_legacy_wall(short index);
-sectortype *ld_legacy_sector(short index);
+int32_t legacySpriteAngle(short index);
+int32_t legacyCheckHitCeiling(short sect);
+uwallptr_t legacyWall(short index);
+sectortype *legacySector(short index);
 
-void ld_copybuf(intptr_t src, intptr_t dst, int32_t dword_count);
+void copy1994Dwords(intptr_t src, intptr_t dst, int32_t dword_count);
 
 void ld_check_world_extensions();
 } // namespace lameduke

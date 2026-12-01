@@ -46,13 +46,13 @@ bool godMode, noClipping;
 
 short fullHealth()
 {
-    auto const *player = ld_con_actor_header(283); // APLAYER
+    auto const *player = CON_ActorHeader(283); // APLAYER
     return player ? short(player[0]) : 100;
 }
 
 bool cheatAllowed()
 {
-    if (frontendReady() && ld_game_live_singleplayer() && ps[0].health > 0)
+    if (frontendReady() && G_IsLiveSinglePlayer() && ps[0].health > 0)
         return true;
     OSD_Printf("Cheats require a live single-player game.\n");
     return false;
@@ -67,7 +67,7 @@ int osdcmd_god(osdcmdptr_t command)
         godMode = !godMode;
         auto const *text = godMode ? "God mode ON" : "God mode OFF";
         OSD_Printf("%s\n", text);
-        ld_input_show_quote(text);
+        I_ShowInputQuote(text);
     }
     return OSDCMD_OK;
 }
@@ -81,7 +81,7 @@ int osdcmd_noclip(osdcmdptr_t command)
         noClipping = !noClipping;
         auto const *text = noClipping ? "Clipping OFF" : "Clipping ON";
         OSD_Printf("%s\n", text);
-        ld_input_show_quote(text);
+        I_ShowInputQuote(text);
     }
     return OSDCMD_OK;
 }
@@ -148,7 +148,7 @@ int osdcmd_warp(osdcmdptr_t command)
 
     char board[] = {char('L' + episode - 1), char('1' + level - 1), '.', 'M', 'A', 'P', 0};
     userMapFile = nullptr;
-    ld_game_start(episode - 1, level - 1, skill);
+    G_StartGame(episode - 1, level - 1, skill);
     OSD_Printf("Warp to %s requested.\n", board);
     return OSDCMD_OK;
 }
@@ -164,11 +164,11 @@ int osdcmd_saveload(osdcmdptr_t command)
         return OSDCMD_OK;
 
     if (!saving)
-        ld_demo_end_level();
-    if (saving ? ld_savegame_write(slot) : ld_savegame_read(slot))
+        G_DemoEndLevel();
+    if (saving ? G_SaveGame(slot) : G_LoadGame(slot))
         OSD_Printf("%s game slot %d.\n", saving ? "Saved" : "Loaded", slot);
     else
-        OSD_Printf("^10%s\n", ld_savegame_error());
+        OSD_Printf("^10%s\n", saveGameError());
     return OSDCMD_OK;
 }
 
@@ -415,7 +415,7 @@ int osdcmd_screenshot(osdcmdptr_t command)
     if (command->numparms)
         return OSDCMD_SHOWHELP;
     if (in3dmode())
-        ld_view_request_screenshot();
+        G_RequestScreenshot();
     return OSDCMD_OK;
 }
 
@@ -462,14 +462,14 @@ static int osdcmd_cvar_set_game(osdcmdptr_t parm)
 
 } // namespace
 
-bool ld_cheat_noclip()
+bool G_ToggleNoClip()
 {
-    return noClipping && ld_game_live_singleplayer();
+    return noClipping && G_IsLiveSinglePlayer();
 }
 
-void ld_cheat_refresh_god()
+void G_RefreshGodMode()
 {
-    if (godMode && ld_game_live_singleplayer())
+    if (godMode && G_IsLiveSinglePlayer())
         ps[0].health = max(ps[0].health, fullHealth());
 }
 
@@ -480,8 +480,8 @@ void GAME_clearbackground(int numcols, int numrows)
 
 void registerosdcommands(void)
 {
-    ld_demo_register_commands();
-    ld_view_register_cvars();
+    G_RegisterDemoCommands();
+    G_RegisterViewCvars();
     FX_InitCvars();
     char tempbuf[256];
     OSD_SetVersion("LameDuke", 0, 0);

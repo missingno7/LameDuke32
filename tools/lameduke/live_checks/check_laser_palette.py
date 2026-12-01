@@ -53,7 +53,7 @@ def probe(request):
 
     try:
         gdb.execute("set confirm off")
-        entry = gdb.Breakpoint("lameduke::lameduke_run_game")
+        entry = gdb.Breakpoint("lameduke::G_RunGame")
         gdb.execute("run")
         entry.delete()
         gdb.execute("set variable lameduke::ld_live_script_enabled = 1")

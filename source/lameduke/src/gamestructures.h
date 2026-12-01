@@ -43,7 +43,7 @@ struct player_struct {
     short somethingonplayer;            /* 80 GREENSLIME on the player's face, -1 = none */
     short on_crane;                     /* 82 CRANE carrying the player, -1 = none */
     short one_parallax_sectnum;         /* 84 first sky sector (ps[0] only) */
-    ld_music_id music;                  /* 86 selected song table row */
+    MusicId music;                  /* 86 selected song table row */
     unsigned char gm;                   /* 8a MODE_* bits */
     unsigned char weapon_clock;         /* 8b low byte of lockclock at the last weapon frame */
     unsigned char skill;                /* 8c */
@@ -103,7 +103,7 @@ struct player_struct {
 #define SB_CROUCH 0x2                   /* Z: duck / swim down / jetpack down; halves movement */
 #define SB_FIRE 0x4                     /* Ctrl: fire; also ends knuckle crack; slime shake-off */
 #define SB_UNUSED3 0x8                  /* Never set by getinput; menues shows 'Open' for it */
-#define SB_OPEN 0x10                    /* Space: use/ld_open(doors, switches, cameras) */
+#define SB_OPEN 0x10                    /* Space: use/openContent(doors, switches, cameras) */
 #define SB_RUN 0x20                     /* Shift (either): run (doubvel doubled), weapon sway; CON prunning */
 #define SB_LOOK_LEFT 0x40               /* Keypad Ins: look_ang -= 192 */
 #define SB_LOOK_RIGHT 0x80              /* Keypad Del: look_ang += 192 */

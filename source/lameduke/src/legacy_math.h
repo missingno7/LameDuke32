@@ -11,73 +11,73 @@ namespace lameduke
    GCC's optimizer cannot change the historical IMUL/SHRD results. */
 
 
-static inline int32_t ld_i32(uint32_t v)
+static inline int32_t bitsToInt32(uint32_t v)
 {
     int32_t s;
     __builtin_memcpy(&s, &v, sizeof s);
     return (int32_t)s;
 }
 
-static inline uint32_t ld_u32(int32_t v) { return (uint32_t)(uint32_t)v; }
-static inline int32_t ld_mul32(int32_t a, int32_t b) { return ld_i32((uint32_t)((uint64_t)ld_u32(a) * (uint64_t)ld_u32(b))); }
+static inline uint32_t int32ToBits(int32_t v) { return (uint32_t)(uint32_t)v; }
+static inline int32_t mul32Wrap(int32_t a, int32_t b) { return bitsToInt32((uint32_t)((uint64_t)int32ToBits(a) * (uint64_t)int32ToBits(b))); }
 
-static inline int32_t ld_scale(int32_t a, int32_t b, unsigned shift)
+static inline int32_t mulShift32(int32_t a, int32_t b, unsigned shift)
 {
     int64_t p = (int64_t)(int32_t)a * (int64_t)(int32_t)b;
     uint64_t bits = (uint64_t)p;
     if (shift >= 64) return 0;
-    if (shift == 0) return ld_i32((uint32_t)bits);
+    if (shift == 0) return bitsToInt32((uint32_t)bits);
     /* x86 SHRD shifts the signed IMUL high:low pair as one 64-bit quantity. */
-    return ld_i32((uint32_t)(bits >> shift));
+    return bitsToInt32((uint32_t)(bits >> shift));
 }
 
-static inline int32_t ld_doublemulscale(int32_t a, int32_t b, int32_t c, int32_t d, unsigned shift)
+static inline int32_t doubleMulShift32(int32_t a, int32_t b, int32_t c, int32_t d, unsigned shift)
 {
     int64_t p = (int64_t)(int32_t)a * (int64_t)(int32_t)b;
     int64_t q = (int64_t)(int32_t)c * (int64_t)(int32_t)d;
     uint64_t bits = (uint64_t)p + (uint64_t)q;
-    return ld_i32(shift < 64 ? (uint32_t)(bits >> shift) : 0);
+    return bitsToInt32(shift < 64 ? (uint32_t)(bits >> shift) : 0);
 }
 
 /* x86 IDIV EDX:EAX,r/m32 faults when the quotient is not representable in
    EAX. Compute the 64-bit quotient only after excluding its sole C overflow
    case, then check the architectural 32-bit result range. */
-static inline int ld_idiv32_overflows(int64_t numerator,int32_t denominator)
+static inline int div32Overflows(int64_t numerator,int32_t denominator)
 {
     if(denominator==0 || (numerator==INT64_MIN && denominator==-1)) return 1;
     int64_t quotient=numerator/denominator;
     return quotient<INT32_MIN || quotient>INT32_MAX;
 }
 
-static inline int32_t ld_idiv32_checked(int64_t numerator,int32_t denominator)
+static inline int32_t divide32Checked(int64_t numerator,int32_t denominator)
 {
-    if(ld_idiv32_overflows(numerator,denominator)) __builtin_trap();
-    return ld_i32((uint32_t)(numerator/denominator));
+    if(div32Overflows(numerator,denominator)) __builtin_trap();
+    return bitsToInt32((uint32_t)(numerator/denominator));
 }
 
-static inline int32_t ld_divscale(int32_t a, int32_t b, unsigned shift)
+static inline int32_t shiftDivide32(int32_t a, int32_t b, unsigned shift)
 {
     /* SHLD/SAL construct sign-extended (a << shift), then IDIV truncates
        toward zero. The observable return value is EAX's low 32 bits. */
     int64_t n = (int64_t)(int32_t)a * (INT64_C(1) << (shift & 63));
-    return ld_idiv32_checked(n,(int32_t)b);
+    return divide32Checked(n,(int32_t)b);
 }
 
-static inline int32_t ld_scale_div(int32_t a, int32_t b, int32_t c)
+static inline int32_t mulDivide32(int32_t a, int32_t b, int32_t c)
 {
     int64_t n=(int64_t)(int32_t)a*(int32_t)b;
-    return ld_idiv32_checked(n,(int32_t)c);
+    return divide32Checked(n,(int32_t)c);
 }
-#define scale(a,b,c) ld_scale_div((a),(b),(c))
-#define doublemulscale(a,b,c,d,e) ld_doublemulscale((a),(b),(c),(d),((unsigned)(e)&31u))
-#define divscale(a,b,c) ld_divscale((a),(b),((unsigned)(c)&31u))
-#define optimul(a,b) ld_mul32((a),(b))
+#define scale(a,b,c) mulDivide32((a),(b),(c))
+#define doublemulscale(a,b,c,d,e) doubleMulShift32((a),(b),(c),(d),((unsigned)(e)&31u))
+#define divscale(a,b,c) shiftDivide32((a),(b),((unsigned)(c)&31u))
+#define optimul(a,b) mul32Wrap((a),(b))
 
-#define mul80(a) ld_mul32((a),80)
-#define mul640(a) ld_mul32((a),640)
+#define mul80(a) mul32Wrap((a),80)
+#define mul640(a) mul32Wrap((a),640)
 
-#define LD_DOUBLEMULSCALE_FIXED(n) static inline int32_t doublemulscale##n(int32_t a,int32_t b,int32_t c,int32_t d) { return ld_doublemulscale(a,b,c,d,n); }
-#define LD_DIVSCALE_FIXED(n) static inline int32_t divscale##n(int32_t a,int32_t b) { return ld_divscale(a,b,n); }
+#define LD_DOUBLEMULSCALE_FIXED(n) static inline int32_t doublemulscale##n(int32_t a,int32_t b,int32_t c,int32_t d) { return doubleMulShift32(a,b,c,d,n); }
+#define LD_DIVSCALE_FIXED(n) static inline int32_t divscale##n(int32_t a,int32_t b) { return shiftDivide32(a,b,n); }
 LD_DOUBLEMULSCALE_FIXED(1) LD_DOUBLEMULSCALE_FIXED(2) LD_DOUBLEMULSCALE_FIXED(3) LD_DOUBLEMULSCALE_FIXED(4)
 LD_DOUBLEMULSCALE_FIXED(5) LD_DOUBLEMULSCALE_FIXED(6) LD_DOUBLEMULSCALE_FIXED(7) LD_DOUBLEMULSCALE_FIXED(8)
 LD_DOUBLEMULSCALE_FIXED(9) LD_DOUBLEMULSCALE_FIXED(10) LD_DOUBLEMULSCALE_FIXED(11) LD_DOUBLEMULSCALE_FIXED(12)

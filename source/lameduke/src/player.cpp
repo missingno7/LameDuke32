@@ -36,18 +36,18 @@ uint8_t mouseReturnToCenter[LD_MAXPLAYERS];
 bool mousePitchActive[LD_MAXPLAYERS];
 }
 
-void ld_reset_mouse_view()
+void P_ResetMouseView()
 {
     memset(mouseViewRemainder, 0, sizeof(mouseViewRemainder));
     memset(mouseReturnToCenter, 0, sizeof(mouseReturnToCenter));
 }
 
-fix16_t ld_player_mouse_yaw_remainder(short player)
+fix16_t mouseYawRemainder(short player)
 {
     return mouseViewRemainder[player].q16avel;
 }
 
-fix16_t ld_player_preview_pitch(short player, fix16_t pitchDelta)
+fix16_t P_PreviewPitch(short player, fix16_t pitchDelta)
 {
     float const horiz = ps[player].horiz + fix16_to_float(mouseViewRemainder[player].q16horz);
     float const pitch = atan2f(horiz - 100.f, 128.f) + fix16_to_float(pitchDelta) * (fPI / 512.f);
@@ -140,7 +140,7 @@ void shoot(short i, short atwith, unsigned char impact)
             + (sprite[i].y - sy) * (sprite[i].y - sy)) > 512)
             return;
         if (sector[sprite[i].sectnum].ceilingz + 2560 <= sprite[i].z
-            || ld_legacy_checkhitceiling(sprite[i].sectnum) == 0) {
+            || legacyCheckHitCeiling(sprite[i].sectnum) == 0) {
             setsprite(i, sx, sy, sz);
             if (hitwall >= 0) {
                 checkhitswitch(hitwall);
@@ -196,7 +196,7 @@ void shoot(short i, short atwith, unsigned char impact)
         sy += engineGetSineTable()[(sa + 32) & 2047] >> 7;
         // The melee hit probe is created at the original muzzle height.
         EGS(sect, sx, sy, sz, 0, 46, -16, 0, 0, sa, 32, 0, i, 4);
-        const int32_t *actor_header = ld_con_actor_header(CLUB);
+        const int32_t *actor_header = CON_ActorHeader(CLUB);
         if (actor_header)
             sprite[i].extra = actor_header[0];
         break;
@@ -258,7 +258,7 @@ unsigned char animateknuckles(short gs, short snum)
     myos((syncangvel[snum] >> 4) + 160 - (ps[snum].look_ang >> 1),
         looking_arc + 180 - (ps[snum].horiz >> 4), knuckle_frames[ps[snum].knuckle_incs - 1] + 681, gs, 3);
     if (ps[snum].knuckle_incs == 5)
-        ld_render_effect_sound_request(7, ps[snum].i);
+        G_RequestEffectSound(7, ps[snum].i);
     return 1;
 }
 signed char clubframes[6][20] = {
@@ -276,7 +276,7 @@ void displayweapon(short snum)
     if (ps[snum].health <= 0)
         return;
     short const look = ps[snum].look_ang;
-    ld_render_effect_weapon_visibility(0);
+    G_UpdateWeaponVisibility(0);
     short const looking_arc = klabs(look) / 9;
     int32_t const xvel = (syncbits[snum] & SB_RUN) ? (syncangvel[snum] >> 3) : 0;
     int32_t gs = clamp<int32_t>(sector[ps[snum].cursectnum].floorshade, 0, 24);
@@ -361,7 +361,7 @@ void displayweapon(short snum)
             gs = 0;
             break;
         case 5:
-            ld_render_effect_weapon_visibility(1);
+            G_UpdateWeaponVisibility(1);
             break;
         }
         if (ps[snum].kickback_pic != 6 && ps[snum].kickback_pic != 0)
@@ -389,9 +389,9 @@ pistol_frame:
                 looking_arc + 230 - gun_pos - (ps[snum].horiz >> 4), 1160, gs, 3);
         else if (ps[snum].kickback_pic < 15) {
             if (ps[snum].kickback_pic == 10)
-                ld_render_effect_sound_request(34, ps[snum].i);
+                G_RequestEffectSound(34, ps[snum].i);
             if (ps[snum].kickback_pic == 13)
-                ld_render_effect_sound_request(33, ps[snum].i);
+                G_RequestEffectSound(33, ps[snum].i);
             myos((syncangvel[snum] >> 3) + 240 - 8 * ps[snum].kickback_pic - (ps[snum].look_ang >> 1),
                 looking_arc + 130 - gun_pos - (ps[snum].horiz >> 4) + 16 * ps[snum].kickback_pic, 1162, gs, 3);
             myos((syncangvel[snum] >> 3) + 220 - (ps[snum].look_ang >> 1),
@@ -468,7 +468,7 @@ draw_overlay:
 /* Sample the MACT controls at the live simulation boundary. */
 void getinput(short snum)
 {
-    ld_input_sample(snum);
+    I_SampleInput(snum);
 }
 
 /* Air and scuba handling for player snum in underwater (lotag 2) sectors. */
@@ -486,16 +486,16 @@ void update_air(short snum)
                 ps[snum].health--;
             else
                 ps[snum].health = 0;
-            ld_fx_set_volume(ud.sound_volume);
+            S_SetFXVolume(ud.sound_volume);
         } else {
-            ld_fx_set_volume(ud.sound_volume - 32);
+            S_SetFXVolume(ud.sound_volume - 32);
             if (--ps[snum].airleft < 1) {
                 ps[snum].scuba_on = 0;
                 ps[snum].airleft = 1728;
             }
         }
     } else {
-        ld_fx_set_volume(ud.sound_volume);
+        S_SetFXVolume(ud.sound_volume);
         if (ps[snum].scuba_on == 0)
             ps[snum].airleft = 1728;
     }
@@ -509,12 +509,12 @@ void processinput(short snum)
     int32_t wpos, eye;
     short i, psectlotag;
 
-    auto const mouseView = ld_input_take_mouse_view(snum);
+    auto const mouseView = I_TakeMouseView(snum);
     auto &mouseRemainder = mouseViewRemainder[snum];
     // Keep the keyboard look model until the mouse actually takes over
     // pitch. This also covers live replays of the original digital commands.
     bool &aiming = mousePitchActive[snum];
-    aiming = ld_input_mouse_aiming() && (aiming || mouseView.q16horz != 0);
+    aiming = I_MouseAiming() && (aiming || mouseView.q16horz != 0);
 
     if (ps[snum].health <= 0) {
         if ((sector[ps[snum].cursectnum].lotag & 0x7FFF) == 2) {
@@ -805,7 +805,7 @@ domove:
         mouseRemainder.q16horz = 0;
     if (mouseView.q16horz) {
         // As in Duke and Exhumed, add the mouse delta in angular space.
-        fix16_t const q16horiz = ld_player_preview_pitch(snum, mouseView.q16horz);
+        fix16_t const q16horiz = P_PreviewPitch(snum, mouseView.q16horz);
         ps[snum].horiz = fix16_to_int(q16horiz);
         mouseRemainder.q16horz = q16horiz - fix16_from_int(ps[snum].horiz);
     }

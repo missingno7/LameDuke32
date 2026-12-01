@@ -51,7 +51,7 @@ constexpr int continuation = 40;
 void require(bool condition, const char *message)
 {
     if (!condition)
-        ld_fatal(message);
+        FatalError(message);
 }
 
 void step(unsigned tick)
@@ -68,9 +68,9 @@ void step(unsigned tick)
     if (tick == 10 || tick == 33)
         input[4] |= SB_JUMP;
     totalclock += input[3];
-    ld_view_set_ui(ld_view_player_hud);
-    ld_view_logical_frame(0);
-    ld_game_simulate_step(input);
+    G_SetViewHud(G_DrawPlayerHud);
+    G_RunLogicalView(0);
+    G_SimulateReplayStep(input);
 }
 
 void startFixture()
@@ -80,15 +80,15 @@ void startFixture()
     auto const sectorId = ps[0].cursectnum;
     int const row = EGS(sectorId, ps[0].posx+256, ps[0].posy, ps[0].posz,
                         0, 1820, 0, 16, 16, 0, 0, 0, -1, STAT_ACTOR);
-    require(row >= 0 && ld_actor_cell_type(row, 4)->kind == LD_CON_SCRIPT_REFERENCE,
+    require(row >= 0 && A_GetCellType(row, 4)->kind == LD_CON_SCRIPT_REFERENCE,
             "Expected an active CON reference");
-    require(setanimation(sectorId, ld_sector_ref(sectorId, LD_WORLD_CEILING_Z),
+    require(setanimation(sectorId, World_SectorRef(sectorId, LD_WORLD_CEILING_Z),
                          sector[sectorId].ceilingz-8192, 7) >= 0, "Expected a moving sector");
 }
 
 void snapshot(const char *label, unsigned tick)
 {
-    require(ld_savegame_write(7), ld_savegame_error());
+    require(G_SaveGame(7), saveGameError());
     char name[64];
     Bsnprintf(name, sizeof(name), "/%s-%03u.lds", label, tick);
     std::string const profile = CONFIG_UserDirectory();
@@ -98,16 +98,16 @@ void snapshot(const char *label, unsigned tick)
 
 void checkCheckpoint()
 {
-    ld_sound_snapshot sound{};
-    ld_sound_capture(&sound);
+    SoundSnapshot sound{};
+    S_CaptureVoices(&sound);
     bool subway = false;
     for (auto const &voice : sound.active)
         subway |= voice.sound == 32 && voice.remaining == LD_SOUND_LOOP;
     require(subway && sound.latest[32].num > 0, "Expected a live logical subway voice");
-    require(animatecnt > 0 && ld_animation_target(0).object == LD_WORLD_SECTOR,
+    require(animatecnt > 0 && G_GetAnimationTarget(0).object == LD_WORLD_SECTOR,
             "Expected the checkpoint animation");
-    require(ld_con_instruction != LD_CON_NULL && lockclock > 0, "Expected an advanced game");
-    require(ps[0].music == ld_environment_music(7) && user_quote_source == LD_QUOTE_TYPED_MESSAGE,
+    require(conInstruction != LD_CON_NULL && lockclock > 0, "Expected an advanced game");
+    require(ps[0].music == S_EnvironmentMusicId(7) && user_quote_source == LD_QUOTE_TYPED_MESSAGE,
             "Expected the checkpoint song and quote IDs");
 }
 
@@ -135,10 +135,10 @@ void runDetachedFixture(bool writing)
     }
     else
     {
-        ld_savegame_metadata metadata{};
-        require(ld_savegame_slot_metadata(0, &metadata) == LD_SLOT_VALID, "Detached tracer slot is invalid");
+        SaveGameMetadata metadata{};
+        require(G_GetSaveSlotMetadata(0, &metadata) == LD_SLOT_VALID, "Detached tracer slot is invalid");
         loadplayer(0);
-        require(!*ld_savegame_error(), ld_savegame_error());
+        require(!*saveGameError(), saveGameError());
     }
 
     int const head = headspritesect_19941230(-1);
@@ -157,18 +157,18 @@ void runDetachedFixture(bool writing)
     if (writing)
     {
         saveplayer(0);
-        require(!*ld_savegame_error(), ld_savegame_error());
+        require(!*saveGameError(), saveGameError());
     }
     for (unsigned slot = LD_SAVEGAME_QUICK; slot <= LD_SAVEGAME_AUTO; ++slot)
     {
-        require(writing ? ld_savegame_write(slot) : ld_savegame_read(slot), ld_savegame_error());
+        require(writing ? G_SaveGame(slot) : G_LoadGame(slot), saveGameError());
         require(canonicalStep(slot - LD_SAVEGAME_QUICK + 1, input), "Cannot verify a dedicated save slot");
     }
     if (!writing)
     {
         // Exercise the first update after a load without a preceding trace projection.
         loadplayer(0);
-        require(!*ld_savegame_error(), ld_savegame_error());
+        require(!*saveGameError(), saveGameError());
     }
     moveexplosions();
     require(headspritesect_19941230(-1) == -1 && sprite[head].sectnum == MAXSECTORS &&
@@ -183,9 +183,9 @@ int runAudioFixture(bool expectDevice)
     S_Startup();
     startFixture();
     xyzsound(32, ps[0].i, ps[0].posx + 1024, ps[0].posy - 512, ps[0].posz);
-    require(bool(ld_fx_device_active()) == expectDevice, "Unexpected PCM availability");
-    ld_sound_snapshot sound{};
-    ld_sound_capture(&sound);
+    require(bool(S_FXDeviceActive()) == expectDevice, "Unexpected PCM availability");
+    SoundSnapshot sound{};
+    S_CaptureVoices(&sound);
     require(sound.active[0].sound == 32 && sound.active[0].remaining == LD_SOUND_LOOP,
             "The logical loop must start regardless of PCM availability");
     snapshot("before", 0);
@@ -201,14 +201,14 @@ int runAudioFixture(bool expectDevice)
     gSetup.effectsVolume = gSetup.musicVolume = 0;
     S_ApplyVolume();
     S_Restart();
-    require(bool(ld_fx_device_active()) == expectDevice, "PCM availability changed unexpectedly");
+    require(bool(S_FXDeviceActive()) == expectDevice, "PCM availability changed unexpectedly");
     if (expectDevice)
         require(playingEffect(), "The restarted mixer did not mirror the logical loop");
     snapshot("after", 0);
 
     gSetup.effects = gSetup.music = 0;
     S_Poll();
-    require(!ld_fx_device_active() && !ld_music_device_active(), "Disabling audio left a device open");
+    require(!S_FXDeviceActive() && !S_MusicDeviceActive(), "Disabling audio left a device open");
     snapshot("disabled", 0);
     S_Shutdown();
     engineUnInit();
@@ -221,7 +221,7 @@ int runSaveFixture(int argc, char const *const *argv)
     require(CONFIG_SetUserDirectory(argv[2]), "Cannot resolve the profile");
     const char *operation = argv[3];
     bool const audio = !strcmp(operation, "audio") || !strcmp(operation, "audio-unavailable");
-    require(ld_platform_init(argv[1], CONFIG_UserDirectory(), !audio) == 0, "Cannot initialize profile");
+    require(G_InitPlatform(argv[1], CONFIG_UserDirectory(), !audio) == 0, "Cannot initialize profile");
     SDL_SetHintWithPriority(SDL_HINT_VIDEODRIVER, "dummy", SDL_HINT_OVERRIDE);
     if (audio)
     {
@@ -230,7 +230,7 @@ int runSaveFixture(int argc, char const *const *argv)
     }
     require(initializeContent(argv[1], CONFIG_UserDirectory()), "Cannot initialize Build content");
     require(videoSetGameMode(0, 640, 480, 8, 1) == 0, "Cannot initialize dummy video");
-    require(ld_game_init() == 0, "Cannot initialize LameDuke");
+    require(G_Init() == 0, "Cannot initialize LameDuke");
     ud.debug = 1;
     if (audio)
         return runAudioFixture(!strcmp(operation, "audio"));
@@ -248,23 +248,23 @@ int runSaveFixture(int argc, char const *const *argv)
         for (int tick = 0; tick < checkpoint; ++tick)
             step(tick);
         xyzsound(32, ps[0].i, ps[0].posx, ps[0].posy, ps[0].posz);
-        ps[0].music = ld_environment_music(7);
+        ps[0].music = S_EnvironmentMusicId(7);
         user_quote_source = LD_QUOTE_TYPED_MESSAGE;
         user_quote_time = 16;
         memcpy(typemessage, "checkpoint", sizeof("checkpoint"));
         typemessageleng = sizeof("checkpoint") - 1;
         ps[0].gm |= MODE_MENU;
         saveplayer(0);
-        require(!*ld_savegame_error(), ld_savegame_error());
+        require(!*saveGameError(), saveGameError());
         saveplayer(0);
-        require(!*ld_savegame_error(), "Could not atomically replace slot zero");
+        require(!*saveGameError(), "Could not atomically replace slot zero");
         ps[0].gm &= ~MODE_MENU;
     }
     else if (!strcmp(operation, "load"))
     {
         require(numsectors == 0, "The reader should start without a loaded level");
         loadplayer(0);
-        require(!*ld_savegame_error(), ld_savegame_error());
+        require(!*saveGameError(), saveGameError());
     }
     else
     {
@@ -274,7 +274,7 @@ int runSaveFixture(int argc, char const *const *argv)
         ps[0].gm |= MODE_MENU;
         current_menu = 138;
         snapshot("before", 0);
-        require(!ld_savegame_read(0) && strstr(ld_savegame_error(), argv[4]), ld_savegame_error());
+        require(!G_LoadGame(0) && strstr(saveGameError(), argv[4]), saveGameError());
         require(ps[0].gm == (MODE_GAME | MODE_MENU) && current_menu == 138, "Rejected load closed the menu");
         snapshot("after", 0);
         engineUnInit();

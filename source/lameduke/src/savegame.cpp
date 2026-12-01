@@ -44,13 +44,13 @@ static const uint8_t save_magic[8] = {'L','D','S','A','V','E',0,0};
 #define RNG_FIELDS(F) \
     F(s32, int32_t, randomseed) F(u8, char, parallaxtype)
 #define SESSION_FIELDS(F) \
-    F(u32, uint32_t, ld_libc_rand_state) F(s16, short, randomstash) \
+    F(u32, uint32_t, legacyRandState) F(s16, short, randomstash) \
     F(s32, int32_t, lockclock) F(s32, int32_t, totalclock) F(s32, int32_t, totalclocklock) \
-    F(u32, ld_con_ref, ld_con_instruction) F(u8, char, killit_flag) \
+    F(u32, ConRef, conInstruction) F(u8, char, killit_flag) \
     F(s16, short, cached_cansee) F(s16, short, hit_sprite) \
     F(s16, short, neartagsprite) F(s16, short, neartagsector) F(s16, short, neartagwall) \
     F(s32, int32_t, neartaghitdist) F(s16, short, camsprite) F(s16, short, screenpeek) \
-    F(u32, ld_quote_source, user_quote_source) F(s16, short, user_quote_time) \
+    F(u32, QuoteSource, user_quote_source) F(s16, short, user_quote_time) \
     F(s16, short, hudpulse) F(u8, unsigned char, synctics) F(u8, unsigned char, typemessageleng) \
     F(s32, int32_t, vel) F(s32, int32_t, svel) F(s32, int32_t, angvel) \
     F(s32, int32_t, lavanumdrops) F(s32, int32_t, lavanumframes)
@@ -72,8 +72,8 @@ static const uint8_t save_magic[8] = {'L','D','S','A','V','E',0,0};
     F(s32, int32_t, lavadropx, LAVA_DROPS) F(s32, int32_t, lavadropy, LAVA_DROPS) \
     F(s32, int32_t, lavadropsiz, LAVA_DROPS)
 
-struct saved_cell { int32_t bits; ld_con_value type; };
-struct saved_animation { ld_world_ref target; int16_t sector; int32_t goal, velocity; };
+struct saved_cell { int32_t bits; ConValue type; };
+struct saved_animation { WorldRef target; int16_t sector; int32_t goal, velocity; };
 struct snapshot {
 #define STAGE_FIELD(wire, type, name) type name;
 #define STAGE_ARRAY(wire, type, name, count) type name[count];
@@ -90,7 +90,7 @@ struct snapshot {
     int16_t detachedSpriteHead; // Derived from the saved sector numbers and links.
     int16_t paused, camera;
     uint8_t effect_tiles; /* Pending visibility effects for lava, mirror and water. */
-    struct ld_sound_snapshot sound;
+    struct SoundSnapshot sound;
     v5_sectortype sectors[LD_MAXSECTORS];
     v5_walltype walls[LD_MAXWALLS];
     v5_spritetype sprites[LD_MAXSPRITES];
@@ -103,7 +103,7 @@ struct snapshot {
 
 static char error_text[120];
 int32_t cl_autosave = 1;
-const char *ld_savegame_error(void) { return error_text; }
+const char *saveGameError(void) { return error_text; }
 
 static int reject(const char *message)
 {
@@ -119,7 +119,7 @@ static int bad_index(const char *message, unsigned index)
 
 static uint32_t read32(const uint8_t *p)
 {
-    return ld_v5_read_u16(p) | ((uint32_t)ld_v5_read_u16(p+2) << 16);
+    return V5_ReadU16(p) | ((uint32_t)V5_ReadU16(p+2) << 16);
 }
 
 static uint64_t read64(const uint8_t *p)
@@ -129,8 +129,8 @@ static uint64_t read64(const uint8_t *p)
 
 static void write32(uint8_t *p, uint32_t value)
 {
-    ld_v5_write_u16(p, (uint16_t)value);
-    ld_v5_write_u16(p+2, (uint16_t)(value >> 16));
+    V5_WriteU16(p, (uint16_t)value);
+    V5_WriteU16(p+2, (uint16_t)(value >> 16));
 }
 
 static void write64(uint8_t *p, uint64_t value)
@@ -171,17 +171,17 @@ static uint32_t wire_actor_bits(struct saved_cell cell)
 
 static int con_identity(uint64_t *identity)
 {
-    const ld_con_metadata *metadata = ld_con_compiled_metadata();
+    const ConMetadata *metadata = CON_GetCompiledMetadata();
     uint64_t hash = FNV_START;
     uint8_t wire[12];
     for (unsigned i = 0; i < LD_CON_SCRIPT_WORDS; ++i) {
-        const ld_con_value type = metadata->words[i];
-        ld_con_value observation;
-        int result = ld_con_observe_script_word(i, &observation);
+        const ConValue type = metadata->words[i];
+        ConValue observation;
+        int result = CON_ObserveScriptWord(i, &observation);
         if (result == LD_CON_OBSERVATION_INVALID)
             return bad_index("Inconsistent compiled CON word", i);
         if (result == LD_CON_OBSERVATION_ADDRESS_EXPRESSION &&
-            ld_con_reference_base() != LD_CON_HISTORICAL_SCRIPT_BASE)
+            CON_ReferenceBase() != LD_CON_HISTORICAL_SCRIPT_BASE)
             return reject("Save CON address expression needs fixed projection");
         write32(wire, wire_actor_bits((struct saved_cell){script[i], type}));
         write32(wire+4, type.kind);
@@ -189,7 +189,7 @@ static int con_identity(uint64_t *identity)
         hash = hash_bytes(hash, wire, sizeof(wire));
     }
     for (unsigned i = 0; i < LD_CON_ACTOR_TILES; ++i) {
-        write32(wire, ld_con_actor_roots[i]);
+        write32(wire, conActorRoots[i]);
         hash = hash_bytes(hash, wire, 4);
     }
     hash = hash_bytes(hash, music_fn, sizeof(music_fn));
@@ -267,10 +267,10 @@ static int16_t io_s16(struct codec *io, int16_t value)
     uint8_t *p = take(io, 2);
     if (!p) return 0;
     if (!io->reading) {
-        ld_v5_write_u16(p, (uint16_t)value);
+        V5_WriteU16(p, (uint16_t)value);
         return value;
     }
-    uint16_t bits = ld_v5_read_u16(p);
+    uint16_t bits = V5_ReadU16(p);
     return bits <= INT16_MAX ? bits : -1 - (UINT16_MAX - bits);
 }
 
@@ -317,7 +317,7 @@ static void io_player(struct codec *io, struct player_struct *p)
 #undef P
 }
 
-static void io_sound(struct codec *io, struct ld_sound_snapshot *sound)
+static void io_sound(struct codec *io, struct SoundSnapshot *sound)
 {
     sound->toggle = io_u8(io, sound->toggle);
     sound->last_handle = io_s32(io, sound->last_handle);
@@ -331,7 +331,7 @@ static void io_sound(struct codec *io, struct ld_sound_snapshot *sound)
         voice->num = io_u8(io, voice->num);
     }
     for (unsigned i = 0; i < LD_SOUND_VOICE_LIMIT; ++i) {
-        struct ld_logical_voice *voice = &sound->active[i];
+        struct LogicalVoice *voice = &sound->active[i];
         voice->handle = io_s32(io, voice->handle);
         voice->remaining = io_u32(io, voice->remaining);
         voice->sound = io_u8(io, voice->sound);
@@ -364,13 +364,13 @@ static void io_snapshot(struct codec *io, struct snapshot *s)
     for (unsigned j = 0; j < (count); ++j) { \
         uint8_t *p = take(io, (size)); \
         if (!p) return; \
-        if (io->reading) ld_v5_decode_##codec(&s->member[j], p); \
-        else ld_v5_encode_##codec(p, &s->member[j]); \
+        if (io->reading) V5_Decode##codec(&s->member[j], p); \
+        else V5_Encode##codec(p, &s->member[j]); \
     }
-    RECORDS(sector, sectors, LD_MAXSECTORS, LD_V5_SECTOR_BYTES)
-    RECORDS(wall, walls, LD_MAXWALLS, LD_V5_WALL_BYTES)
-    RECORDS(sprite, sprites, LD_MAXSPRITES, LD_V5_SPRITE_BYTES)
-    RECORDS(extra, extras, MAXEXTRAS, LD_V5_EXTRA_BYTES)
+    RECORDS(Sector, sectors, LD_MAXSECTORS, LD_V5_SECTOR_BYTES)
+    RECORDS(Wall, walls, LD_MAXWALLS, LD_V5_WALL_BYTES)
+    RECORDS(Sprite, sprites, LD_MAXSPRITES, LD_V5_SPRITE_BYTES)
+    RECORDS(Extra, extras, MAXEXTRAS, LD_V5_EXTRA_BYTES)
 #undef RECORDS
 
     for (unsigned j = 0; j < PLAYER_ROWS; ++j)
@@ -511,7 +511,7 @@ static int validate_snapshot(struct snapshot *s)
 {
     if (!validate_world(s) || !validate_player(s))
         return 0;
-    if (!ld_sound_validate(&s->sound))
+    if (!S_ValidateVoices(&s->sound))
         return reject("Invalid save logical sound state");
 
     if (s->numanimwalls < 0 || s->numanimwalls > ANIMWALLS ||
@@ -521,22 +521,22 @@ static int validate_snapshot(struct snapshot *s)
         if (!in_range(s->animwalls[i].wallnum, s->numwalls))
             return bad_index("Invalid save animated wall reference at slot", i);
 
-    ld_world_view world = {sector, LD_MAXSECTORS, wall, LD_MAXWALLS, sprite, LD_MAXSPRITES};
+    WorldView world = {sector, LD_MAXSECTORS, wall, LD_MAXWALLS, sprite, LD_MAXSPRITES};
     for (int i = 0; i < s->animatecnt; ++i) {
         const struct saved_animation *a = &s->animations[i];
         if (!in_range(a->sector, s->numsectors) || a->target.object == LD_WORLD_NULL ||
-            !ld_world_ref_valid(&world, a->target))
+            !World_RefValid(&world, a->target))
             return bad_index("Invalid save animation reference at slot", i);
         for (int j = 0; j < i; ++j)
-            if (ld_world_ref_equal(a->target, s->animations[j].target))
+            if (World_RefEqual(a->target, s->animations[j].target))
                 return bad_index("Duplicate save animation target at slot", i);
     }
 
     for (unsigned row = 0; row < LD_ACTOR_ROWS; ++row)
         for (unsigned col = 0; col < LD_ACTOR_CELLS; ++col) {
             const struct saved_cell *cell = &s->actors[row][col];
-            ld_con_value ignored;
-            int result = ld_con_observe(cell->type, (uint32_t)cell->bits,
+            ConValue ignored;
+            int result = CON_ObserveValue(cell->type, (uint32_t)cell->bits,
                                         LD_CON_HISTORICAL_SCRIPT_BASE, 4, &ignored);
             if (result == LD_CON_OBSERVATION_INVALID ||
                 (cell->type.kind == LD_CON_SCRIPT_REFERENCE && cell->type.value >= LD_CON_SCRIPT_WORDS)) {
@@ -544,11 +544,11 @@ static int validate_snapshot(struct snapshot *s)
                 return 0;
             }
             if (result == LD_CON_OBSERVATION_ADDRESS_EXPRESSION &&
-                ld_con_reference_base() != LD_CON_HISTORICAL_SCRIPT_BASE)
+                CON_ReferenceBase() != LD_CON_HISTORICAL_SCRIPT_BASE)
                 return reject("Save actor address expression needs fixed CON projection");
         }
 
-    if ((s->ld_con_instruction && !ld_con_ref_fits(s->ld_con_instruction, 0)) ||
+    if ((s->conInstruction && !CON_ReferenceFits(s->conInstruction, 0)) ||
         !optional_index(s->hit_sprite, LD_MAXSPRITES))
         return reject("Invalid save CON interpreter reference");
     if (!optional_index(s->neartagsprite, LD_MAXSPRITES) ||
@@ -588,11 +588,11 @@ static void captureWorld(snapshot *s)
     memcpy(s->prevspritestat, prevspritestat, sizeof(s->prevspritestat));
     memcpy(s->nextspritestat, nextspritestat, sizeof(s->nextspritestat));
     for (int i = 0; i < LD_MAXSECTORS; ++i)
-        ld_v5_decode_sector(&s->sectors[i], sectors.data() + i*LD_V5_SECTOR_BYTES);
+        V5_DecodeSector(&s->sectors[i], sectors.data() + i*LD_V5_SECTOR_BYTES);
     for (int i = 0; i < LD_MAXWALLS; ++i)
-        ld_v5_decode_wall(&s->walls[i], walls.data() + i*LD_V5_WALL_BYTES);
+        V5_DecodeWall(&s->walls[i], walls.data() + i*LD_V5_WALL_BYTES);
     for (int i = 0; i < LD_MAXSPRITES; ++i)
-        ld_v5_decode_sprite(&s->sprites[i], sprites.data() + i*LD_V5_SPRITE_BYTES);
+        V5_DecodeSprite(&s->sprites[i], sprites.data() + i*LD_V5_SPRITE_BYTES);
 }
 
 static void installWorld(const snapshot *s)
@@ -671,7 +671,7 @@ static int capture(struct snapshot *s)
 #undef CAPTURE_ARRAY
     s->paused = ud.gamepaused;
     s->camera = ud.camerasprite;
-    ld_sound_capture(&s->sound);
+    S_CaptureVoices(&s->sound);
     s->effect_tiles = ((gotpic[49/8] & 2) != 0) |
                       (((gotpic[570/8] & 4) != 0) << 1) |
                       (((gotpic[572/8] & 16) != 0) << 2);
@@ -684,15 +684,15 @@ static int capture(struct snapshot *s)
     if (s->animatecnt < 0 || s->animatecnt >= LD_ANIMATION_CAPACITY)
         return reject("Invalid save animation count");
     for (int i = 0; i < s->animatecnt; ++i)
-        s->animations[i] = (struct saved_animation){ld_animation_target(i), animatesect[i],
+        s->animations[i] = (struct saved_animation){G_GetAnimationTarget(i), animatesect[i],
                                                    animategoal[i], animatevel[i]};
     for (unsigned row = 0; row < LD_ACTOR_ROWS; ++row)
         for (unsigned col = 0; col < LD_ACTOR_CELLS; ++col) {
             struct saved_cell *cell = &s->actors[row][col];
-            ld_actor_export_cell(row, col, &cell->type, &cell->bits);
+            A_ExportCell(row, col, &cell->type, &cell->bits);
             if (cell->type.kind == LD_CON_SCRIPT_REFERENCE) {
                 if (cell->type.value >= LD_CON_SCRIPT_WORDS ||
-                    (uint32_t)cell->bits != ld_con_reference_bits(cell->type.value))
+                    (uint32_t)cell->bits != CON_ReferenceBits(cell->type.value))
                     return reject("Inconsistent live CON actor reference");
                 cell->bits = (int32_t)wire_actor_bits(*cell);
             }
@@ -733,15 +733,15 @@ static void install(const struct snapshot *s)
             const struct saved_cell *cell = &s->actors[row][col];
             int32_t bits = cell->bits;
             if (cell->type.kind == LD_CON_SCRIPT_REFERENCE)
-                bits = (int32_t)ld_con_reference_bits(cell->type.value);
-            if (!ld_actor_import_cell(row, col, cell->type, bits))
-                ld_fatal("validated actor cell failed to install");
+                bits = (int32_t)CON_ReferenceBits(cell->type.value);
+            if (!A_ImportCell(row, col, cell->type, bits))
+                FatalError("validated actor cell failed to install");
         }
     animatecnt = 0;
     for (int i = 0; i < s->animatecnt; ++i) {
         const struct saved_animation *a = &s->animations[i];
         if (setanimation(a->sector, a->target, a->goal, a->velocity) != i)
-            ld_fatal("validated animation slot failed to install");
+            FatalError("validated animation slot failed to install");
     }
 
     memset(gotpic, 0, sizeof(gotpic));
@@ -759,9 +759,9 @@ static void install(const struct snapshot *s)
         setgamemode();
         vscrn(0);
     }
-    ld_sound_restore(&s->sound);
-    ld_game_reset_restored_view();
-    ld_restart_level_music();
+    S_RestoreVoices(&s->sound);
+    G_ResetRestoredView();
+    S_RestartLevelMusic();
 }
 
 static void slot_filename(char name[13], unsigned slot, const char *extension)
@@ -777,7 +777,7 @@ static int write_slot(const char *name, const uint8_t *data, size_t length)
     int fd = -1;
     for (unsigned attempt = 0; attempt < 256; ++attempt) {
         snprintf(temp, sizeof(temp), "%s.%" PRIu32 ".%u.tmp", name, processId(), attempt);
-        fd = ld_open(temp, O_WRONLY | O_CREAT | O_EXCL | O_BINARY, S_IREAD | S_IWRITE);
+        fd = openContent(temp, O_WRONLY | O_CREAT | O_EXCL | O_BINARY, S_IREAD | S_IWRITE);
         if (fd >= 0 || errno != EEXIST)
             break;
     }
@@ -798,14 +798,14 @@ static int write_slot(const char *name, const uint8_t *data, size_t length)
 #endif
     if (!pathsOkay) {
         close(fd);
-        ld_unlink(temp);
+        removeUserFile(temp);
         return reject("Cannot resolve temporary save path");
     }
 
     FILE *file = fdopen(fd, "wb");
     if (!file) {
         close(fd);
-        ld_unlink(temp);
+        removeUserFile(temp);
         return reject("Cannot open temporary save stream");
     }
     bool const written = fwrite(data, 1, length, file) == length && fflush(file) == 0 &&
@@ -815,22 +815,22 @@ static int write_slot(const char *name, const uint8_t *data, size_t length)
                          fsync(fd) == 0;
 #endif
     if (fclose(file) || !written) {
-        ld_unlink(temp);
+        removeUserFile(temp);
         return reject("Cannot write complete temporary save");
     }
     if (!publishFile(source, destination, true)) {
-        ld_unlink(temp);
+        removeUserFile(temp);
         return reject("Cannot replace save slot in user directory");
     }
     return 1;
 }
 
-int ld_savegame_write(unsigned slot)
+int G_SaveGame(unsigned slot)
 {
-    return ld_savegame_write_preview(slot, nullptr);
+    return G_SaveGamePreview(slot, nullptr);
 }
 
-int ld_savegame_write_preview(unsigned slot, const uint8_t *thumbnail)
+int G_SaveGamePreview(unsigned slot, const uint8_t *thumbnail)
 {
     error_text[0] = 0;
     if (!*CONFIG_UserDirectory())
@@ -854,7 +854,7 @@ int ld_savegame_write_preview(unsigned slot, const uint8_t *thumbnail)
             uint8_t *const preview = io.next + 1;
             if (thumbnail)
                 memcpy(preview, thumbnail, LD_SAVE_THUMB_BYTES);
-            bool const hasThumbnail = thumbnail || (slot != LD_SAVEGAME_AUTO && ld_view_capture_thumbnail(preview));
+            bool const hasThumbnail = thumbnail || (slot != LD_SAVEGAME_AUTO && G_CaptureThumbnail(preview));
             *io.next = hasThumbnail;
             length += 1 + (hasThumbnail ? LD_SAVE_THUMB_BYTES : 0);
             memcpy(bytes, save_magic, sizeof(save_magic));
@@ -874,7 +874,7 @@ int ld_savegame_write_preview(unsigned slot, const uint8_t *thumbnail)
     return success;
 }
 
-static int read_slot(FILE *file, struct snapshot *state, ld_savegame_metadata *metadata = nullptr,
+static int read_slot(FILE *file, struct snapshot *state, SaveGameMetadata *metadata = nullptr,
                      uint8_t *thumbnail = nullptr)
 {
     uint8_t header[SAVE_HEADER_BYTES];
@@ -939,7 +939,7 @@ static int read_slot(FILE *file, struct snapshot *state, ld_savegame_metadata *m
     return success;
 }
 
-ld_savegame_slot_status ld_savegame_slot_metadata(unsigned slot, ld_savegame_metadata *metadata,
+SaveSlotStatus G_GetSaveSlotMetadata(unsigned slot, SaveGameMetadata *metadata,
                                                   uint8_t *thumbnail)
 {
     if (slot >= LD_SAVEGAME_SLOTS || !*CONFIG_UserDirectory())
@@ -971,7 +971,7 @@ ld_savegame_slot_status ld_savegame_slot_metadata(unsigned slot, ld_savegame_met
     return valid ? LD_SLOT_VALID : LD_SLOT_INVALID;
 }
 
-int ld_savegame_read(unsigned slot)
+int G_LoadGame(unsigned slot)
 {
     error_text[0] = 0;
     if (!*CONFIG_UserDirectory())

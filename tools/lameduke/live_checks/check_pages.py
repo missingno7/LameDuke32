@@ -72,7 +72,7 @@ def probe(request):
     def capture(name, draw=None):
         before = set(directory.glob("lameduke*.png"))
         if draw is not None:
-            call("lameduke::ld_view_request_screenshot")
+            call("lameduke::G_RequestScreenshot")
             draw()
         elif int(call("videoCaptureScreen", '"lameduke0000.png", 0')) != 0:
             raise RuntimeError(f"Could not capture {name}")
@@ -87,7 +87,7 @@ def probe(request):
         gdb.execute("set confirm off")
         gdb.execute("set pagination off")
         if request.get("verify_bindings"):
-            gdb.execute("tbreak lameduke::lameduke_run_game")
+            gdb.execute("tbreak lameduke::G_RunGame")
             gdb.execute("run")
             if (get("KeyboardKeys[0][0]"), get("KeyboardKeys[0][1]")) != (0x42, 0x43):
                 raise RuntimeError("The bindings changed after restart")
@@ -100,7 +100,7 @@ def probe(request):
                 raise RuntimeError("Always Run or Autosave did not persist after restart")
             (directory / "bindings-reloaded.txt").write_text("Move Forward: F8 / F9\n")
             return
-        gdb.execute("tbreak lameduke::ld_bonus_frame")
+        gdb.execute("tbreak lameduke::G_DrawBonusFrame")
         gdb.execute("run")
         resolution = tuple(request["resolution"])
         if (int(evaluate("xdim")), int(evaluate("ydim"))) != resolution:
@@ -121,11 +121,11 @@ def probe(request):
         for frame in range(16):
             put("totalclock", start + frame * 4)
             poison(40 if frame % 2 else 80)
-            capture(f"intermission-{frame:02d}", lambda: call("lameduke::ld_bonus_frame", "false"))
+            capture(f"intermission-{frame:02d}", lambda: call("lameduke::G_DrawBonusFrame", "false"))
             # At every other sample, present extra frames on the same tic.
             if frame % 2:
                 for _ in range(3):
-                    call("lameduke::ld_bonus_frame", "false")
+                    call("lameduke::G_DrawBonusFrame", "false")
             if ((get("hudpulse") - phase) & 0xffff) != (frame + 1) * 128:
                 raise RuntimeError(f"Extra presentations advanced the intermission at frame {frame}")
 
@@ -133,7 +133,7 @@ def probe(request):
         stop_at("lameduke::getinput")
         emit(44, False)
         call("handleevents")
-        if int(call("lameduke::ld_savegame_write", "0")) != 1:
+        if int(call("lameduke::G_SaveGame", "0")) != 1:
             raise RuntimeError("Could not write save slot 0 for menu display")
         save = (directory / "game0000.lds").read_bytes()
         if struct.unpack_from("<I", save, 8)[0] != 3 or save[-64005] != 1 or len(set(save[-64004:-4])) < 8:
@@ -176,7 +176,7 @@ def probe(request):
             for sample, color in enumerate((40, 80)):
                 menu_clock += 96 if sample == 0 else 4
                 def draw_menu():
-                    call("lameduke::ld_draw_live_menus", str(menu_clock))
+                    call("lameduke::M_DisplayMenus", str(menu_clock))
                     call("lameduke::nextpage")
 
                 poison(color if int(call("lameduke::Menu_Fullscreen")) else 0)
@@ -196,15 +196,15 @@ def probe(request):
             for down in (True, False):
                 emit(scan, down)
                 call("handleevents")
-                call("lameduke::ld_input_poll")
-                call("lameduke::ld_draw_live_menus", str(menu_clock))
+                call("lameduke::I_PollInput")
+                call("lameduke::M_DisplayMenus", str(menu_clock))
 
         def pointer_frame():
             call("handleevents")
             gdb.execute("set variable g_mouseInsideWindow = true")
             call("lameduke::Menu_PollWheel", "true")
-            call("lameduke::ld_input_poll")
-            call("lameduke::ld_draw_live_menus", str(menu_clock))
+            call("lameduke::I_PollInput")
+            call("lameduke::M_DisplayMenus", str(menu_clock))
 
         def move(x, y):
             mouse_event(0x400, (20, "i", x), (24, "i", y))
@@ -323,11 +323,11 @@ def probe(request):
         put("lockclock", 0)  # Keep the new-map title within its display window.
         put("ps[0].screen_size", 0)  # The first screen-size step with a status bar.
         put("ps[0].gm", 4)
-        call("lameduke::ld_view_set_ui", "&lameduke::ld_view_player_hud")
-        call("lameduke::ld_view_logical_frame", "0")
+        call("lameduke::G_SetViewHud", "&lameduke::G_DrawPlayerHud")
+        call("lameduke::G_RunLogicalView", "0")
 
         def present_world():
-            call("lameduke::ld_view_present_interpolated", "0, 65536, 0, -1, false")
+            call("lameduke::G_DrawInterpolatedView", "0, 65536, 0, -1, false")
             call("lameduke::nextpage")
 
         capture("hud-live-defaults", present_world)

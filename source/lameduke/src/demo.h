@@ -2,14 +2,14 @@
 
 namespace lameduke
 {
-void ld_demo_register_commands();
-void ld_demo_new_game();
-void ld_demo_entered_level();
-void ld_demo_before_tick();
-void ld_demo_after_tick();
-void ld_demo_end_level();
+void G_RegisterDemoCommands();
+void G_DemoNewGame();
+void G_DemoEnteredLevel();
+void G_DemoBeforeTick();
+void G_DemoAfterTick();
+void G_DemoEndLevel();
 
-unsigned ld_load_attract_demo(unsigned slot);
+unsigned G_LoadAttractDemo(unsigned slot);
 int runHeadlessReplay(int argc, const char *const *argv);
 
 void closedemowrite(void);

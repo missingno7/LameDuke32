@@ -5,33 +5,33 @@
 namespace lameduke
 {
 
-const int32_t *ld_con_actor_header(unsigned tile)
+const int32_t *CON_ActorHeader(unsigned tile)
 {
-    if (tile >= LD_CON_ACTOR_TILES || ld_con_actor_roots[tile] == LD_CON_NULL)
+    if (tile >= LD_CON_ACTOR_TILES || conActorRoots[tile] == LD_CON_NULL)
         return NULL;
-    ld_con_ref ref = ld_con_actor_roots[tile];
-    if (!ld_con_ref_fits(ref, 4))
-        ld_fatal("CON actor header is outside the script buffer");
+    ConRef ref = conActorRoots[tile];
+    if (!CON_ReferenceFits(ref, 4))
+        FatalError("CON actor header is outside the script buffer");
     return script + (ref - 1);
 }
 
-uint32_t ld_con_reference_base(void)
+uint32_t CON_ReferenceBase(void)
 {
     return LD_CON_HISTORICAL_SCRIPT_BASE;
 }
 
-uint32_t ld_con_reference_bits(uint32_t index)
+uint32_t CON_ReferenceBits(uint32_t index)
 {
     if (index > LD_CON_SCRIPT_WORDS)
-        ld_fatal("CON reference projection is outside the script buffer");
-    return ld_con_reference_base() + index * (uint32_t)sizeof(int32_t);
+        FatalError("CON reference projection is outside the script buffer");
+    return CON_ReferenceBase() + index * (uint32_t)sizeof(int32_t);
 }
 
-ld_con_value ld_con_or(ld_con_value left, uint32_t left_bits,
-                      ld_con_value right, uint32_t right_bits)
+ConValue CON_MergeValueBits(ConValue left, uint32_t left_bits,
+                      ConValue right, uint32_t right_bits)
 {
-    ld_con_value scalar = {LD_CON_SCALAR, 0};
-    ld_con_value expression = {LD_CON_ADDRESS_EXPRESSION, 0};
+    ConValue scalar = {LD_CON_SCALAR, 0};
+    ConValue expression = {LD_CON_ADDRESS_EXPRESSION, 0};
     if (left.kind == LD_CON_SCALAR && right.kind == LD_CON_SCALAR) return scalar;
     if (left.kind == LD_CON_SCALAR && left_bits == 0) return right;
     if (right.kind == LD_CON_SCALAR && right_bits == 0) return left;
@@ -40,8 +40,8 @@ ld_con_value ld_con_or(ld_con_value left, uint32_t left_bits,
     return expression;
 }
 
-int ld_con_observe(ld_con_value metadata, uint64_t raw, uint64_t base,
-                   uint32_t word_bytes, ld_con_value *out)
+int CON_ObserveValue(ConValue metadata, uint64_t raw, uint64_t base,
+                   uint32_t word_bytes, ConValue *out)
 {
     if (!out) return LD_CON_OBSERVATION_INVALID;
     if (metadata.kind == LD_CON_SCALAR || metadata.kind == LD_CON_ADDRESS_EXPRESSION) {

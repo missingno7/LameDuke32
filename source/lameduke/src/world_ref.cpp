@@ -1,25 +1,23 @@
-#include "engine_1994.h"
-
-#include "v5_io.h"
 #include "world_ref.h"
+#include "engine_1994.h"
 
 namespace lameduke
 {
 
-ld_world_ref ld_sector_ref(int32_t index, uint32_t field)
-{ ld_world_ref ref={LD_WORLD_SECTOR,(uint32_t)index,field}; return ref; }
-ld_world_ref ld_wall_ref(int32_t index, uint32_t field)
+WorldRef World_SectorRef(int32_t index, uint32_t field)
+{ WorldRef ref={LD_WORLD_SECTOR,(uint32_t)index,field}; return ref; }
+WorldRef World_WallRef(int32_t index, uint32_t field)
 {
-    ld_world_ref ref={LD_WORLD_WALL,(uint32_t)index,field};
+    WorldRef ref={LD_WORLD_WALL,(uint32_t)index,field};
     if (index == -1) { ref.object=LD_WORLD_LEGACY_WALL_TAIL; ref.index=0; }
     return ref;
 }
-ld_world_ref ld_sprite_ref(int32_t index, uint32_t field)
-{ ld_world_ref ref={LD_WORLD_SPRITE,(uint32_t)index,field}; return ref; }
-int ld_world_ref_equal(ld_world_ref left, ld_world_ref right)
+WorldRef World_SpriteRef(int32_t index, uint32_t field)
+{ WorldRef ref={LD_WORLD_SPRITE,(uint32_t)index,field}; return ref; }
+int World_RefEqual(WorldRef left, WorldRef right)
 { return left.object==right.object && left.index==right.index && left.field==right.field; }
 
-static uint8_t *field_address(const ld_world_view *world, ld_world_ref ref)
+static uint8_t *field_address(const WorldView *world, WorldRef ref)
 {
     if (!world) return NULL;
     switch (ref.object) {
@@ -42,18 +40,18 @@ static uint8_t *field_address(const ld_world_view *world, ld_world_ref ref)
     }
     return NULL;
 }
-static int legacy_tail(const ld_world_view *world, ld_world_ref ref)
+static int legacy_tail(const WorldView *world, WorldRef ref)
 {
     return world && world->sectors && world->sector_capacity &&
         ref.object==LD_WORLD_LEGACY_WALL_TAIL && !ref.index &&
         (ref.field==LD_WORLD_X || ref.field==LD_WORLD_Y);
 }
-static int null_ref(ld_world_ref ref)
+static int null_ref(WorldRef ref)
 { return ref.object==LD_WORLD_NULL && !ref.index && !ref.field; }
-int ld_world_ref_valid(const ld_world_view *world, ld_world_ref ref)
+int World_RefValid(const WorldView *world, WorldRef ref)
 { return null_ref(ref) || legacy_tail(world,ref) || field_address(world,ref)!=NULL; }
 
-int ld_world_ref_read(const ld_world_view *world, ld_world_ref ref, int32_t *out)
+int World_ReadField(const WorldView *world, WorldRef ref, int32_t *out)
 {
     if (!out) return 0;
     uint8_t *address=field_address(world,ref);
@@ -62,7 +60,7 @@ int ld_world_ref_read(const ld_world_view *world, ld_world_ref ref, int32_t *out
     *out = legacyWallTailRead(ref.field);
     return 1;
 }
-int ld_world_ref_write(const ld_world_view *world, ld_world_ref ref, int32_t value)
+int World_WriteField(const WorldView *world, WorldRef ref, int32_t value)
 {
     uint8_t *address=field_address(world,ref);
     if (address) { memcpy(address,&value,sizeof(value)); return 1; }
@@ -70,7 +68,7 @@ int ld_world_ref_write(const ld_world_view *world, ld_world_ref ref, int32_t val
     legacyWallTailWrite(ref.field, value);
     return 1;
 }
-int ld_world_ref_legacy_address(const ld_world_view *world, ld_world_ref ref, uintptr_t *out)
+int World_LegacyAddress(const WorldView *world, WorldRef ref, uintptr_t *out)
 {
     if (!out) return 0;
     if (null_ref(ref)) { *out=0; return 1; }

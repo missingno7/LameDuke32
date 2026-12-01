@@ -19,12 +19,12 @@ typedef struct animwalltype animwalltype;
 
 enum { LD_ANIMATION_CAPACITY=512 };
 void doanimations(int32_t tics);
-int32_t getanimationgoal(ld_world_ref target);
-int32_t setanimation(int16_t sector, ld_world_ref target, int32_t goal, int32_t velocity);
-ld_world_ref ld_animation_target(unsigned index);
-int ld_animation_validate(unsigned *bad_slot);
+int32_t getanimationgoal(WorldRef target);
+int32_t setanimation(int16_t sector, WorldRef target, int32_t goal, int32_t velocity);
+WorldRef G_GetAnimationTarget(unsigned index);
+int G_ValidateAnimations(unsigned *bad_slot);
 /* Original LDV0001 observable pointer words, including inactive slots. */
-int ld_animation_legacy_words(uint32_t words[LD_ANIMATION_CAPACITY], unsigned *bad_slot);
+int G_ExportLegacyAnimationWords(uint32_t words[LD_ANIMATION_CAPACITY], unsigned *bad_slot);
 
 void activatewarpelevators(short s, short d);
 void allignwarpelevators(void);

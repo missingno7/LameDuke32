@@ -18,26 +18,26 @@ namespace lameduke
 
 /* The sole production target representation. Inactive entries deliberately
  * survive completion, compaction and level reset, like the historical list. */
-static ld_world_ref animation_targets[LD_ANIMATION_CAPACITY];
-static ld_world_view animation_world(void)
+static WorldRef animation_targets[LD_ANIMATION_CAPACITY];
+static WorldView animation_world(void)
 {
-    ld_world_view view={sector,LD_MAXSECTORS,wall,LD_MAXWALLS,sprite,LD_MAXSPRITES};
+    WorldView view={sector,LD_MAXSECTORS,wall,LD_MAXWALLS,sprite,LD_MAXSPRITES};
     return view;
 }
-ld_world_ref ld_animation_target(unsigned index)
+WorldRef G_GetAnimationTarget(unsigned index)
 {
-    ld_world_ref invalid={UINT32_MAX,UINT32_MAX,UINT32_MAX};
+    WorldRef invalid={UINT32_MAX,UINT32_MAX,UINT32_MAX};
     return index < LD_ANIMATION_CAPACITY ? animation_targets[index] : invalid;
 }
-int ld_animation_validate(unsigned *bad_slot)
+int G_ValidateAnimations(unsigned *bad_slot)
 {
-    ld_world_view view=animation_world();
+    WorldView view=animation_world();
     if (animatecnt<0 || animatecnt>LD_ANIMATION_CAPACITY) {
         if (bad_slot) *bad_slot=UINT32_MAX;
         return 0;
     }
     for (unsigned i=0; i<LD_ANIMATION_CAPACITY; ++i) {
-        if (!ld_world_ref_valid(&view,animation_targets[i]) ||
+        if (!World_RefValid(&view,animation_targets[i]) ||
             (i<(unsigned)animatecnt && animation_targets[i].object==LD_WORLD_NULL)) {
             if (bad_slot) *bad_slot=i;
             return 0;
@@ -45,13 +45,13 @@ int ld_animation_validate(unsigned *bad_slot)
     }
     return 1;
 }
-int ld_animation_legacy_words(uint32_t words[LD_ANIMATION_CAPACITY], unsigned *bad_slot)
+int G_ExportLegacyAnimationWords(uint32_t words[LD_ANIMATION_CAPACITY], unsigned *bad_slot)
 {
-    if (!words || !ld_animation_validate(bad_slot)) return 0;
-    ld_world_view view=animation_world();
+    if (!words || !G_ValidateAnimations(bad_slot)) return 0;
+    WorldView view=animation_world();
     for (unsigned i=0; i<LD_ANIMATION_CAPACITY; ++i) {
         uintptr_t address;
-        if (!ld_world_ref_legacy_address(&view,animation_targets[i],&address) || address>UINT32_MAX) {
+        if (!World_LegacyAddress(&view,animation_targets[i],&address) || address>UINT32_MAX) {
             if (bad_slot) *bad_slot=i;
             return 0;
         }
@@ -94,13 +94,13 @@ short findplayer(short sn, int32_t *d)
 void doanimations(int32_t numtics)
 {
     int32_t i, p, animval;
-    ld_world_view view=animation_world();
+    WorldView view=animation_world();
     if (animatecnt<0 || animatecnt>LD_ANIMATION_CAPACITY)
-        ld_fatal("invalid animation count");
+        FatalError("invalid animation count");
 
     for (i = animatecnt - 1; i >= 0; i--) {
-        if (!ld_world_ref_read(&view, animation_targets[i], &animval))
-            ld_fatal("invalid animation target read");
+        if (!World_ReadField(&view, animation_targets[i], &animval))
+            FatalError("invalid animation target read");
         if (animval < animategoal[i]) {
             animval += animatevel[i] * numtics;
             for (p = connecthead; p >= 0; p = connectpoint2[p])
@@ -129,8 +129,8 @@ void doanimations(int32_t numtics)
                 animval = animategoal[i];
             }
         }
-        if (!ld_world_ref_write(&view, animation_targets[i], animval))
-            ld_fatal("invalid animation target write");
+        if (!World_WriteField(&view, animation_targets[i], animval))
+            FatalError("invalid animation target write");
         if (animval == animategoal[i]) {
             animatecnt--;
             animation_targets[i] = animation_targets[animatecnt];
@@ -142,13 +142,13 @@ void doanimations(int32_t numtics)
 }
 
 /* Slot index animating target, or -1 if it is not moving. */
-int32_t getanimationgoal(ld_world_ref target)
+int32_t getanimationgoal(WorldRef target)
 {
     int32_t i, j = -1;
     if (animatecnt<0 || animatecnt>LD_ANIMATION_CAPACITY) return -1;
 
     for (i = 0; i < animatecnt; i++)
-        if (ld_world_ref_equal(target,animation_targets[i])) {
+        if (World_RefEqual(target,animation_targets[i])) {
             j = i;
             break;
         }
@@ -156,18 +156,18 @@ int32_t getanimationgoal(ld_world_ref target)
 }
 
 /* Start (or retarget) moving target toward thegoal at thevel per tic for sector animsect. */
-int32_t setanimation(int16_t animsect, ld_world_ref target, int32_t thegoal, int32_t thevel)
+int32_t setanimation(int16_t animsect, WorldRef target, int32_t thegoal, int32_t thevel)
 {
     int32_t i, j;
 
     if (animatecnt >= MAXANIMATES - 1)
         return -1;
-    ld_world_view view=animation_world();
-    if (animatecnt<0 || target.object==LD_WORLD_NULL || !ld_world_ref_valid(&view,target)) return -1;
+    WorldView view=animation_world();
+    if (animatecnt<0 || target.object==LD_WORLD_NULL || !World_RefValid(&view,target)) return -1;
 
     j = animatecnt;
     for (i = 0; i < animatecnt; i++)
-        if (ld_world_ref_equal(target,animation_targets[i])) {
+        if (World_RefEqual(target,animation_targets[i])) {
             j = i;
             break;
         }
@@ -187,7 +187,7 @@ void animatecamsprite(short snum)
 
     if (camsprite != -1) {
         i = camsprite;
-        camera = ld_render_effect_camera_screen(i, snum);
+        camera = G_UpdateCameraScreen(i, snum);
         if (camera >= 0 &&
             klabs(sprite[ps[snum].i].x - sprite[i].x) +
             klabs(sprite[ps[snum].i].y - sprite[i].y) < 2048)
@@ -202,15 +202,15 @@ void animatewalls(void)
     short p, i, mirror;
 
     mirror = 0;
-    int logical = ld_view_collecting();
+    int logical = G_CollectingView();
     if (gotpic[570 >> 3] & 4)
-        mirror = !logical || ld_render_art_resident(570);
+        mirror = !logical || G_ArtResident(570);
     if (gotpic[49 >> 3] & 2) {
         if (logical) {
-            if (ld_render_art_resident(49))
-                ld_render_logical_lava();
+            if (G_ArtResident(49))
+                G_UpdateLava();
         } else if (waloff[49] != 0) {
-            ld_render_effect_lava((unsigned char *)waloff[49]);
+            G_StepLava((unsigned char *)waloff[49]);
         }
     }
 
@@ -222,10 +222,10 @@ void animatewalls(void)
                 mirror = 0;
             }
         } else {
-            ld_render_effect_wall(p);
+            G_UpdateWallEffect(p);
         }
     }
-    ld_render_effect_clear_tile_feed();
+    G_ClearTileFeed();
 }
 
 /* Set every warp elevator (SE 17) of s's group moving in direction d, or stop them. */
@@ -252,8 +252,8 @@ void activatewarpelevators(short s, short d)
     i = headspritestat[STAT_EFFECTOR];
     while (i >= 0) {
         if (sprite[i].lotag == 17 && sprite[i].hitag == sprite[s].hitag) {
-            ld_actor_set_scalar(hittype[i][0], d);
-            ld_actor_set_scalar(hittype[i][1], d);
+            A_SetScalar(hittype[i][0], d);
+            A_SetScalar(hittype[i][1], d);
         }
         i = nextspritestat[i];
     }
@@ -269,7 +269,7 @@ void operatesectors(short sn, short ii)
 
     switch ((short)(sector[sn].lotag & 32767)) {
     case 26:
-        if (getanimationgoal(ld_sector_ref(sn, LD_WORLD_FLOOR_Z)) == -1) {
+        if (getanimationgoal(World_SectorRef(sn, LD_WORLD_FLOOR_Z)) == -1) {
             sector[sn].lotag &= 0xff00;
             sector[sn].lotag |= 22;
             operatesectors(sn, ii);
@@ -302,47 +302,47 @@ void operatesectors(short sn, short ii)
             }
 
         for (int32_t const doorIndex : door) {
-            uwallptr_t door_wall = ld_legacy_wall((short)doorIndex);
+            uwallptr_t door_wall = legacyWall((short)doorIndex);
             if (door_wall->x == cx && door_wall->y == cy) {
                 short prev = doorIndex - 1;
                 if (prev < first)
                     prev = last;
-                uwallptr_t previous_wall = ld_legacy_wall(prev);
-                uwallptr_t point2_wall = ld_legacy_wall(door_wall->point2);
+                uwallptr_t previous_wall = legacyWall(prev);
+                uwallptr_t point2_wall = legacyWall(door_wall->point2);
                 int32_t const dx = ((previous_wall->x + point2_wall->x) >> 1) - door_wall->x;
                 int32_t const dy = ((previous_wall->y + point2_wall->y) >> 1) - door_wall->y;
                 if (dx != 0) {
-                    uwallptr_t point2point2_wall = ld_legacy_wall(point2_wall->point2);
+                    uwallptr_t point2point2_wall = legacyWall(point2_wall->point2);
                     int32_t const displacement = point2point2_wall->x - point2_wall->x;
-                    setanimation(sn, ld_wall_ref((short)doorIndex, LD_WORLD_X), door_wall->x + displacement, sp);
-                    setanimation(sn, ld_wall_ref(prev, LD_WORLD_X), previous_wall->x + displacement, sp);
-                    setanimation(sn, ld_wall_ref(door_wall->point2, LD_WORLD_X), point2_wall->x + displacement, sp);
+                    setanimation(sn, World_WallRef((short)doorIndex, LD_WORLD_X), door_wall->x + displacement, sp);
+                    setanimation(sn, World_WallRef(prev, LD_WORLD_X), previous_wall->x + displacement, sp);
+                    setanimation(sn, World_WallRef(door_wall->point2, LD_WORLD_X), point2_wall->x + displacement, sp);
                     spritesound(6, ii);
                 } else if (dy != 0) {
-                    uwallptr_t point2point2_wall = ld_legacy_wall(point2_wall->point2);
+                    uwallptr_t point2point2_wall = legacyWall(point2_wall->point2);
                     int32_t const displacement = point2point2_wall->y - point2_wall->y;
-                    setanimation(sn, ld_wall_ref((short)doorIndex, LD_WORLD_Y), door_wall->y + displacement, sp);
-                    setanimation(sn, ld_wall_ref(prev, LD_WORLD_Y), previous_wall->y + displacement, sp);
-                    setanimation(sn, ld_wall_ref(door_wall->point2, LD_WORLD_Y), point2_wall->y + displacement, sp);
+                    setanimation(sn, World_WallRef((short)doorIndex, LD_WORLD_Y), door_wall->y + displacement, sp);
+                    setanimation(sn, World_WallRef(prev, LD_WORLD_Y), previous_wall->y + displacement, sp);
+                    setanimation(sn, World_WallRef(door_wall->point2, LD_WORLD_Y), point2_wall->y + displacement, sp);
                     spritesound(6, ii);
                 }
             } else {
                 short prev = doorIndex - 1;
                 if (prev < first)
                     prev = last;
-                uwallptr_t previous_wall = ld_legacy_wall(prev);
-                uwallptr_t point2_wall = ld_legacy_wall(door_wall->point2);
+                uwallptr_t previous_wall = legacyWall(prev);
+                uwallptr_t point2_wall = legacyWall(door_wall->point2);
                 int32_t const dx = ((previous_wall->x + point2_wall->x) >> 1) - door_wall->x;
                 int32_t const dy = ((previous_wall->y + point2_wall->y) >> 1) - door_wall->y;
                 if (dx != 0) {
-                    setanimation(sn, ld_wall_ref((short)doorIndex, LD_WORLD_X), cx, sp);
-                    setanimation(sn, ld_wall_ref(prev, LD_WORLD_X), cx + dx, sp);
-                    setanimation(sn, ld_wall_ref(door_wall->point2, LD_WORLD_X), cx + dx, sp);
+                    setanimation(sn, World_WallRef((short)doorIndex, LD_WORLD_X), cx, sp);
+                    setanimation(sn, World_WallRef(prev, LD_WORLD_X), cx + dx, sp);
+                    setanimation(sn, World_WallRef(door_wall->point2, LD_WORLD_X), cx + dx, sp);
                     spritesound(6, ii);
                 } else if (dy != 0) {
-                    setanimation(sn, ld_wall_ref((short)doorIndex, LD_WORLD_Y), cy, sp);
-                    setanimation(sn, ld_wall_ref(prev, LD_WORLD_Y), cy + dy, sp);
-                    setanimation(sn, ld_wall_ref(door_wall->point2, LD_WORLD_Y), cy + dy, sp);
+                    setanimation(sn, World_WallRef((short)doorIndex, LD_WORLD_Y), cy, sp);
+                    setanimation(sn, World_WallRef(prev, LD_WORLD_Y), cy + dy, sp);
+                    setanimation(sn, World_WallRef(door_wall->point2, LD_WORLD_Y), cy + dy, sp);
                     spritesound(6, ii);
                 }
             }
@@ -378,7 +378,7 @@ lift_down:
             goto lift_up;
         }
         daz = sector[a].floorz;
-        setanimation(sn, ld_sector_ref(sn, LD_WORLD_FLOOR_Z), daz, sector[sn].extra);
+        setanimation(sn, World_SectorRef(sn, LD_WORLD_FLOOR_Z), daz, sector[sn].extra);
         spritesound(SOUND_LIFT_START, ii);
         return;
     case 17:
@@ -389,7 +389,7 @@ lift_up:
             goto lift_down;
         }
         daz = sector[a].floorz;
-        setanimation(sn, ld_sector_ref(sn, LD_WORLD_FLOOR_Z), daz, sector[sn].extra);
+        setanimation(sn, World_SectorRef(sn, LD_WORLD_FLOOR_Z), daz, sector[sn].extra);
         spritesound(SOUND_LIFT_START, ii);
         return;
     case 18:
@@ -400,10 +400,10 @@ elevator_down:
             goto elevator_up;
         }
         daz = sector[a].floorz;
-        setanimation(sn, ld_sector_ref(sn, LD_WORLD_FLOOR_Z), daz, 256);
+        setanimation(sn, World_SectorRef(sn, LD_WORLD_FLOOR_Z), daz, 256);
         p = sector[sn].extra;
         j = sector[sn].ceilingz - sector[sn].floorz;
-        setanimation(sn, ld_sector_ref(sn, LD_WORLD_CEILING_Z), daz + j, p);
+        setanimation(sn, World_SectorRef(sn, LD_WORLD_CEILING_Z), daz + j, p);
         spritesound(SOUND_LIFT_START, ii);
         break;
     case 19:
@@ -415,8 +415,8 @@ elevator_up:
         }
         daz = sector[a].floorz;
         middle = sector[sn].extra;
-        setanimation(sn, ld_sector_ref(sn, LD_WORLD_FLOOR_Z), daz, middle);
-        setanimation(sn, ld_sector_ref(sn, LD_WORLD_CEILING_Z), daz + (sector[sn].ceilingz - sector[sn].floorz), middle);
+        setanimation(sn, World_SectorRef(sn, LD_WORLD_FLOOR_Z), daz, middle);
+        setanimation(sn, World_SectorRef(sn, LD_WORLD_CEILING_Z), daz + (sector[sn].ceilingz - sector[sn].floorz), middle);
         spritesound(SOUND_LIFT_START, ii);
         break;
     case 29:
@@ -432,13 +432,13 @@ elevator_up:
                     sprite[p].yvel = a;
                 else
                     sprite[p].yvel = -a;
-                ld_actor_set_scalar(hittype[p][0], sn);
-                ld_actor_set_scalar(hittype[p][1], 1);
+                A_SetScalar(hittype[p][0], sn);
+                A_SetScalar(hittype[p][1], 1);
             }
             p = nextspritestat[p];
         }
         sector[sn].lotag ^= 0x8000;
-        setanimation(sn, ld_sector_ref(sn, LD_WORLD_CEILING_Z), daz, a);
+        setanimation(sn, World_SectorRef(sn, LD_WORLD_CEILING_Z), daz, a);
         spritesound(6, ii);
         break;
     case 20:
@@ -456,12 +456,12 @@ elevator_up:
         } else
             daz = sector[nextsectorneighborz(sn, sector[sn].ceilingz, -1, -1)].ceilingz;
         sector[sn].lotag ^= 0x8000;
-        setanimation(sn, ld_sector_ref(sn, LD_WORLD_CEILING_Z), daz, sector[sn].extra);
+        setanimation(sn, World_SectorRef(sn, LD_WORLD_CEILING_Z), daz, sector[sn].extra);
         spritesound(6, ii);
         break;
     case 21: {
         int32_t speed;
-        a = getanimationgoal(ld_sector_ref(sn, LD_WORLD_FLOOR_Z));
+        a = getanimationgoal(World_SectorRef(sn, LD_WORLD_FLOOR_Z));
         if (a >= 0) {
             if (animategoal[sn] == sector[sn].ceilingz)
                 animategoal[a] = sector[nextsectorneighborz(sn, sector[sn].ceilingz, 1, 1)].floorz;
@@ -475,14 +475,14 @@ elevator_up:
                 daz = sector[sn].ceilingz;
             sector[sn].lotag ^= 0x8000;
             speed = sector[sn].extra;
-            if (setanimation(sn, ld_sector_ref(sn, LD_WORLD_FLOOR_Z), daz, speed) >= 0)
+            if (setanimation(sn, World_SectorRef(sn, LD_WORLD_FLOOR_Z), daz, speed) >= 0)
                 spritesound(6, ii);
         }
         break;
     }
     case 22:
         middle = (sector[sn].ceilingz + sector[sn].floorz) >> 1;
-        a = getanimationgoal(ld_sector_ref(sn, LD_WORLD_CEILING_Z));
+        a = getanimationgoal(World_SectorRef(sn, LD_WORLD_CEILING_Z));
         if (a >= 0) {
             if (middle == animategoal[sn])
                 animategoal[a] = sector[nextsectorneighborz(sn, sector[sn].floorz, -1, -1)].ceilingz;
@@ -494,7 +494,7 @@ elevator_up:
             else
                 daz = middle;
             {
-                ld_world_ref plane = ld_sector_ref(sn, LD_WORLD_CEILING_Z);
+                WorldRef plane = World_SectorRef(sn, LD_WORLD_CEILING_Z);
 
                 if (setanimation(sn, plane, daz, sector[sn].extra) >= 0) {
                     sector[sn].lotag ^= 0x8000;
@@ -502,7 +502,7 @@ elevator_up:
                 }
             }
         }
-        a = getanimationgoal(ld_sector_ref(sn, LD_WORLD_FLOOR_Z));
+        a = getanimationgoal(World_SectorRef(sn, LD_WORLD_FLOOR_Z));
         if (a >= 0) {
             if (middle == animategoal[sn])
                 animategoal[a] = sector[nextsectorneighborz(sn, sector[sn].ceilingz, 1, 1)].floorz;
@@ -514,7 +514,7 @@ elevator_up:
                 daz = sector[nextsectorneighborz(sn, sector[sn].ceilingz, 1, 1)].floorz;
             else
                 daz = middle;
-            if (setanimation(sn, ld_sector_ref(sn, LD_WORLD_FLOOR_Z), daz, sector[sn].extra) >= 0)
+            if (setanimation(sn, World_SectorRef(sn, LD_WORLD_FLOOR_Z), daz, sector[sn].extra) >= 0)
                 spritesound(6, ii);
         }
         break;
@@ -525,8 +525,8 @@ elevator_up:
             if (sprite[i].lotag == 11 && sprite[i].sectnum == sn && hittype[i][4] == 0) {
                 j = i;
                 sector[sn].lotag ^= 0x8000;
-                ld_actor_set_scalar(hittype[i][4], 1);
-                ld_actor_modified_slot(hittype[i][3]) = -hittype[i][3];
+                A_SetScalar(hittype[i][4], 1);
+                A_ModifiedSlot(hittype[i][3]) = -hittype[i][3];
                 break;
             }
             i = nextspritestat[i];
@@ -541,8 +541,8 @@ elevator_up:
                 int32_t *data = hittype[i];
 
                 sector[sprite[i].sectnum].lotag ^= 0x8000;
-                ld_actor_set_scalar(data[4], 1);
-                ld_actor_modified_slot(data[3]) = -data[3];
+                A_SetScalar(data[4], 1);
+                A_ModifiedSlot(data[3]) = -data[3];
             }
             i = nextspritestat[i];
         }
@@ -561,14 +561,14 @@ elevator_up:
         while (second >= 0) {
             if (sprite[second].hitag == sprite[daz].hitag) {
                 if (sprite[second].lotag == 18)
-                    ld_actor_modified_slot(hittype[second][0]) ^= 1;
+                    A_ModifiedSlot(hittype[second][0]) ^= 1;
                 if (sprite[second].lotag == 15) {
                     sector[sprite[second].sectnum].lotag ^= 0x8000;
                     sprite[second].ang += 1024;
                     if (sector[sprite[second].sectnum].lotag & 0x8000)
-                        ld_actor_set_scalar(hittype[second][4], 1);
+                        A_SetScalar(hittype[second][4], 1);
                     else
-                        ld_actor_set_scalar(hittype[second][4], 2);
+                        A_SetScalar(hittype[second][4], 2);
                 }
             }
             second = nextspritestat[second];
@@ -580,7 +580,7 @@ elevator_up:
         while (daz >= 0) {
             if ((sprite[daz].lotag & 255) == 20 && sprite[daz].sectnum == sn) {
                 sector[sprite[daz].sectnum].lotag ^= 0x8000;
-                ld_actor_set_scalar(hittype[daz][0], (sector[sprite[daz].sectnum].lotag & 0x8000) ? 1 : 2);
+                A_SetScalar(hittype[daz][0], (sector[sprite[daz].sectnum].lotag & 0x8000) ? 1 : 2);
                 spritesound(6, ii);
                 break;
             }
@@ -598,7 +598,7 @@ elevator_up:
         daz = headspritestat[STAT_EFFECTOR];
         while (daz >= 0) {
             if ((sprite[daz].lotag & 32767) == 21 && hittype[daz][0] == 0 && sprite[daz].hitag == j)
-                ld_actor_set_scalar(hittype[daz][0], 1);
+                A_SetScalar(hittype[daz][0], 1);
             daz = nextspritestat[daz];
         }
         break;
@@ -666,7 +666,7 @@ void cheatkeys(short snum)
     short i;
 
     if (snum == 0)
-        ld_cheat_refresh_god();
+        G_RefreshGodMode();
     if ((syncbits[snum] & SB_KNUCKLES) && ps[snum].knuckle_incs == 0)
         ps[snum].knuckle_incs = 1;
     if (ps[snum].dimensionmode == 2) {
@@ -722,8 +722,8 @@ void cheatkeys(short snum)
             ps[snum].dimensionmode = 3;
             setgamemode();
             vscrn(snum);
-            ld_view_logical_frame(snum);
-            ld_view_present_requested(snum);
+            G_RunLogicalView(snum);
+            G_DrawRequestedView(snum);
         }
     }
     if (syncbits[snum] & SB_INVENTORY)
@@ -766,7 +766,7 @@ void cheatkeys(short snum)
             i = EGS(ps[snum].cursectnum, ps[snum].posx, ps[snum].posy, ps[snum].posz,
                 0, 283, -16, 48, 48, ps[snum].ang, 0, 0, -1, 10);
             ps[snum].holoduke_on = i;
-            ld_actor_set_scalar(hittype[i][0], snum);
+            A_SetScalar(hittype[i][0], snum);
         } else
             ps[snum].holoduke_on = 0;
     }
@@ -868,7 +868,7 @@ void checkhitswitch(int32_t w)
         i = headspritestat[STAT_EFFECTOR];
         while (i >= 0) {
             if (sprite[i].lotag == 12 && sprite[i].hitag == wall[w].lotag)
-                ld_actor_set_scalar(hittype[i][0], 2);
+                A_SetScalar(hittype[i][0], 2);
             i = nextspritestat[i];
         }
         xyzsound(25, -1, wall[w].x, wall[w].y, 0);
@@ -879,7 +879,7 @@ void checkhitswitch(int32_t w)
         i = headspritestat[STAT_EFFECTOR];
         while (i >= 0) {
             if (sprite[i].lotag == 12 && sprite[i].hitag == wall[w].lotag)
-                ld_actor_set_scalar(hittype[i][0], 1);
+                A_SetScalar(hittype[i][0], 1);
             i = nextspritestat[i];
         }
         xyzsound(25, -1, wall[w].x, wall[w].y, 0);
@@ -904,8 +904,8 @@ void checkhitwall(int32_t dawallnum, int32_t x, int32_t y, int32_t z, short atwi
         updatesector(x, y, &sn);
         i = EGS(sn, x, y, z, 0, SECTOREFFECTOR, 0, 0, 0, ps[0].ang, 0, 0, ps[screenpeek].i, 3);
         sprite[i].lotag = 128;
-        ld_actor_set_scalar(hittype[i][1], 5);
-        ld_actor_set_scalar(hittype[i][2], dawallnum);
+        A_SetScalar(hittype[i][1], 5);
+        A_SetScalar(hittype[i][2], dawallnum);
         spritesound(5, i);
         return;
     case 790:
@@ -916,7 +916,7 @@ void checkhitwall(int32_t dawallnum, int32_t x, int32_t y, int32_t z, short atwi
             updatesector(x, y, &sn);
             i = EGS(sn, x, y, z, 0, SECTOREFFECTOR, 0, 0, 0, 0, 0, 0, ps[screenpeek].i, 3);
             sprite[i].lotag = 129;
-            ld_actor_set_scalar(hittype[i][2], dawallnum);
+            A_SetScalar(hittype[i][2], dawallnum);
         }
         return;
     }
@@ -956,8 +956,8 @@ void checkhitwall(int32_t dawallnum, int32_t x, int32_t y, int32_t z, short atwi
         ceiling_shade = sector[sn].ceilingshade;
         for (i = headspritestat[STAT_EFFECTOR]; i >= 0; i = nextspritestat[i])
             if (sprite[i].hitag == wall[dawallnum].lotag && sprite[i].lotag == 3) {
-                ld_actor_set_scalar(hittype[i][3], darkestwall);
-                ld_actor_set_scalar(hittype[i][4], 1);
+                A_SetScalar(hittype[i][3], darkestwall);
+                A_SetScalar(hittype[i][4], 1);
             }
         for (i = 0; i < numsectors; i++)
             if (i != sn && sector[i].hitag == wall[dawallnum].lotag) {
@@ -1000,7 +1000,7 @@ char checkhitceiling(short sn)
         darkestceiling = sector[sn].ceilingshade;
         for (i = headspritestat[STAT_EFFECTOR]; i >= 0; i = nextspritestat[i])
             if (sprite[i].hitag == sector[sn].hitag && sprite[i].lotag == 3)
-                ld_actor_set_scalar(hittype[i][4], 1);
+                A_SetScalar(hittype[i][4], 1);
         /* The original assigns best only after finding a darker linked ceiling. */
         for (i = 0; i < numsectors; i++)
             if (i != sn && sector[i].hitag == sector[sn].hitag && darkestceiling < sector[i].ceilingshade) {
@@ -1098,7 +1098,7 @@ void checksectors(short snum)
         }
     }
 
-    w = ld_legacy_sector(neartagsector)->lotag & 32767;
+    w = legacySector(neartagsector)->lotag & 32767;
     switch (w) {
     case 9:
     case 15: case 16: case 17: case 18: case 19: case 20: case 21: case 22: case 23:

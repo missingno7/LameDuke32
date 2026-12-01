@@ -10,7 +10,7 @@
 
 namespace lameduke
 {
-int ld_headless;
+int g_headless;
 static char data_root[4096], user_root[4096];
 
 static int make_directories(const char *path)
@@ -97,7 +97,7 @@ static int resolve_path(char *result, size_t size, const char *path, int writing
     return 0;
 }
 
-const char *ld_read_path(const char *path)
+const char *findContentPath(const char *path)
 {
     static char result[4096];
     char overlay[4096];
@@ -120,7 +120,7 @@ const char *ld_read_path(const char *path)
     return result;
 }
 
-int ld_open(const char *path, int flags, ...)
+int openContent(const char *path, int flags, ...)
 {
     char result[4096]; const char *readpath;
     int mode = BS_IREAD | BS_IWRITE;
@@ -132,24 +132,24 @@ int ld_open(const char *path, int flags, ...)
         if (resolve_path(result, sizeof(result), path, 1)) return -1;
         return Bopen(result, flags | O_BINARY, mode);
     }
-    readpath = ld_read_path(path);
+    readpath = findContentPath(path);
     if (!readpath) return -1;
     /* DOS source uses O_RDWR for read-only asset loads. */
     return Bopen(readpath, (flags & ~O_RDWR) | O_RDONLY | O_BINARY);
 }
 
-FILE *ld_fopen(const char *path, const char *mode)
+FILE *openContentFile(const char *path, const char *mode)
 {
     char result[4096]; const char *readpath;
     if (strchr(mode, 'w') || strchr(mode, 'a') || strchr(mode, '+')) {
         if (resolve_path(result, sizeof(result), path, 1)) return NULL;
         return ::fopen(result, mode);
     }
-    readpath = ld_read_path(path);
+    readpath = findContentPath(path);
     return readpath ? ::fopen(readpath, mode) : NULL;
 }
 
-int ld_unlink(const char *path)
+int removeUserFile(const char *path)
 {
     char result[4096];
     if (resolve_path(result, sizeof(result), path, 1)) return -1;
@@ -180,9 +180,9 @@ bool publishFile(const char *source, const char *destination, bool replace)
 #endif
 }
 
-int ld_platform_init(const char *data, const char *userdir, int headless)
+int G_InitPlatform(const char *data, const char *userdir, int headless)
 {
-    ld_headless = headless;
+    g_headless = headless;
     if (!absolutePath(data, data_root, sizeof(data_root)) ||
         !absolutePath(userdir, user_root, sizeof(user_root))) { errno = ENAMETOOLONG; return -1; }
     if (within_directory(user_root, data_root)) { errno = EINVAL; return -1; }

@@ -54,33 +54,33 @@ def probe(profile):
     try:
         gdb.execute("set confirm off")
         gdb.execute("set pagination off")
-        stop("ld_bonus_frame", launch=True)
+        stop("G_DrawBonusFrame", launch=True)
         window = int(evaluate("(unsigned) SDL_GetWindowID(sdl2GetWindow())"))
         buffer = int(evaluate("(uintptr_t)(void *) malloc(56)"))
         event(0x200, [(12, "B", 12)])
         key(44, True)  # Space, dismiss the intermission.
-        stop("ld_savegame_write")
+        stop("G_SaveGame")
         assert int(evaluate("slot")) == 9
         initial_health = get("ps[0].health")
-        stop("ld_input_sample")
+        stop("I_SampleInput")
         key(44, False)
         assert (profile / "game0009.lds").is_file()
 
         key(63, True)  # F6
-        stop("ld_savegame_write")
+        stop("G_SaveGame")
         assert int(evaluate("slot")) == 8
         put("ps[0].health", 42)
-        stop("ld_input_sample")
+        stop("I_SampleInput")
         key(63, False)
         assert (profile / "game0008.lds").is_file()
         put("ps[0].health", 5)
         key(66, True)  # F9
-        stop("ld_savegame_read")
+        stop("G_LoadGame")
         assert int(evaluate("slot")) == 8
         gdb.execute("finish")
         key(66, False)
         assert get("ps[0].health") == 42
-        assert int(evaluate("lameduke::ld_savegame_read(9)")) == 1
+        assert int(evaluate("lameduke::G_LoadGame(9)")) == 1
         assert get("ps[0].health") == initial_health
 
         dispatch("give all")
@@ -88,26 +88,26 @@ def probe(profile):
         assert get("ps[0].ammo_amount") == 99 and get("ps[0].shield_amount") == 32
         dispatch("god")
         put("ps[0].health", 3)
-        evaluate("lameduke::ld_cheat_refresh_god()")
+        evaluate("lameduke::G_RefreshGodMode()")
         assert get("ps[0].health") == initial_health
         dispatch("god")
         dispatch("noclip")
-        assert int(evaluate("lameduke::ld_cheat_noclip()")) == 1
+        assert int(evaluate("lameduke::G_ToggleNoClip()")) == 1
         dispatch("noclip")
 
-        stop("ld_input_sample")
+        stop("I_SampleInput")
         put("ps[0].current_weapon", 191)
         put("ps[0].weapon_pos", 6)
         put("ps[0].interface_toggle_flag", 0)
         key(52, True)  # Apostrophe, next weapon.
         evaluate("handleevents()")
-        evaluate("lameduke::ld_input_poll()")
+        evaluate("lameduke::I_PollInput()")
         stop("processinput")
         assert (get("syncbits[0]") & 0x1F00) == 0x400 and get("ps[0].current_weapon") == 389
         key(52, False)
         event(0x200, [(12, "B", 10)])  # Mouse entered the window.
         event(0x403, [(20, "i", 1)])  # Wheel up, previous weapon.
-        stop("ld_input_sample")
+        stop("I_SampleInput")
         put("ps[0].weapon_pos", 6)
         put("ps[0].interface_toggle_flag", 0)
         stop("processinput")
@@ -122,18 +122,18 @@ def probe(profile):
         select_demo("ME_DEMO_RECORD")
         assert get("g_currentMenu") == 100
         dispatch("recorddemo MYDEMO_7.DMO")
-        evaluate("lameduke::ld_game_start(0, 0, 1)")
-        stop("ld_bonus_frame")
+        evaluate("lameduke::G_StartGame(0, 0, 1)")
+        stop("G_DrawBonusFrame")
         key(44, True)
-        stop("ld_demo_before_tick")
+        stop("G_DemoBeforeTick")
         key(44, False)
         assert get("recstat") == 1
         put("ps[0].ammo_amount", 7)
         ammo = get("ps[0].ammo_amount")
         dispatch("give ammo")
         assert get("ps[0].ammo_amount") == ammo
-        stop("ld_demo_before_tick")
-        stop("ld_demo_before_tick")
+        stop("G_DemoBeforeTick")
+        stop("G_DemoBeforeTick")
         dispatch("stopdemo")
         [recording] = set(profile.glob("recorded-*.dmo")) - old_recordings
         data = recording.read_bytes()
@@ -142,7 +142,7 @@ def probe(profile):
         assert previous.read_bytes() == previous_bytes and not (profile / "MYDEMO_7.DMO").exists()
 
         select_demo("ME_DEMO_PLAY[7]")
-        stop("ld_load_attract_demo")
+        stop("G_LoadAttractDemo")
         assert int(evaluate("slot")) == 7
         gdb.execute("finish")
         assert get("recstat") == 2
