@@ -1132,6 +1132,7 @@ static struct {
     int map, border, water, cameras_presented, camera;
     short player = -1;
     int32_t zoom, border_palette;
+    double prep_time;
 } view_frame;
 static const ld_view_window camera_window = {0, 0, LD_CAMERA_SIZE - 1, LD_CAMERA_SIZE - 1};
 static void (*view_ui)(short);
@@ -1183,6 +1184,8 @@ void ld_view_capture_camera(int32_t x, int32_t y, int32_t z, short angle, short 
 
 void ld_view_logical_frame(short snum)
 {
+    bool const profile = !ld_headless && r_showfps == 3;
+    double const start = profile ? timerGetFractionalTicks() : 0;
     void (*update_ui)(short) = view_ui;
     view_ui = NULL;
     view_frame.subview_count = 0;
@@ -1244,6 +1247,7 @@ void ld_view_logical_frame(short snum)
     view_frame.overlay_count = ld_render_end_overlay();
     ld_render_use_logical_target(0);
     ld_render_set_window(old_window);
+    view_frame.prep_time = profile ? timerGetFractionalTicks() - start : 0;
 }
 
 static void draw_camera_views()
@@ -1278,6 +1282,8 @@ static void draw_view_frame(ld_view_window window, int ratio, short player, fix1
         permanentwritesprite(0, 0, 0x492, 0, 0, 0, LD_UI_WIDTH - 1, LD_UI_HEIGHT - 1);
     }
     draw_camera_views();
+    if (player < 0 && !cl_viewbob)
+        player = view_frame.player;
     ld_render_pass(main, 0, ratio, view_frame.camera ? -1 : player, mouseYaw, mousePitch, immediateYaw);
     if (videoGetRenderMode() == REND_POLYMOST || view_frame.water || ld_render_present_tile_used(572))
         renderApplyWaterReflection();
@@ -1289,9 +1295,24 @@ void ld_view_present_interpolated(short player, int ratio, fix16_t mouseYaw, fix
 {
     ld_view_window previous_window = ld_render_get_window();
     int32_t previous_palette = ld_render_get_pal();
+    auto window = ld_render_scale_window(custom_window ? present_window : view_frame.reference);
+    bool statusBar = false;
+    if (!hud_statusbarmode || hud_stats)
+        for (unsigned i = 0; i < view_frame.overlay_count; ++i)
+            if (view_frame.overlay[i].status && view_frame.overlay[i].anchor == LD_UI_BOTTOM)
+            {
+                statusBar = true;
+                break;
+            }
+    if (statusBar && !hud_statusbarmode)
+        window.bottom = min(window.bottom, ld_view_statusbar_top() - 1);
+
+    bool const profile = !ld_headless && r_showfps == 3;
+    double const start = profile ? timerGetFractionalTicks() : 0;
     ld_render_set_presenting(1);
-    draw_view_frame(ld_render_scale_window(custom_window ? present_window : view_frame.reference),
-                    ratio, player, mouseYaw, mousePitch, immediateYaw);
+    draw_view_frame(window, ratio, player, mouseYaw, mousePitch, immediateYaw);
+    ld_view_draw_hud_text(view_frame.player, statusBar, view_frame.prep_time,
+                          profile ? timerGetFractionalTicks() - start : 0);
     ld_render_set_window(previous_window);
     ld_render_set_pal(previous_palette);
     ld_render_set_presenting(0);
@@ -1609,6 +1630,7 @@ void displaystatus(short snum)
         return;
     if ((sector[ps[snum].cursectnum].lotag & 0x7fff) == 15)
         myos(160, 120, 1136, 0, 1);
+    ld_render_set_status_overlay(true);
     if (ps[snum].screen_size >= 0) {
         ld_render_ui_anchor(LD_UI_LEFT);
         overwritesprite(0, 0, 1380, 0, 0, 0);
@@ -1679,6 +1701,7 @@ void displaystatus(short snum)
             overwritesprite(13, 141, 713, 0, 0, 0);
     }
     ld_render_ui_anchor(LD_UI_CENTER);
+    ld_render_set_status_overlay(false);
 }
 
 /* Demo playback / attract loop. After Ken Silverman's playback, Build GAME.C (1994); Duke 1.5 keeps the name. */
