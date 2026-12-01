@@ -1,4 +1,4 @@
-#include "game_engine.h"
+#include "engine_1994.h"
 #include "keyboard.h"
 #include "osd.h"
 #include "timer.h"
@@ -10,33 +10,21 @@
 #include "osdcmds.h"
 #include "view.h"
 
+#include "game.h"
+#include "gamedef.h"
+#include "gamestructures.h"
+#include "global.h"
+#include "legacy_math.h"
+#include "net.h"
+#include "paths.h"
+#include "player.h"
+#include "premap.h"
+#include "render_effects.h"
+#include "savegame.h"
+#include "sounds.h"
+
 namespace lameduke
 {
-#include "ld_game.h"
-#include "ld_audio.h"
-#include "ld_render_effects.h"
-#include "ld_savegame.h"
-
-extern unsigned char typemessage[], typemessageleng;
-extern volatile unsigned char keystatus[256];
-extern int32_t totalclock, lockclock;
-extern short screenpeek, myconnectindex;
-extern short connecthead, connectpoint2[], numplayers;
-extern struct player_struct ps[17];
-extern struct user_defs ud;
-extern signed char syncvel[], syncsvel[], syncangvel[];
-extern uint32_t syncbits[];
-extern unsigned char synctics;
-extern unsigned char option[];
-extern int32_t current_menu;
-extern int32_t reccnt, recstat;
-extern int ld_sound_enabled;
-extern signed char recsyncvel[], recsyncsvel[], recsyncangvel[];
-extern unsigned char recsynctics[];
-extern uint32_t recsyncbits[];
-extern char score_names[12][33];
-extern const char *userMapFile;
-unsigned ld_load_attract_demo(unsigned slot);
 
 // Set only by the native validation driver. This clock is independent of
 // time spent in the debugger, the window system, or the renderer.

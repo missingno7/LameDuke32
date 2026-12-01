@@ -1,8 +1,19 @@
-#include "game_engine.h"
+#include "engine_1994.h"
+
+#include "actor_state.h"
+#include "actors.h"
+#include "game.h"
+#include "gamedef.h"
+#include "gamestructures.h"
+#include "global.h"
+#include "player.h"
+#include "premap.h"
+#include "sector.h"
+#include "sounds.h"
+#include "text.h"
 
 namespace lameduke
 {
-#include "actors.h"
 
 /* O6: an ownerless HEAVYHBOMB indexes hittype[-1][0]. The original links
  * ps[17] immediately before hittype, so that word is bytes 0x9c..0x9f of
@@ -58,10 +69,6 @@ static int bomb_owner_player(short owner, int32_t *player)
 #define STICKSPARK 1404
 #define BLUESPARK 1406
 #define CAM1 1408
-
-extern int32_t msx[1024], msy[1024];
-extern struct user_defs ud;         /* the 21-byte USERDEFS.TMP block defined by GLOBAL */
-
 
 /* Give player p the weapon tile and switch to it if new or force is set. */
 void addweapon(short p, unsigned short weapon, unsigned char force)
@@ -1456,7 +1463,7 @@ void movefx(void)
                     ld_actor_set_scalar(hittype[i][0], 0);
                 ld_actor_set_scalar(hittype[i][1], 0);
             }
-            MUSIC_SetVolume(hittype[i][1]);
+            ld_music_set_volume(hittype[i][1]);
         } else {
             dist = (klabs(sprite[ps[screenpeek].i].x - sprite[i].x)
                 + klabs(sprite[ps[screenpeek].i].y - sprite[i].y));
@@ -1470,7 +1477,7 @@ void movefx(void)
                 if (song != LD_MUSIC_NONE && song != ps[screenpeek].music) {
                     ps[screenpeek].music = song;
                     playmusic(ld_music_name(song));
-                    MUSIC_SetVolume(ud.music_volume);
+                    ld_music_set_volume(ud.music_volume);
                 }
                 break;
             case 1:

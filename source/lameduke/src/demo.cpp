@@ -1,4 +1,4 @@
-#include "game_engine.h"
+#include "engine_1994.h"
 #include "config.h"
 #include "demo.h"
 #include "osd.h"
@@ -12,20 +12,16 @@
 
 #include <vector>
 
+#include "canonical_trace.h"
+#include "game.h"
+#include "global.h"
+#include "paths.h"
+#include "premap.h"
+#include "sounds.h"
+#include "v5_io.h"
+
 namespace lameduke
 {
-
-extern int32_t lockclock;
-extern user_defs ud;
-extern player_struct ps[];
-extern int32_t reccnt, recstat;
-extern uint32_t syncbits[], recsyncbits[];
-extern signed char recsyncvel[], recsyncsvel[], recsyncangvel[];
-extern unsigned char recsynctics[];
-extern const char *userMapFile;
-bool canonicalOpen(const char *path, uint32_t count);
-bool canonicalStep(uint32_t cursor, const uint8_t input[8]);
-bool canonicalClose();
 
 namespace
 {
@@ -207,9 +203,6 @@ void ld_demo_end_level()
 
 unsigned ld_load_attract_demo(unsigned slot)
 {
-    extern signed char recsyncvel[], recsyncsvel[], recsyncangvel[];
-    extern unsigned char recsynctics[];
-    extern uint32_t recsyncbits[];
 
     char name[16];
     Bsnprintf(name, sizeof(name), "MYDEMO_%u.DMO", slot);

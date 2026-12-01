@@ -1,4 +1,6 @@
-#include "game_engine.h"
+#include "engine_1994.h"
+
+#include "net.h"
 
 namespace lameduke
 {

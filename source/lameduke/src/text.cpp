@@ -1,8 +1,9 @@
-#include "game_engine.h"
+#include "engine_1994.h"
+
+#include "text.h"
 
 namespace lameduke
 {
-#include "ld_text_ref.h"
 
 enum { LEVEL_MUSIC_COUNT = LD_MUSIC_EPISODES * LD_MUSIC_LEVELS };
 

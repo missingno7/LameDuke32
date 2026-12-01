@@ -1,18 +1,16 @@
-#ifndef PLAYER_H
-#define PLAYER_H
+#pragma once
 
-#include "records.h"
+#include "gamestructures.h"
 
-typedef char player_stride[(sizeof(struct player_struct) == 176) ? 1 : -1];
+namespace lameduke
+{
 
-extern struct player_struct ps[LD_MAXPLAYERS];
-
-extern volatile unsigned char keystatus[256];
-extern unsigned char synctics, visibility;
-extern signed char syncangvel[], syncsvel[], syncvel[];
-extern uint32_t syncbits[];
-extern int32_t totalclock, lockclock, angvel, svel, vel;
-extern short screenpeek, myconnectindex, moustat;
-extern short menu_x, menu_y, menu_drag;
-
-#endif
+unsigned char animateknuckles(short gs, short snum);
+void displayweapon(short snum);
+void getinput(short snum);
+void kickview(short snum, short i);
+void processinput(short snum);
+void shoot(short i, short atwith, unsigned char impact);
+void spawn_pistol_tracer(short snum);
+void update_air(short snum);
+} // namespace lameduke

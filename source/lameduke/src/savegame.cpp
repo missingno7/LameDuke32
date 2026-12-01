@@ -1,6 +1,6 @@
 /* Native single-player snapshots. The in-memory staging object has no wire
  * ABI. Both directions use the same field order and widths below. */
-#include "game_engine.h"
+#include "engine_1994.h"
 
 #include "config.h"
 #include "view.h"
@@ -9,15 +9,26 @@
 #include <ctime>
 #include <string>
 
+#include "actor_state.h"
+#include "game.h"
+#include "gamedef.h"
+#include "gameexec.h"
+#include "gamestructures.h"
+#include "global.h"
+#include "net.h"
+#include "paths.h"
+#include "premap.h"
+#include "render_effects.h"
+#include "savegame.h"
+#include "sector.h"
+#include "sounds.h"
+#include "text.h"
+#include "v5_io.h"
+#include "world_ref.h"
+
 namespace lameduke
 {
-#include "ld_game.h"
-#include "ld_savegame.h"
-#include "sounds.h"
 
-void restoreV5Sidecars(const v5_sectortype *sectors, const v5_walltype *walls);
-void precache();
-void qsetmode640350();
 
 enum { PLAYER_ROWS = 17, ANIMWALLS = 256, MOTION_POINTS = 1024,
        LAVA_DROPS = 16, SAVE_HEADER_BYTES = 36,
@@ -60,21 +71,6 @@ static const uint8_t save_magic[8] = {'L','D','S','A','V','E',0,0};
 #define LAVA_ARRAYS(F) \
     F(s32, int32_t, lavadropx, LAVA_DROPS) F(s32, int32_t, lavadropy, LAVA_DROPS) \
     F(s32, int32_t, lavadropsiz, LAVA_DROPS)
-
-#define DECLARE_FIELD(wire, type, name) extern type name;
-#define DECLARE_ARRAY(wire, type, name, count) extern type name[count];
-LIVE_FIELDS(DECLARE_FIELD)
-SESSION_FIELDS(DECLARE_FIELD)
-INPUT_ARRAYS(DECLARE_ARRAY)
-LAVA_ARRAYS(DECLARE_ARRAY)
-#undef DECLARE_FIELD
-#undef DECLARE_ARRAY
-
-extern struct player_struct ps[PLAYER_ROWS];
-extern struct animwalltype animwall[ANIMWALLS];
-extern struct user_defs ud;
-extern short numplayers, myconnectindex, connecthead, connectpoint2[16];
-extern int32_t recstat, reccnt, current_menu;
 
 struct saved_cell { int32_t bits; ld_con_value type; };
 struct saved_animation { ld_world_ref target; int16_t sector; int32_t goal, velocity; };

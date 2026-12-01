@@ -1,7 +1,9 @@
-#ifndef LAMEDUKE_LD_WORLD_REF_H
-#define LAMEDUKE_LD_WORLD_REF_H
-#include "ld_world.h"
+#pragma once
 
+#include "v5_io.h"
+
+namespace lameduke
+{
 /* Stable semantic identifiers, never native struct offsets or addresses. */
 enum ld_world_object { LD_WORLD_NULL=0, LD_WORLD_SECTOR=1, LD_WORLD_WALL=2,
                        LD_WORLD_SPRITE=3, LD_WORLD_LEGACY_WALL_TAIL=4 };
@@ -30,4 +32,4 @@ int ld_world_ref_write(const ld_world_view *world, ld_world_ref ref, int32_t val
 /* Validation-only projection. Invalid identities fail; they never become null.
  * Production animation access uses read/write above, not this address. */
 int ld_world_ref_legacy_address(const ld_world_view *world, ld_world_ref ref, uintptr_t *out);
-#endif
+} // namespace lameduke

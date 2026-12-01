@@ -30,24 +30,22 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "cache1d.h"
 #include "keyboard.h"
 #include "control.h"
-#include "game_engine.h"
+#include "engine_1994.h"
 #include "hash.h"
 #include "sndcards.h"
 
-namespace lameduke
-{
-#include "ld_audio.h"
-}
-#include "scriplib.h"
-
 #include "config.h"
 #include "content.h"
+#include "global.h"
+#include "sounds.h"
+#include "v5_io.h"
+
+#include "scriplib.h"
 
 #include <string>
 
 namespace lameduke
 {
-extern user_defs ud;
 
 static const char keydefaults[NUMGAMEFUNCTIONS * 2][kMaxGameFuncLen] =
 {
@@ -219,14 +217,12 @@ int32_t CONFIG_FunctionNameToNum(const char *func)
     return hash_findcase(&h_gamefuncs, func);
 }
 
-
 static char const * CONFIG_FunctionNumToName(int32_t func)
 {
     if ((unsigned)func >= (unsigned)NUMGAMEFUNCTIONS)
         return "";
     return gamefunctions[func];
 }
-
 
 int32_t CONFIG_AnalogNameToNum(const char *func)
 {
@@ -248,7 +244,6 @@ int32_t CONFIG_AnalogNameToNum(const char *func)
         return -1;
 }
 
-
 static char const * CONFIG_AnalogNumToName(int32_t func)
 {
     switch (func)
@@ -269,7 +264,6 @@ static char const * CONFIG_AnalogNumToName(int32_t func)
 
     return "";
 }
-
 
 void CONFIG_SetDefaultKeys(const char (*keyptr)[kMaxGameFuncLen])
 {
@@ -632,7 +626,6 @@ static void CONFIG_SetupMouse(void)
         CONTROL_MapButton(MouseFunctions[i][1], i, 1,  controldevice_mouse);
     }
 }
-
 
 static void CONFIG_ReadJoystick()
 {

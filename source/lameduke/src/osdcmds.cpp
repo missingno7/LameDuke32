@@ -20,7 +20,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 */
 //-------------------------------------------------------------------------
 
-#include "game_engine.h"
+#include "engine_1994.h"
 #include "common.h"
 #include "config.h"
 #include "demo.h"
@@ -31,12 +31,14 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 #include <string>
 
+#include "game.h"
+#include "gameexec.h"
+#include "global.h"
+#include "premap.h"
+#include "savegame.h"
+
 namespace lameduke
 {
-#include "ld_savegame.h"
-extern user_defs ud;
-extern player_struct ps[];
-extern const char *userMapFile;
 
 namespace
 {

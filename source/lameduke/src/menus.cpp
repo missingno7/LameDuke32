@@ -19,7 +19,7 @@ along with this program; if not, write to the Free Software
 Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 */
 
-#include "game_engine.h"
+#include "engine_1994.h"
 #include "menus.h"
 
 #include "config.h"
@@ -34,26 +34,24 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "sndcards.h"
 #include "view.h"
 
+#include "game.h"
+#include "gamestructures.h"
+#include "global.h"
+#include "legacy_math.h"
+#include "net.h"
+#include "paths.h"
+#include "premap.h"
+#include "savegame.h"
+#include "sounds.h"
+
 namespace lameduke
 {
-#include "ld_savegame.h"
-
-extern player_struct ps[];
-extern user_defs ud;
-extern short myconnectindex, screenpeek;
-extern int32_t totalclock, current_menu;
-extern uint32_t syncbits[];
-extern short menu_x, menu_y, menu_drag, menu_mouse, menu_zoom;
-extern uint32_t syncbits[];
-extern const char *userMapFile;
-extern char score_names[12][33];
-extern int32_t high_scores[12];
 
 static constexpr int MENU_MARGIN_CENTER = 160;
 static constexpr int SELECTDIR = 614;
 static const char *const NoTitle = nullptr;
 static const char *const MenuCustom = "Custom";
-static char tempbuf[BMAX_PATH];
+static char entryText[BMAX_PATH];
 
 static vec2_t m_mousepos, m_prevmousepos, m_mousedownpos;
 static int32_t m_mousecaught;
@@ -785,9 +783,9 @@ static void Menu_EntryOptionDidModify(MenuEntry_t *entry)
 {
     if (entry == &ME_VIDEOSETUP_VSYNC || entry == &ME_VIDEOSETUP_FRAMELIMIT)
     {
-        Bsnprintf(tempbuf, sizeof(tempbuf), "%s %d", entry == &ME_VIDEOSETUP_VSYNC ? "r_vsync" : "r_maxfps",
+        Bsnprintf(entryText, sizeof(entryText), "%s %d", entry == &ME_VIDEOSETUP_VSYNC ? "r_vsync" : "r_maxfps",
                   entry == &ME_VIDEOSETUP_VSYNC ? vsync : r_maxfps);
-        OSD_Dispatch(tempbuf);
+        OSD_Dispatch(entryText);
     }
     else if (entry == &ME_SOUND_MIDIDEVICE || entry == &ME_SOUND_MUSIC)
         S_Restart();
@@ -799,9 +797,9 @@ static void Menu_EntryOptionDidModify(MenuEntry_t *entry)
 #ifdef USE_OPENGL
     else if (entry == &ME_DISPLAY_TEXFILTER || entry == &ME_DISPLAY_ANISOTROPY)
     {
-        Bsnprintf(tempbuf, sizeof(tempbuf), "%s %d", entry == &ME_DISPLAY_TEXFILTER ? "r_texfilter" : "r_anisotropy",
+        Bsnprintf(entryText, sizeof(entryText), "%s %d", entry == &ME_DISPLAY_TEXFILTER ? "r_texfilter" : "r_anisotropy",
                   entry == &ME_DISPLAY_TEXFILTER ? menuTexFilter : menuAnisotropy);
-        OSD_Dispatch(tempbuf);
+        OSD_Dispatch(entryText);
         Menu_UpdateTextureOptions();
     }
 #endif
@@ -1152,7 +1150,7 @@ static void Menu_FitText(char (&text)[Capacity], const MenuFont_t *font, int32_t
 
 static void Menu_FitMinifontText(int32_t available)
 {
-    Menu_FitText(tempbuf, &MF_Minifont, available);
+    Menu_FitText(entryText, &MF_Minifont, available);
 }
 
 static vec2_t Menu_Text(int32_t x, int32_t y, const MenuFont_t *font, const char *t, uint8_t status,
@@ -1233,8 +1231,8 @@ static void Menu_DrawCursorRight(int32_t x, int32_t y, int32_t zoom)
 
 static void Menu_PreCustom2ColScreenDraw(MenuEntry_t *entry, const vec2_t origin)
 {
-    Bsnprintf(tempbuf, sizeof(tempbuf), "Press a %s key for %s", M_KEYBOARDKEYS.currentColumn ? "secondary" : "primary", entry->name);
-    Menu_Text(origin.x + (160<<16), origin.y + (90<<16), &MF_Minifont, tempbuf, MT_XCenter, 0, ydim - 1);
+    Bsnprintf(entryText, sizeof(entryText), "Press a %s key for %s", M_KEYBOARDKEYS.currentColumn ? "secondary" : "primary", entry->name);
+    Menu_Text(origin.x + (160<<16), origin.y + (90<<16), &MF_Minifont, entryText, MT_XCenter, 0, ydim - 1);
     Menu_Text(origin.x + (160<<16), origin.y + (110<<16), &MF_Minifont,
               "Delete clears   Escape cancels", MT_XCenter, 0, ydim - 1);
 }
@@ -1307,9 +1305,9 @@ static void Menu_PreDraw(MenuID_t cm, MenuEntry_t *, vec2_t origin)
 
     if (slotError[0])
     {
-        Bstrncpyz(tempbuf, slotError, sizeof(tempbuf));
+        Bstrncpyz(entryText, slotError, sizeof(entryText));
         Menu_FitMinifontText(300<<16);
-        mgametext(origin.x + (10<<16), origin.y + (187<<16), tempbuf);
+        mgametext(origin.x + (10<<16), origin.y + (187<<16), entryText);
     }
 }
 
@@ -1795,17 +1793,17 @@ static int32_t M_RunMenu_Menu(Menu_t *cm, MenuMenu_t *menu, const vec2_t origin,
                             switch (object->flags & DisplayTypeMask)
                             {
                                 case DisplayTypeInteger:
-                                    Bsprintf(tempbuf, "%d", *object->variable);
+                                    Bsprintf(entryText, "%d", *object->variable);
                                     break;
                                 case DisplayTypePercent:
-                                    Bsprintf(tempbuf, "%d%%", roundscale(*object->variable, 100, onehundredpercent));
+                                    Bsprintf(entryText, "%d%%", roundscale(*object->variable, 100, onehundredpercent));
                                     break;
                                 case DisplayTypeNormalizedDecimal:
-                                    Bsprintf(tempbuf, "%.2f", (double) *object->variable / (double) onehundredpercent);
+                                    Bsprintf(entryText, "%.2f", (double) *object->variable / (double) onehundredpercent);
                                     break;
                             }
 
-                            Menu_Text(origin.x + x - (4<<16), origin.y + y_upper + y + (height>>1) - menu->scrollPos, object->font, tempbuf, status, ydim_upper, ydim_lower);
+                            Menu_Text(origin.x + x - (4<<16), origin.y + y_upper + y + (height>>1) - menu->scrollPos, object->font, entryText, status, ydim_upper, ydim_lower);
                         }
 
                         if (MOUSEACTIVECONDITIONAL(cm == m_currentMenu && !Menu_MouseOutsideBounds(&m_mousepos, mousex, mousey, mousewidth, height)))
@@ -1892,17 +1890,17 @@ static int32_t M_RunMenu_Menu(Menu_t *cm, MenuMenu_t *menu, const vec2_t origin,
                             switch (object->flags & DisplayTypeMask)
                             {
                                 case DisplayTypeInteger:
-                                    Bsprintf(tempbuf, "%.2f", *object->variable);
+                                    Bsprintf(entryText, "%.2f", *object->variable);
                                     break;
                                 case DisplayTypePercent:
-                                    Bsprintf(tempbuf, "%ld%%", lrintf(*object->variable * 100.f / onehundredpercent));
+                                    Bsprintf(entryText, "%ld%%", lrintf(*object->variable * 100.f / onehundredpercent));
                                     break;
                                 case DisplayTypeNormalizedDecimal:
-                                    Bsprintf(tempbuf, "%.2f", *object->variable / onehundredpercent);
+                                    Bsprintf(entryText, "%.2f", *object->variable / onehundredpercent);
                                     break;
                             }
 
-                            Menu_Text(origin.x + x - (4<<16), origin.y + y_upper + y + (height>>1) - menu->scrollPos, object->font, tempbuf, status, ydim_upper, ydim_lower);
+                            Menu_Text(origin.x + x - (4<<16), origin.y + y_upper + y + (height>>1) - menu->scrollPos, object->font, entryText, status, ydim_upper, ydim_lower);
                         }
 
                         if (MOUSEACTIVECONDITIONAL(cm == m_currentMenu && !Menu_MouseOutsideBounds(&m_mousepos, mousex, mousey, mousewidth, height)))
@@ -2091,9 +2089,9 @@ static void Menu_Run(Menu_t *cm, const vec2_t origin)
             int32_t i, selected = 0;
 
             // path
-            Bsnprintf(tempbuf, sizeof(tempbuf), "Path: %s", object->destination);
+            Bsnprintf(entryText, sizeof(entryText), "Path: %s", object->destination);
             Menu_FitMinifontText((304<<16) - object->format[0]->pos.x);
-            mgametext(origin.x + object->format[0]->pos.x, origin.y + (53<<16), tempbuf);
+            mgametext(origin.x + object->format[0]->pos.x, origin.y + (53<<16), entryText);
 
             uint8_t column_status[2] = { 0, MT_RightSide };
 
@@ -2140,14 +2138,14 @@ static void Menu_Run(Menu_t *cm, const vec2_t origin)
 
                         if (thisy >= 0 && thisy + height <= y_lower - y_upper)
                         {
-                            Bstrncpyz(tempbuf, dir->name, sizeof(tempbuf));
+                            Bstrncpyz(entryText, dir->name, sizeof(entryText));
                             Menu_FitMinifontText(MenuFileSelect_scrollbar_rightedge[i] - (8<<16) - thisx);
                             status |= MT_YCenter;
 
                             const int32_t mousex = origin.x + thisx;
                             const int32_t mousey = origin.y + y_upper + thisy + (height>>1);
 
-                            vec2_t textdim = Menu_Text(mousex, mousey, object->font[i], tempbuf, status, ydim_upper, ydim_lower);
+                            vec2_t textdim = Menu_Text(mousex, mousey, object->font[i], entryText, status, ydim_upper, ydim_lower);
 
                             if (MOUSEACTIVECONDITIONAL(cm == m_currentMenu && !Menu_MouseOutsideBounds(&m_mousepos, mousex, mousey - (height >> 1), textdim.x, height)))
                             {
@@ -2497,8 +2495,8 @@ static void Menu_RunInput_EntryRangeFloat_MovementVerify(MenuEntry_t *entry, Men
     {
         auto const *name = entry == &ME_COLOR_GAMMA ? "vid_gamma" :
                            entry == &ME_COLOR_CONTRAST ? "vid_contrast" : "vid_saturation";
-        Bsnprintf(tempbuf, sizeof(tempbuf), "%s %.6f", name, double(newValue));
-        OSD_Dispatch(tempbuf);
+        Bsnprintf(entryText, sizeof(entryText), "%s %.6f", name, double(newValue));
+        OSD_Dispatch(entryText);
     }
     else
         *object->variable = newValue;

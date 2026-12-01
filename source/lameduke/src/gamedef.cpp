@@ -1,10 +1,20 @@
-#include "game_engine.h"
+#include "engine_1994.h"
+
+#include "actor_state.h"
+#include "actors.h"
+#include "game.h"
+#include "gamedef.h"
+#include "gameexec.h"
+#include "gamestructures.h"
+#include "global.h"
+#include "paths.h"
+#include "player.h"
+#include "premap.h"
+#include "sounds.h"
+#include "text.h"
 
 namespace lameduke
 {
-#include "gamedef.h"
-#include "ld_compat.h"
-#include "ld_actor_state.h"
 
 /* Type identity belongs to the compiler, never to an address-range scan.
  * Keep word metadata across recompiles: the original leaves the unused tail
@@ -119,8 +129,6 @@ char parsing_state;
 signed char brace_depth;
 unsigned char checking_ifelse;
 short cached_cansee, hit_sprite;
-extern struct user_defs ud;         /* the 21-byte USERDEFS.TMP block defined by GLOBAL */
-
 
 /* Angle step from a toward na (Build 2048-unit circle), shifted right by shift. */
 short getincangle(short a, short na, short shift)

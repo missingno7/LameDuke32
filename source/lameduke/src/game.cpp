@@ -1,75 +1,37 @@
-#include "game_engine.h"
+#include "engine_1994.h"
 
 #include "config.h"
 #include "input.h"
 #include "view.h"
 
+#include "actor_state.h"
+#include "actors.h"
+#include "game.h"
+#include "gamedef.h"
+#include "gameexec.h"
+#include "gamestructures.h"
+#include "global.h"
+#include "net.h"
+#include "paths.h"
+#include "player.h"
+#include "premap.h"
+#include "render_effects.h"
+#include "savegame.h"
+#include "sector.h"
+#include "sounds.h"
+#include "world_ref.h"
+
 namespace lameduke
 {
-#include "ld_animation.h"
-#include "ld_audio.h"
-#include "ld_actor_state.h"
-#include "ld_con_ref.h"
-#include "ld_render_effects.h"
-
-extern int MUSIC_Shutdown(void);
-extern int FX_Shutdown(void);
-
-extern char fta_quotes[13][32];
-
-extern unsigned char scantoasc[128];
-extern unsigned char scantoascwithshift[128];
-
-extern unsigned char keys[17];
-extern volatile unsigned char keystatus[256];
-extern char tempbuf[];
-extern int32_t qsetmode;
-extern short screenpeek;
-extern short myconnectindex;
-
-extern unsigned char typemessage[], typemessageleng;
-extern short menu_drag;
-
-extern int32_t reccnt;
-extern signed char syncangvel[], syncsvel[], syncvel[];
-extern uint32_t syncbits[];
-extern unsigned char synctics;
-extern signed char recsyncangvel[16384], recsyncsvel[16384], recsyncvel[16384];
-extern int32_t recsyncbits[16384];
-extern unsigned char recsynctics[16384];
 
 /* These two literals belong to an earlier part of the shared GAME pool. */
 #define lookup_filename "lookup.dat"
 #define lookup_missing "Palette remaps not found."
 typedef char user_defs_size_check[sizeof(struct user_defs) == 21 ? 1 : -1];
 
-extern struct user_defs ud;
-extern char score_names[12][33];
-extern int32_t high_scores[12], recstat;
 #define userdefs_filename "userdefs.tmp"
 
 typedef char player_size_check[sizeof(struct player_struct) == 176 ? 1 : -1];
-
-extern struct player_struct ps[17];
-
-extern int32_t msx[1024], msy[1024], tempwallptr;
-extern short connecthead, connectpoint2[], randomstash;
-extern short numplayers;
-
-extern unsigned char  visibility, option[];
-
-extern int32_t totalclock, lockclock;
-
-
-
-
-extern void FX_StopAllSounds(void);
-
-extern struct sound_voice sound_voices[39];
-
-
-extern short user_quote_time;
-extern ld_quote_source user_quote_source;
 
 /* Bonus-screen tally marks, eight x/y pairs per episode. */
 short bonus_xy[3][16] = {
@@ -89,14 +51,9 @@ short bonus_xy[3][16] = {
 #define warp_episode "Episode"
 #define warp_level "Level"
 
-extern void MUSIC_Pause(void), MUSIC_Continue(void);
-extern void qsetmode640350(void);
 #define score_rank_title "#"
 #define score_quote_title "Hero's Quote"
 #define score_score_title "Score"
-
-extern int32_t angvel, svel, vel;
-
 
 /* The shared timer delivers the prototype's 120 Hz logical cadence. */
 void inittimer(void)
@@ -204,9 +161,9 @@ void timerhandler(void)
 void gameexit(char *t)
 {
     if (option[2] != 0)
-        MUSIC_Shutdown();
+        ld_music_shutdown();
     if (option[1] != 0)
-        FX_Shutdown();
+        ld_fx_shutdown();
     uninittimer();
     ld_fatal(t);
 }
@@ -959,9 +916,6 @@ void ld_view_finish_page(int presented)
         nextpage();
 }
 
-
-
-
 /* Draw the spinning PAUSE sign (tile 1139) while the game is paused. */
 void draw_pause_sign(void)
 {
@@ -995,15 +949,15 @@ void nonsharedkeys(void)
         keystatus[0x32] = 0;
         ud.MusicToggle ^= 1;
         if (ud.MusicToggle == 0)
-            MUSIC_Pause();
+            ld_music_pause();
         else
-            MUSIC_Continue();
+            ld_music_continue();
     }
     if (option[1] && keystatus[0x1f]) {
         keystatus[0x1f] = 0;
         ud.SoundToggle ^= 1;
         if (ud.SoundToggle == 0)
-            FX_StopAllSounds();
+            ld_sound_stop_all();
     }
     if (keystatus[0x2f]) {
         keystatus[0x2f] = 0;
@@ -1168,7 +1122,6 @@ void record(short snum)
 /* Water and teleporter pairs (status 9); domovethings writes the same walk out. */
 
 /* Advance the whole game by one tick. */
-void ld_check_world_extensions();
 
 void domovethings(void)
 {
@@ -1547,8 +1500,6 @@ void write_userdefs(void)
 /* Save a game to slot spot. */
 void saveplayer(char spot)
 {
-    extern int ld_savegame_write(unsigned slot);
-    extern const char *ld_savegame_error(void);
 
     if (!ld_savegame_write((unsigned char)spot))
         LOG_F(ERROR, "%s", ld_savegame_error());
@@ -1556,8 +1507,6 @@ void saveplayer(char spot)
 
 void loadplayer(char spot)
 {
-    extern int ld_savegame_read(unsigned slot);
-    extern const char *ld_savegame_error(void);
 
     if (!ld_savegame_read((unsigned char)spot))
         LOG_F(ERROR, "%s", ld_savegame_error());

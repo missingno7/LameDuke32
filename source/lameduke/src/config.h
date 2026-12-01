@@ -27,7 +27,7 @@ Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 #include "compat.h"
 
 #include "control.h"
-#include "gamefunc.h"
+#include "function.h"
 #include "joystick.h"
 #include "keyboard.h"
 

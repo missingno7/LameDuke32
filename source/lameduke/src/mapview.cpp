@@ -1,6 +1,6 @@
 #include "lameduke.h"
 
-#include "game_engine.h"
+#include "engine_1994.h"
 #include "control.h"
 #include "keyboard.h"
 #include "osd.h"

@@ -1,7 +1,9 @@
-#ifndef LAMEDUKE_LD_ACTOR_STATE_H
-#define LAMEDUKE_LD_ACTOR_STATE_H
-#include "ld_con_metadata.h"
+#pragma once
 
+#include "gameexec.h"
+
+namespace lameduke
+{
 enum { LD_ACTOR_ROWS = 4096, LD_ACTOR_CELLS = 5,
        LD_ACTOR_SEMANTIC_VERSION = 1 };
 
@@ -38,5 +40,4 @@ int ld_actor_observe_cell(unsigned row, unsigned cell, ld_con_value *out);
 /* Invalid metadata takes priority over address-expression observations.
  * flat_index identifies the first offending row*5+cell. */
 int ld_actor_validate(unsigned *flat_index);
-
-#endif
+} // namespace lameduke

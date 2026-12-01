@@ -1,10 +1,14 @@
-#include "game_engine.h"
+#include "engine_1994.h"
+
+#include "actor_state.h"
+#include "gameexec.h"
+#include "gamestructures.h"
+#include "global.h"
+#include "sector.h"
+#include "text.h"
 
 namespace lameduke
 {
-#include "records.h"
-#include "ld_con_ref.h"
-#include "ld_animation.h"
 
 int32_t msx[1024];
 int32_t msy[1024];

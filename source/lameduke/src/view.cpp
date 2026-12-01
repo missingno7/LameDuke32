@@ -1,4 +1,4 @@
-#include "game_engine.h"
+#include "engine_1994.h"
 #include "lameduke.h"
 #include "cache1d.h"
 #include "colmatch.h"
@@ -6,17 +6,22 @@
 #include "render_presentation.h"
 #include "screenshot.h"
 #include "timer.h"
-#include "ld_clock.h"
+#include "game.h"
 
 #include "view.h"
 
-uint8_t renderGet19941230SectorSpritePalette(int16_t sectnum);
-void renderSet19941230SpritePaletteResolver(uint8_t (*resolver)(int16_t index, int16_t sectnum));
+#include "gamestructures.h"
+#include "global.h"
+#include "legacy_math.h"
+#include "net.h"
+#include "paths.h"
+#include "player.h"
+#include "premap.h"
+#include "render_effects.h"
+#include "savegame.h"
 
 namespace lameduke
 {
-#include "ld_savegame.h"
-#include "player.h"
 
 int32_t r_interpolate = 1;
 int32_t fov = 90;
@@ -25,9 +30,6 @@ int32_t hud_stats;
 int32_t hud_scale = 100;
 int32_t hud_statusbarmode = 1;
 int32_t hud_showmapname = 1;
-
-extern int32_t lockclock;
-extern const char *userMapFile;
 
 void ld_view_register_cvars()
 {

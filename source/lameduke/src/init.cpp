@@ -5,7 +5,7 @@
 #include "content.h"
 #include "grpscan.h"
 #include "osdcmds.h"
-#include "game_engine.h"
+#include "engine_1994.h"
 #include "osd.h"
 #include "startwin.game.h"
 #include "scriptfile.h"
@@ -14,6 +14,12 @@
 
 #include <string>
 #include <vector>
+
+#include "game.h"
+#include "gameexec.h"
+#include "global.h"
+#include "paths.h"
+#include "premap.h"
 
 namespace lameduke
 {

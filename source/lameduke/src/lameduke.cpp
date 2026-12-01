@@ -1,4 +1,5 @@
 #include "lameduke.h"
+#include "demo.h"
 
 #include "build.h"
 

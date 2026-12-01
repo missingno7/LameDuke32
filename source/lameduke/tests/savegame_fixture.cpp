@@ -26,27 +26,23 @@ bool midiPositionAdvanced()
 }
 }
 
-#include "game_engine.h"
+#include "actors.h"
+#include "canonical_trace.h"
 #include "config.h"
+#include "engine_1994.h"
+#include "game.h"
+#include "global.h"
+#include "paths.h"
+#include "player.h"
+#include "premap.h"
+#include "savegame.h"
+#include "sounds.h"
+#include "view.h"
 
 #include <string>
 
 namespace lameduke
 {
-#include "ld_savegame.h"
-#include "sounds.h"
-
-extern player_struct ps[17];
-extern user_defs ud;
-extern int32_t lockclock, current_menu;
-extern ld_quote_source user_quote_source;
-extern short user_quote_time;
-extern unsigned char typemessage[80], typemessageleng;
-
-bool canonicalOpen(const char *path, uint32_t count);
-bool canonicalStep(uint32_t cursor, const uint8_t input[8]);
-bool canonicalClose();
-
 namespace
 {
 constexpr int checkpoint = 24;

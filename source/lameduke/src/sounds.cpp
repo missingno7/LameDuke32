@@ -1,14 +1,19 @@
-#include "game_engine.h"
+#include "engine_1994.h"
+
+#include "game.h"
+#include "gamedef.h"
+#include "gamestructures.h"
+#include "global.h"
+#include "paths.h"
+#include "render_effects.h"
+#include "sounds.h"
+#include "text.h"
 
 namespace lameduke
 {
 /* SOUNDS: the 'BootLeg CacheMaster' LIFO arena (also the Apogee Sound System USRHOOKS memory hooks), VOC loading, MIDI playback
    and positional effects through Jim Dose's ASS (FX_PlayVOC3D/FX_Pan3D). Fixed 39-name VOC table, at most 3 copies of a sound.
    Duke3D 1.5 SOUNDS.C (1996) keeps xyzsound/spritesound/stopsound/pan3dsound/TestCallBack/playmusic/USRHOOKS_*; cache names are invented. */
-
-#include "sounds.h"
-#include "ld_render_effects.h"
-#include "ld_clock.h"
 
 /* Explicit trailing NULs preserve the original literal alignment. */
 char *sound_names[NUM_SOUNDS] = {
@@ -23,9 +28,6 @@ char *sound_names[NUM_SOUNDS] = {
 };
 
 /* Shared storage in the game data region. */
-extern struct sound_file sound_file_table[NUM_SOUNDS];
-extern unsigned char music_buffer[40000];
-extern char bootleg_cache[300000];
 
 /* BootLeg CacheMaster bookkeeping owned by this module. */
 int32_t cache_sizes[128], cache_depth, cache_remaining;

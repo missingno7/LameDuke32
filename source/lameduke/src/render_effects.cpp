@@ -1,25 +1,18 @@
-#include "game_engine.h"
+#include "engine_1994.h"
 #include "cache1d.h"
 
-uint8_t renderGet19941230SectorSpritePalette(int16_t sectnum);
+#include "actor_state.h"
+#include "gameexec.h"
+#include "gamestructures.h"
+#include "global.h"
+#include "render_effects.h"
+#include "sounds.h"
+#include "view.h"
 
 namespace lameduke
 {
-#include "ld_render_effects.h"
-#include "ld_actor_state.h"
-#include "ld_con_ref.h"
 
-#include "records.h"
-
-extern struct player_struct ps[17];
-extern struct user_defs ud;
-extern struct animwalltype animwall[];
-extern struct sound_voice sound_voices[39];
-extern int32_t totalclock;
-extern int32_t totalclocklock;
-extern short hudpulse, user_quote_time;
-
-enum { FORCEFIELD = 1184, LAVASIZ = LD_LAVA_SIZE, LAVALOGSIZ = 7, LAVAMAXDROPS = 16,
+enum { LAVASIZ = LD_LAVA_SIZE, LAVALOGSIZ = 7, LAVAMAXDROPS = 16,
        LAVA_PIXELS = LAVASIZ * LAVASIZ };
 int32_t lavanumdrops, lavanumframes;
 unsigned char lavabakpic[LD_LAVA_FIELD_BYTES];

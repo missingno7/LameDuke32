@@ -1,21 +1,20 @@
-#include "game_engine.h"
+#include "engine_1994.h"
+
+#include "actor_state.h"
+#include "actors.h"
+#include "game.h"
+#include "gamestructures.h"
+#include "global.h"
+#include "net.h"
+#include "premap.h"
+#include "render_effects.h"
+#include "sector.h"
+#include "sounds.h"
+#include "view.h"
+#include "world_ref.h"
 
 namespace lameduke
 {
-#include "sector.h"
-#include "ld_render_effects.h"
-#include "ld_compat.h"
-
-extern void qsetmode640350(void);
-
-extern animwalltype animwall[MAXANIMWALLS];
-extern short numanimwalls;
-extern short neartagsprite, neartagsector, neartagwall;
-extern int32_t neartaghitdist;
-
-extern struct user_defs ud;         /* the 21-byte USERDEFS.TMP block defined by GLOBAL */
-
-extern int32_t current_menu;
 
 /* The sole production target representation. Inactive entries deliberately
  * survive completion, compaction and level reset, like the historical list. */

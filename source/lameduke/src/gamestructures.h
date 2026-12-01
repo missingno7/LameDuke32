@@ -1,8 +1,10 @@
-#ifndef RECORDS_H
-#define RECORDS_H
+#pragma once
 
-#include "ld_world.h"
-#include "ld_text_ref.h"
+#include "text.h"
+#include <cstdint>
+
+namespace lameduke
+{
 #pragma pack(1)
 
 /* The packed 176-byte player record used by the prototype. */
@@ -172,4 +174,5 @@ struct animwalltype {
 
 #pragma pack()
 
-#endif
+static_assert(sizeof(player_struct) == 176 && sizeof(user_defs) == 21, "Legacy record widths");
+} // namespace lameduke

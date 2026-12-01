@@ -1,13 +1,19 @@
-#include "game_engine.h"
+#include "engine_1994.h"
 #include "buildv5.h"
 #include "clip.h"
 
+#include "game.h"
+#include "global.h"
+#include "net.h"
+#include "paths.h"
+#include "premap.h"
+#include "render_effects.h"
+#include "sector.h"
+#include "v5_io.h"
+#include "view.h"
+
 namespace lameduke
 {
-extern struct user_defs ud;
-extern int32_t lockclock;
-extern short numplayers;
-extern player_struct ps[];
 
 volatile unsigned char keystatus[256];
 unsigned char keys[17], option[6], visibility = 13;
@@ -277,8 +283,6 @@ int loadMapForView(const char *name, vec3_t *pos, int16_t *angle, int16_t *sect)
         return -1;
     return result;
 }
-
-extern const char *userMapFile;
 
 int loadboard(const char *name, int32_t *x, int32_t *y, int32_t *z, int16_t *ang, int16_t *sect)
 {

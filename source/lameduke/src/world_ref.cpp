@@ -1,9 +1,10 @@
-#include "game_engine.h"
+#include "engine_1994.h"
+
+#include "v5_io.h"
+#include "world_ref.h"
 
 namespace lameduke
 {
-#include "ld_world_ref.h"
-#include "ld_v5_io.h"
 
 ld_world_ref ld_sector_ref(int32_t index, uint32_t field)
 { ld_world_ref ref={LD_WORLD_SECTOR,(uint32_t)index,field}; return ref; }

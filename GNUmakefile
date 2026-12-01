@@ -1263,30 +1263,32 @@ ifeq ($(PLATFORM),LINUX)
     $(lameduke_obj)/content.$o $(lameduke_obj)/paths.$o: lameduke_cflags += -std=gnu++17
 endif
 
-lameduke_editor_objs := astub.cpp content.cpp editor_content.cpp grpscan.cpp sounds_mapster32.cpp
+lameduke_editor_objs := \
+    astub.cpp \
+    content.cpp \
+    editor_content.cpp \
+    grpscan.cpp \
+    sounds_mapster32.cpp
 $(lameduke_obj)/astub.$o $(lameduke_obj)/sounds_mapster32.$o: lameduke_cflags += -I$(duke3d_src)
 
 lameduke_game_objs := \
-    actor_metadata.cpp \
     actor_state.cpp \
     actors.cpp \
-    audio_device.cpp \
-    canonical.cpp \
-    con_metadata.cpp \
-    con_ref.cpp \
-    content.cpp \
+    canonical_trace.cpp \
     config.cpp \
+    content.cpp \
     demo.cpp \
-    engine_adapter.cpp \
+    engine_1994.cpp \
     game.cpp \
+    game_loop.cpp \
+    game_random.cpp \
     gamedef.cpp \
+    gameexec.cpp \
     global.cpp \
     grpscan.cpp \
     init.cpp \
     input.cpp \
     lameduke.cpp \
-    ld_game.cpp \
-    ld_random.cpp \
     mapview.cpp \
     menus.cpp \
     net.cpp \
@@ -1298,7 +1300,8 @@ lameduke_game_objs := \
     savegame.cpp \
     sector.cpp \
     sounds.cpp \
-    text_ref.cpp \
+    sounds_device.cpp \
+    text.cpp \
     v5_io.cpp \
     view.cpp \
     world_ref.cpp

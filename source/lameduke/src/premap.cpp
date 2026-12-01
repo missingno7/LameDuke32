@@ -1,59 +1,30 @@
 #include "timer.h"
-#include "game_engine.h"
+#include "engine_1994.h"
+
+#include "actor_state.h"
+#include "game.h"
+#include "gameexec.h"
+#include "gamestructures.h"
+#include "global.h"
+#include "net.h"
+#include "paths.h"
+#include "premap.h"
+#include "render_effects.h"
+#include "sector.h"
+#include "sounds.h"
+#include "text.h"
+#include "view.h"
 
 namespace lameduke
 {
-#include "ld_animation.h"
-#include "ld_actor_state.h"
-#include "ld_game.h"
-#include "ld_render_effects.h"
-#include "ld_con_ref.h"
-
-
-extern short screenpeek;
-extern short myconnectindex;
-
-extern int32_t reccnt;
-extern signed char syncangvel[], syncsvel[], syncvel[];
-extern uint32_t syncbits[];
-extern unsigned char synctics;
 
 typedef char user_defs_size_check[sizeof(struct user_defs) == 21 ? 1 : -1];
 
-extern struct user_defs ud;
-extern char score_names[12][33];
-extern int32_t high_scores[12], recstat;
-
 typedef char player_size_check[sizeof(struct player_struct) == 176 ? 1 : -1];
 
-extern struct player_struct ps[17];
-
-extern int32_t msx[1024], msy[1024];
 int32_t tempwallptr;
-extern short connecthead, connectpoint2[], randomstash;
-extern short camsprite, numplayers;
-
-extern unsigned char  visibility, option[];
-
-extern int32_t totalclock, lockclock;
-extern short numanimwalls;
-
-extern void FX_StopAllSounds(void);
-
-extern void precache(void);
-
-extern unsigned char level_tick_state;
-extern signed char osyncvel[17], osyncsvel[17], osyncangvel[17];
-extern uint32_t osyncbits[17];
-
 
 /* Ken's 1994 copybuf (BUIL0422) has no modify clause: the callers reload their loop state. */
-
-extern struct animwalltype animwall[256];
-
-
-extern int32_t angvel, svel, vel;
-
 
 /* Set up map sprite pn (j < 0) or spawn tile pn at sprite j; per-picnum defaults and sector-effector setup. */
 void spawn(int32_t j, short pn)
@@ -771,14 +742,13 @@ void newgame(unsigned char vn, unsigned char ln, unsigned char sk)
 /* The live frontend resumes this body after the reference bonus loop ends. */
 void ld_finish_enterlevel(unsigned char g)
 {
-    extern const char *userMapFile;
     char levname[] = "L1.MAP";
     short i, p, load_result;
     unsigned char which_palookup;
 
     levname[0] = 'L' + ps[0].volume;
     levname[1] = '1' + ps[0].level;
-    FX_StopAllSounds();
+    ld_sound_stop_all();
     load_result = loadboard(levname, &ps[0].posx, &ps[0].posy, &ps[0].posz,
                             &ps[0].ang, &ps[0].cursectnum);
     if (load_result < 0 || (unsigned)ps[0].cursectnum >= (unsigned)numsectors)

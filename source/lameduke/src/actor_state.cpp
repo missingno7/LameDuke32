@@ -1,11 +1,11 @@
-#include "game_engine.h"
+#include "engine_1994.h"
+
+#include "actor_state.h"
+#include "gameexec.h"
+#include "paths.h"
 
 namespace lameduke
 {
-
-#include "ld_host.h"
-#include "ld_actor_state.h"
-#include "ld_con_ref.h"
 
 static ld_con_value cell_types[LD_ACTOR_ROWS * LD_ACTOR_CELLS];
 static const ld_con_value scalar_type = {LD_CON_SCALAR, 0};
@@ -127,6 +127,26 @@ int ld_actor_validate(unsigned *flat_index)
     }
     if (flat_index) *flat_index = first;
     return first_result;
+}
+
+ld_con_value ld_actor_modified_type(ld_con_value previous)
+{
+    if (previous.kind == LD_CON_SCRIPT_REFERENCE || previous.kind == LD_CON_ADDRESS_EXPRESSION) {
+        ld_con_value expression = {LD_CON_ADDRESS_EXPRESSION, 0};
+        return expression;
+    }
+    return previous;
+}
+
+int ld_actor_observe_value(ld_con_value type, uint32_t bits, ld_con_value *out)
+{
+    if (type.kind == LD_CON_SCRIPT_REFERENCE) {
+        if (!out || type.value > LD_CON_SCRIPT_WORDS || bits != ld_con_reference_bits(type.value))
+            return LD_CON_OBSERVATION_INVALID;
+        *out = type;
+        return LD_CON_OBSERVATION_OK;
+    }
+    return ld_con_observe(type, bits, 0, sizeof(int32_t), out);
 }
 
 } // namespace lameduke

@@ -1,8 +1,8 @@
 #pragma once
 
 #include "fix16.h"
-#include "gamefunc.h"
-#include "ld_clock.h"
+#include "function.h"
+#include "game.h"
 
 namespace lameduke
 {

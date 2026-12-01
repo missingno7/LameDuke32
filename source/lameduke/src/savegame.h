@@ -1,6 +1,9 @@
-#ifndef LAMEDUKE_LD_SAVEGAME_H
-#define LAMEDUKE_LD_SAVEGAME_H
+#pragma once
 
+#include <cstdint>
+
+namespace lameduke
+{
 enum { LD_SAVEGAME_VERSION = 3, LD_SAVEGAME_MANUAL_SLOTS = 8,
        LD_SAVEGAME_QUICK = LD_SAVEGAME_MANUAL_SLOTS, LD_SAVEGAME_AUTO, LD_SAVEGAME_SLOTS,
        LD_SAVE_THUMB_WIDTH = 320, LD_SAVE_THUMB_HEIGHT = 200,
@@ -22,5 +25,4 @@ struct ld_savegame_metadata
 };
 ld_savegame_slot_status ld_savegame_slot_metadata(unsigned slot, ld_savegame_metadata *metadata,
                                                   uint8_t *thumbnail = nullptr);
-
-#endif
+} // namespace lameduke

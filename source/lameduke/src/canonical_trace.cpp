@@ -1,4 +1,15 @@
-#include "game_engine.h"
+#include "engine_1994.h"
+
+#include "actor_state.h"
+#include "canonical_trace.h"
+#include "gamedef.h"
+#include "gameexec.h"
+#include "global.h"
+#include "net.h"
+#include "premap.h"
+#include "sector.h"
+#include "text.h"
+#include "world_ref.h"
 
 namespace lameduke
 {
@@ -27,71 +38,6 @@ typedef struct {
 
 static writer_t canonicalWriter;
 static uint32_t demo_count;
-extern char parsing_state;
-extern signed char brace_depth;
-extern unsigned char checking_ifelse;
-extern int32_t msx[1024];
-extern int32_t msy[1024];
-extern struct animwalltype animwall[256];
-extern int16_t animatesect[LD_ANIMATION_CAPACITY];
-extern int32_t animategoal[LD_ANIMATION_CAPACITY];
-extern struct user_defs ud;
-extern struct player_struct ps[17];
-extern unsigned char typemessage[80];
-extern short numanimwalls;
-extern int32_t vel;
-extern int32_t svel;
-extern int32_t angvel;
-extern int32_t lockclock;
-extern short randomstash;
-extern short neartagsprite;
-extern short neartagsector;
-extern short neartagwall;
-extern int32_t neartaghitdist;
-extern int32_t reccnt;
-extern int32_t animatecnt;
-extern uint32_t syncbits[17];
-extern uint32_t osyncbits[17];
-extern int32_t recstat;
-extern int32_t current_menu;
-extern short menu_drag;
-extern short menu_x;
-extern short menu_y;
-extern int32_t animatevel[LD_ANIMATION_CAPACITY];
-extern char playerreadyflag[16];
-extern ld_quote_source user_quote_source;
-extern short menu_mouse;
-extern short menu_previous_buttons;
-extern unsigned char typemessageleng;
-extern short screenpeek;
-extern short user_quote_time;
-extern short hudpulse;
-extern short menu_zoom;
-extern unsigned char level_tick_state;
-extern unsigned char synctics;
-extern char music_fn[LD_MUSIC_EPISODES][LD_MUSIC_LEVELS][LD_MUSIC_NAME_BYTES];
-extern int32_t labelcnt;
-extern char env_music_fn[LD_MUSIC_ENVIRONMENT][LD_MUSIC_NAME_BYTES];
-extern short camsprite;
-extern signed char syncvel[17];
-extern signed char osyncvel[17];
-extern signed char syncsvel[17];
-extern signed char osyncsvel[17];
-extern signed char syncangvel[17];
-extern signed char osyncangvel[17];
-extern unsigned char warning;
-extern unsigned char error;
-extern char killit_flag;
-extern int32_t high_scores[12];
-extern short connectpoint2[16];
-extern int32_t tempwallptr;
-extern int16_t cached_cansee;
-extern int16_t connecthead;
-extern char fta_quotes[13][32];
-extern int16_t hit_sprite;
-extern int16_t myconnectindex;
-extern int16_t numplayers;
-extern char score_names[12][33];
 namespace
 {
 static ld_world_ref animation_targets[LD_ANIMATION_CAPACITY];
@@ -272,7 +218,6 @@ static int write_step(writer_t *writer, uint32_t cursor, const uint8_t input8[8]
     }
     return put_u32(out, UINT32_MAX);
 }
-
 
 } // namespace
 

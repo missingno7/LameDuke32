@@ -1,13 +1,15 @@
-/* Portable replacements for the 32-bit Watcom inline x86 in PRAGMAS.H.
-   Keep arithmetic explicitly modulo 2^32 and use 64-bit intermediates so
-   GCC's optimizer cannot change the historical IMUL/SHRD results. */
-#ifndef LAMEDUKE_PRAGMAS_H
-#define LAMEDUKE_PRAGMAS_H
+#pragma once
 
-#include "ld_host.h"
 #include <stdint.h>
 #include <limits.h>
 #include <stdlib.h>
+
+namespace lameduke
+{
+/* Portable replacements for the 32-bit Watcom inline x86 in PRAGMAS.H.
+   Keep arithmetic explicitly modulo 2^32 and use 64-bit intermediates so
+   GCC's optimizer cannot change the historical IMUL/SHRD results. */
+
 
 static inline int32_t ld_i32(uint32_t v)
 {
@@ -94,69 +96,4 @@ LD_DIVSCALE_FIXED(25) LD_DIVSCALE_FIXED(26) LD_DIVSCALE_FIXED(27) LD_DIVSCALE_FI
 LD_DIVSCALE_FIXED(29) LD_DIVSCALE_FIXED(30) LD_DIVSCALE_FIXED(31) LD_DIVSCALE_FIXED(32)
 #undef LD_DOUBLEMULSCALE_FIXED
 #undef LD_DIVSCALE_FIXED
-
-void fill_dwords(void *dest, uint32_t value, uint32_t count);
-
-/* Counts preserve their original units. */
-void clearbufbyte(intptr_t dst, int32_t byte_count, int32_t value);
-void ld_copybuf(intptr_t src, intptr_t dst, int32_t dword_count);
-void copybufbyte(intptr_t src, intptr_t dst, int32_t byte_count);
-int32_t readpixel(intptr_t address);
-void drawpixel(intptr_t address, int32_t value);
-void drawpixels(intptr_t address, int32_t value);
-void drawpixeles(intptr_t address, int32_t value);
-void setcolor16(int32_t value);
-void koutp(int32_t port, int32_t value);
-void koutpw(int32_t port, int32_t value);
-unsigned kinp(int32_t port);
-void limitrate(void);
-int32_t groudat(int32_t x, int32_t y, intptr_t base);
-intptr_t drawslab(intptr_t dst, int32_t count, int32_t color, int32_t stride);
-void qinterpolate(intptr_t dst, int32_t count, int32_t value, int32_t increment);
-void setgotpic(int32_t tile);
-void sethlinesizes(int32_t logx,int32_t logy,intptr_t tile);
-void sethlinechainsizes(int32_t logx,int32_t logy,intptr_t tile);
-void setpalookupaddress(intptr_t palette);
-void chainsetpalookupaddress(intptr_t palette);
-intptr_t hlineasm64(int32_t,int32_t,int32_t,int32_t,int32_t,intptr_t);
-intptr_t hchainasm64(int32_t,int32_t,int32_t,int32_t,int32_t,intptr_t);
-int32_t setvlinebpl(int32_t stride);
-void ld_raster_bind_target(const ld_render_target *target);
-void ld_raster_bind_tile(intptr_t base, int32_t extent, int32_t height, intptr_t arena, size_t arena_extent);
-
-intptr_t fixtransluscence(intptr_t table);
-int32_t setupvlineasm(int32_t shift);
-int32_t setupmvlineasm(int32_t shift,int32_t saturate);
-int32_t setuptvlineasm(int32_t shift,int32_t saturate);
-int32_t vlineasm1(int32_t,intptr_t,int32_t,int32_t,intptr_t,intptr_t);
-int32_t mvlineasm1(int32_t,intptr_t,int32_t,int32_t,intptr_t,intptr_t);
-int32_t tvlineasm1(int32_t,intptr_t,int32_t,int32_t,intptr_t,intptr_t);
-int32_t setuptvlineasm2(int32_t shift,intptr_t palette1,intptr_t palette2);
-intptr_t tvlineasm2(int32_t,int32_t,int32_t,int32_t,int32_t,intptr_t);
-intptr_t vlineasm4(int32_t *coords, const int32_t *increments, int32_t count,
-                   const intptr_t *tiles, const intptr_t *palettes, intptr_t dst);
-intptr_t mvlineasm4(int32_t *coords, const int32_t *increments, int32_t count,
-                   const intptr_t *tiles, const intptr_t *palettes, intptr_t dst);
-void setupspritevline(intptr_t,int32_t,int32_t,int32_t,int32_t,int32_t);
-void spritevline(int32_t,int32_t,int32_t,int32_t,intptr_t,intptr_t);
-void msethlineshift(int32_t logx,int32_t logy);
-intptr_t mhline(intptr_t,int32_t,int32_t,int32_t,int32_t,intptr_t);
-intptr_t mhlineskipmodify(intptr_t,int32_t,int32_t,int32_t,int32_t,intptr_t);
-void tsethlineshift(int32_t logx,int32_t logy);
-intptr_t thline(intptr_t,int32_t,int32_t,int32_t,int32_t,intptr_t);
-intptr_t thlineskipmodify(intptr_t,int32_t,int32_t,int32_t,int32_t,intptr_t);
-void setupmouse(void);
-void readmousexy(short *x,short *y);
-void readmousebstatus(short *buttons);
-void int5(void);
-int32_t drawpixel16(int32_t address);
-intptr_t hlin16(intptr_t address,int32_t count);
-void vlin16first(intptr_t address,int32_t count);
-void vlin16(intptr_t address,int32_t count);
-void fillscreen16(int32_t address,int32_t color,int32_t count);
-/* Read a logical VGA mode-16 pixel (four bitplanes, MSB-first within a byte). */
-unsigned char ld_planar_pixel(uint32_t pixel_index);
-/* Legacy register slots shared by raster kernels. Scalar users consume 32 bits. */
-extern intptr_t asm1, asm2, asm3, asm4;
-
-#endif
+} // namespace lameduke

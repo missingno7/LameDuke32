@@ -1,4 +1,4 @@
-#include "game_engine.h"
+#include "engine_1994.h"
 #include "control.h"
 #include "_control.h"
 #include "config.h"
@@ -10,18 +10,14 @@
 
 #include "input.h"
 
+#include "game.h"
+#include "gamestructures.h"
+#include "global.h"
+#include "net.h"
+#include "view.h"
+
 namespace lameduke
 {
-
-extern int32_t angvel, svel, vel;
-extern unsigned char synctics;
-extern signed char syncvel[], syncsvel[], syncangvel[];
-extern uint32_t syncbits[];
-extern short menu_x, menu_y, menu_drag, menu_previous_buttons, menu_mouse;
-extern user_defs ud;
-extern int32_t recstat, totalclock;
-extern short myconnectindex;
-extern player_struct ps[];
 
 int32_t user_defs::mouseaiming = 0;
 int32_t user_defs::mouseflip = 1;

@@ -1,9 +1,12 @@
 #include "content.h"
-#include "game_engine.h"
+#include "engine_1994.h"
 
 #ifndef _WIN32
 # include <filesystem>
 #endif
+
+#include "global.h"
+#include "paths.h"
 
 namespace lameduke
 {

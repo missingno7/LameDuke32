@@ -1,10 +1,11 @@
-#ifndef GAMEDEF_H
-#define GAMEDEF_H
+#pragma once
 
-#include "records.h"
-#include "ld_actor_state.h"
-#include "ld_con_ref.h"
+#include "gamestructures.h"
+#include "actor_state.h"
+#include "gameexec.h"
 
+namespace lameduke
+{
 #define LABELSIZE 64
 #define MAXLABELS LD_CON_LABELS
 
@@ -30,23 +31,26 @@ enum actor_cell {
     ACTOR_ACTION_FRAME, ACTOR_ACTION_PTR
 };
 
-extern struct player_struct ps[17];
-
-extern char tempbuf[];
-extern char *textptr;
-extern char *label;
-extern int32_t labelcnt;
-extern unsigned char warning, error;
 extern char *last_used_text;
 extern short line_number, total_lines, hit_sprite;
 extern char parsing_state;
 extern signed char brace_depth;
 extern char *sound_names[39];
-extern char killit_flag;
 extern short cached_cansee;
 extern unsigned char checking_ifelse;
-extern unsigned char synctics;
-extern signed char syncsvel[], syncvel[];
-extern uint32_t syncbits[];
 
-#endif
+void execute(short i, short p, int32_t x);
+short furthestangle(short i, short angs);
+short getincangle(short a, short na, short shift);
+void getlabel(void);
+char isaltok(char c);
+char ispecial(char c);
+int32_t keyword(void);
+void loadefs(void);
+void move_actor(short i, short p, int32_t x);
+char parse(short i, short p, int32_t x);
+char parsecommand(void);
+void passone(void);
+void transnum(void);
+int32_t transword(void);
+} // namespace lameduke

@@ -10,12 +10,13 @@
 extern int FX_Installed;
 extern char SDLAudioDriverName[16];
 
+#include "engine_1994.h"
+#include "paths.h"
+#include "sounds.h"
+
 namespace lameduke
 {
-#include "ld_audio.h"
 
-extern int ld_headless;
-extern unsigned char option[6];
 void loadsounds();
 void ld_restart_level_music();
 

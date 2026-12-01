@@ -1,10 +1,12 @@
 #include "content.h"
 #include "editor_content.h"
-#include "game_engine.h"
+#include "engine_1994.h"
 #include "grpscan.h"
 #include "vfs.h"
 
 #include <string>
+
+#include "global.h"
 
 namespace lameduke
 {

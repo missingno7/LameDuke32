@@ -4,6 +4,7 @@
 #include "palette.h"
 #include "renderlayer.h"
 #include "vfs.h"
+#include "v5_io.h"
 
 #include <cctype>
 #include <cerrno>
@@ -22,6 +23,9 @@
 # include <unistd.h>
 #endif
 
+
+uint8_t renderGet19941230SectorSpritePalette(int16_t sectnum);
+void renderSet19941230SpritePaletteResolver(uint8_t (*resolver)(int16_t index, int16_t sectnum));
 
 namespace lameduke
 {
@@ -56,45 +60,18 @@ inline const unsigned char *textBytes(const char *text)
 enum { LD_MAXSECTORS = 1024, LD_MAXWALLS = 8192, LD_MAXSPRITES = 4096,
        LD_MAXSTATUS = 1024, LD_MAXTILES = 4096, LD_MAXPLAYERS = 17, MAXEXTRAS = 4096 };
 
-uint32_t processId();
-bool publishFile(const char *source, const char *destination, bool replace);
 
-#include "ld_host.h"
-#include "pragmas.h"
-#include "records.h"
-#include "ld_animation.h"
-#include "ld_audio_legacy.h"
-#include "ld_con_metadata.h"
-#include "ld_con_ref.h"
-#include "ld_actor_state.h"
-#include "ld_game.h"
-#include "ld_render_effects.h"
-#include "ld_compat.h"
-#include "ld_v5_io.h"
-#include "game_functions.h"
-
-inline int32_t gametext(int32_t x, int32_t y, const char *text, unsigned char shade)
-{
-    return gametext(x, y, textBytes(text), shade);
-}
-
-inline int32_t minitext(int32_t x, int32_t y, const char *text, unsigned char shade)
-{
-    return minitext(x, y, textBytes(text), shade);
-}
 
 extern volatile unsigned char keystatus[256];
 extern unsigned char keys[17], option[6], visibility;
-extern char spritepal[LD_MAXSPRITES], gotpic[LD_VIEW_TILE_BYTES];
+extern char spritepal[LD_MAXSPRITES];
 extern int32_t totalclock, totalclocklock;
 extern short moustat, numextras;
 extern extratype extra[MAXEXTRAS];
 extern int32_t qsetmode;
 extern int ld_sound_enabled;
 
-void ld_audio_init(int enabled);
 bool readReplaySetup();
-int runHeadlessReplay(int argc, const char *const *argv);
 void encodeWorld(uint8_t *sprites, uint8_t *sectors, uint8_t *walls, int16_t *sectorHeads,
                  int16_t *statusHeads, int16_t *sectorPrev, int16_t *sectorNext);
 int32_t legacyWallTailRead(uint32_t field);
@@ -131,4 +108,31 @@ void nextpage();
 void int5();
 void copybufbyte(intptr_t source, intptr_t dest, int32_t count);
 void clearbufbyte(intptr_t dest, int32_t count, int32_t value);
+
+extern uint32_t ld_libc_rand_state;
+enum { LD_CLASSIC_WIDTH = 320, LD_CLASSIC_HEIGHT = 200, LD_CLASSIC_PITCH = LD_CLASSIC_WIDTH,
+       LD_UI_WIDTH = LD_CLASSIC_WIDTH, LD_UI_HEIGHT = LD_CLASSIC_HEIGHT,
+       LD_CAMERA_SIZE = 96, LD_LINEAR_MODE = LD_CLASSIC_HEIGHT,
+       LD_MAX_RENDER_DIMENSION = 8192 };
+
+void ld_timer_start();
+void ld_timer_stop();
+void ld_timer_tick();
+void ld_fatal(const char *message);
+int ld_rand();
+void ld_srand(unsigned seed);
+int ld_getch();
+void precache();
+void qsetmode640350();
+void restoreV5Sidecars(const v5_sectortype *sectors, const v5_walltype *walls);
+
+/* Call-site helpers for confirmed original compiler/layout behavior. */
+int32_t ld_legacy_sprite_angle(short index);
+int32_t ld_legacy_checkhitceiling(short sect);
+uwallptr_t ld_legacy_wall(short index);
+sectortype *ld_legacy_sector(short index);
+
+void ld_copybuf(intptr_t src, intptr_t dst, int32_t dword_count);
+
+void ld_check_world_extensions();
 } // namespace lameduke

@@ -1,8 +1,10 @@
-#include "game_engine.h"
+#include "engine_1994.h"
+
+#include "game.h"
+#include "v5_io.h"
 
 namespace lameduke
 {
-#include "ld_v5_io.h"
 
 static uint8_t decode_uint8_t(const uint8_t *p) { return p[0]; }
 static int8_t decode_int8_t(const uint8_t *p)

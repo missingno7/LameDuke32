@@ -1,12 +1,20 @@
-#include "game_engine.h"
+#include "engine_1994.h"
 #include "input.h"
+
+#include "actors.h"
+#include "game.h"
+#include "gamedef.h"
+#include "gameexec.h"
+#include "gamestructures.h"
+#include "global.h"
+#include "player.h"
+#include "premap.h"
+#include "render_effects.h"
+#include "sector.h"
+#include "sounds.h"
 
 namespace lameduke
 {
-#include "player.h"
-#include "ld_render_effects.h"
-#include "ld_con_ref.h"
-#include "ld_compat.h"
 
 /* The tile IDs used by the prototype and its DEFS.CON. */
 #define SHOTSPARK1 191
@@ -18,7 +26,6 @@ namespace lameduke
 #define HANDREMOTE 1140
 #define OTHERSHOTSPARK 1210
 #define CLUB 1230
-extern struct user_defs ud;         /* the 21-byte USERDEFS.TMP block defined by GLOBAL */
 
 namespace
 {
@@ -47,7 +54,6 @@ fix16_t ld_player_preview_pitch(short player, fix16_t pitchDelta)
     float const boundedPitch = clamp(pitch, atan2f(-100.f, 128.f), atan2f(99.f, 128.f));
     return fix16_clamp(fix16_from_float(100.f + 128.f * tanf(boundedPitch)), 0, F16(199));
 }
-
 
 /* Kick player snum's view (horiz +-4, look_ang = +-2*damage) away from the side sprite i hit from. */
 void kickview(short snum, short i)
@@ -480,16 +486,16 @@ void update_air(short snum)
                 ps[snum].health--;
             else
                 ps[snum].health = 0;
-            FX_SetVolume(ud.sound_volume);
+            ld_fx_set_volume(ud.sound_volume);
         } else {
-            FX_SetVolume(ud.sound_volume - 32);
+            ld_fx_set_volume(ud.sound_volume - 32);
             if (--ps[snum].airleft < 1) {
                 ps[snum].scuba_on = 0;
                 ps[snum].airleft = 1728;
             }
         }
     } else {
-        FX_SetVolume(ud.sound_volume);
+        ld_fx_set_volume(ud.sound_volume);
         if (ps[snum].scuba_on == 0)
             ps[snum].airleft = 1728;
     }
