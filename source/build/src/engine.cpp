@@ -9186,6 +9186,14 @@ int16_t headspritesect_19941230(int16_t sectnum)
     return (unsigned)sectnum < (unsigned)numsectors ? headspritesect[sectnum] : -1;
 }
 
+// Snapshot restores install the sprite records and links before this head.
+void engineSetDetachedSpriteHead_19941230(int16_t head)
+{
+    Bassert(enginecompatibilitymode == ENGINE_19941230);
+    Bassert(head == -1 || (unsigned)head < MAXSPRITESV7);
+    detachedSpriteHead_19941230 = head;
+}
+
 // insert sprite at the head of sector list, change .sectnum
 LISTFN_STATIC void do_insertsprite_at_headofsect(int16_t spritenum, int16_t sectnum)
 {

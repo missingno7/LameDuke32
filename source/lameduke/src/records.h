@@ -159,6 +159,7 @@ struct user_defs {
 
     // Frontend settings are independent of the legacy USERDEFS.TMP record.
     static int32_t mouseaiming;          // 0: toggle, 1: hold to aim
+    static int32_t auto_run;
     static int32_t mouseflip;
 };
 

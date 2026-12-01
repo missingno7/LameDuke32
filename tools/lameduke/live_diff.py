@@ -345,7 +345,8 @@ def native_invocation(scenario, assets, trial, exe, backend):
     arguments = [str(exe), "--data", str(assets), "--userdir", str(profile)]
     if backend == "port":
         debug = read_int((assets / "USERDEFS.TMP").read_bytes(), 5, "h")
-        cfg = ["ld_keys_classic",
+        # Match the DOS input fixture, where running requires Shift.
+        cfg = ["ld_keys_classic", "cl_autorun 0",
                f"ld_debug {int(bool(debug) or '/d' in scenario['settings'].get('dos_args', []))}"]
         if scenario["settings"].get("bind_debug"):
             cfg.append('bindkey "Debug_Toggle" "D"')

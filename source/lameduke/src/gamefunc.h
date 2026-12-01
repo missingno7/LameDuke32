@@ -20,7 +20,7 @@ void ld_game_start_from_menu(unsigned char skill);
     X(Knuckles) X(Steroids) X(Shield) X(Scuba) X(Holo_Duke) X(Jetpack) \
     X(Debug_Doors) X(Debug_Toggle) X(Debug_Warp) X(Reserved_F6) \
     X(Brightness) X(Visibility) X(Toggle_Sound) X(Toggle_Music) \
-    X(Send_Message) X(View_Player) X(Screenshot) X(Menu) X(Show_Console) X(Mouse_Aiming)
+    X(Send_Message) X(View_Player) X(Screenshot) X(Menu) X(Show_Console) X(Mouse_Aiming) X(AutoRun)
 
 enum GameFunction
 {

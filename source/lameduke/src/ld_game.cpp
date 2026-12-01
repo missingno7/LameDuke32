@@ -224,7 +224,10 @@ void liveHud(short view)
     if (ud.gamepaused && ps[view].dimensionmode == 3)
         draw_pause_sign();
     if (!(ps[myconnectindex].gm & MODE_MENU))
+    {
         ld_view_player_hud(view);
+        ld_input_draw_run_quote();
+    }
     if (ps[myconnectindex].gm & MODE_TYPE)
         gametext(10, 140, typemessage, next_text_shade());
 }
@@ -817,7 +820,12 @@ int lameduke_run_game()
         ld_input_set_movement(focused && !menu && !warping && !bonus &&
                               (player.gm & MODE_GAME) && !(player.gm & MODE_TYPE));
 
-        if (!due && !levelRequested)
+        // Refresh the menu from the last logical view between fixed updates.
+        // The script clock keeps its original one-pump-per-update schedule.
+        bool const menuFrame = menu && !bonus && !warping &&
+            (ld_live_script_enabled ? due : engineFPSLimit(!appactive));
+        Menu_PollWheel(menu && focused && !bonus && !warping);
+        if (!due && !levelRequested && !menuFrame)
         {
             if (!independent || !presentLive(screenpeek, focused))
                 idle_waitevent_timeout(1);
@@ -825,8 +833,9 @@ int lameduke_run_game()
         }
         uint32_t const now = liveNow();
         uint32_t const previousDeadline = deadline;
-        deadline = demo ? now + 1 : now + LD_LIVE_TICS;
-        if (focused)
+        if (due)
+            deadline = demo ? now + 1 : now + LD_LIVE_TICS;
+        if (focused && (!menu || menuFrame || bonus || warping))
         {
             if (!bonus && (::keyGetState(sc_LeftAlt) || ::keyGetState(sc_RightAlt)) &&
                 ::keyGetState(sc_Enter))
@@ -886,7 +895,7 @@ int lameduke_run_game()
         }
 
         bool const interpolateDemo = demo && r_interpolate && !ld_live_script_enabled;
-        if (demo)
+        if (demo && due)
         {
             while (totalclock > lockclock && demoCursor < demoCount)
             {
@@ -910,9 +919,7 @@ int lameduke_run_game()
 
         short const view = screenpeek;
         bool const hasWorld = demo || (player.gm & MODE_GAME);
-        if (!hasWorld)
-            videoClearScreen(0);
-        else if (!demo && menu)
+        if (hasWorld && due && !demo && menu)
         {
             deadline = previousDeadline;
             do
@@ -925,11 +932,21 @@ int lameduke_run_game()
                     break;
             } while (int32_t(now - deadline) >= 0);
         }
-        else
+        else if (hasWorld && due)
         {
             ld_view_set_ui(demo ? ld_view_demo_hud : liveHud);
             ld_view_logical_frame(view);
         }
+        if (menu && !menuFrame)
+        {
+            if (hasWorld)
+                ld_view_prepare_cameras();
+            pan3dsound();
+            idle_waitevent_timeout(1);
+            continue;
+        }
+        if (!hasWorld)
+            videoClearScreen(0);
         bool const deferPresentation = independent && !(player.gm & MODE_MENU);
         bool presented = false;
         if (deferPresentation)

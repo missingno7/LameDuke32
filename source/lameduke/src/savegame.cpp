@@ -91,6 +91,7 @@ struct snapshot {
     LAVA_ARRAYS(STAGE_ARRAY)
 #undef STAGE_FIELD
 #undef STAGE_ARRAY
+    int16_t detachedSpriteHead; // Derived from the saved sector numbers and links.
     int16_t paused, camera;
     uint8_t effect_tiles; /* Pending visibility effects for lava, mirror and water. */
     struct ld_sound_snapshot sound;
@@ -415,15 +416,18 @@ static int validate_lists(const struct snapshot *s, int sectors, int last)
     uint8_t seen[LD_MAXSPRITES] = {0};
     const char *what = sectors ? "Invalid save sprite sector list" : "Invalid save sprite status list";
 
-    /* Include the free list. Its order determines subsequent sprite IDs. */
-    for (int list = 0; list <= last; ++list) {
-        int i = head[list], previous = -1;
+    /* Include the detached sector and the free list. The free list order
+     * determines subsequent sprite IDs. */
+    for (int list = sectors ? -1 : 0; list <= last; ++list) {
+        int i = list < 0 ? s->detachedSpriteHead : head[list];
+        unsigned const index = list < 0 ? s->detachedSpriteHead : list;
+        int previous = -1;
         while (i != -1) {
             if (!in_range(i, LD_MAXSPRITES) || seen[i] || prev[i] != previous)
-                return bad_index(what, list);
+                return bad_index(what, index);
             const v5_spritetype *sp = &s->sprites[i];
             if ((sectors ? sp->sectnum : sp->statnum) != list)
-                return bad_index(what, list);
+                return bad_index(what, index);
             seen[i] = 1;
             previous = i;
             i = next[i];
@@ -434,7 +438,7 @@ static int validate_lists(const struct snapshot *s, int sectors, int last)
     return 1;
 }
 
-static int validate_world(const struct snapshot *s)
+static int validate_world(struct snapshot *s)
 {
     if (s->numsectors <= 0 || s->numsectors > LD_MAXSECTORS ||
         s->numwalls <= 0 || s->numwalls > LD_MAXWALLS ||
@@ -467,17 +471,19 @@ static int validate_world(const struct snapshot *s)
             return bad_index("Invalid save wall reference at wall", i);
     }
 
+    s->detachedSpriteHead = -1;
     for (unsigned i = 0; i < LD_MAXSPRITES; ++i) {
         const v5_spritetype *sp = &s->sprites[i];
         if (sp->sectnum == LD_MAXSECTORS && sp->statnum == LD_MAXSTATUS)
             continue;
-        /* An authored sector -1 uses a private engine list and legacy alias.
-         * Its head is outside the public sprite-list storage. */
-        if (sp->sectnum == -1)
-            return bad_index("Unsupported legacy sprite sector -1 at sprite", i);
-        if (!in_range(sp->sectnum, s->numsectors) || !in_range(sp->statnum, LD_MAXSTATUS) ||
+        if (!optional_index(sp->sectnum, s->numsectors) || !in_range(sp->statnum, LD_MAXSTATUS) ||
             !in_range(sp->picnum, LD_MAXTILES))
             return bad_index("Invalid save sprite reference at sprite", i);
+        if (sp->sectnum == -1 && s->prevspritesect[i] == -1) {
+            if (s->detachedSpriteHead != -1)
+                return bad_index("Invalid save sprite sector list at sprite", i);
+            s->detachedSpriteHead = i;
+        }
     }
     return validate_lists(s, 1, LD_MAXSECTORS) && validate_lists(s, 0, LD_MAXSTATUS);
 }
@@ -498,7 +504,8 @@ static int validate_player(const struct snapshot *s)
         (p->dimensionmode != 2 && p->dimensionmode != 3) || p->screen_size < -4 || p->screen_size > 64 ||
         !in_range(p->ftq, 13) || !in_range(p->ang, 2048) || !in_range(p->horiz, 200) ||
         !in_range(p->i, LD_MAXSPRITES) || !in_range(p->cursectnum, s->numsectors) ||
-        !in_range(p->startsectnum, s->numsectors) || s->sprites[p->i].statnum != STAT_PLAYER)
+        !in_range(p->startsectnum, s->numsectors) || s->sprites[p->i].statnum != STAT_PLAYER ||
+        !in_range(s->sprites[p->i].sectnum, s->numsectors))
         return reject("Invalid save local player state");
     return 1;
 }
@@ -571,8 +578,7 @@ static int local_session(void)
 
 static void captureWorld(snapshot *s)
 {
-    // Use the canonical v5 projection for the authored heights and second
-    // wall links. This format excludes the detached list, as reference v2 does.
+    // Use the canonical v5 projection for the authored heights and second wall links.
     std::array<uint8_t, LD_MAXSECTORS * LD_V5_SECTOR_BYTES> sectors;
     std::array<uint8_t, LD_MAXWALLS * LD_V5_WALL_BYTES> walls;
     std::array<uint8_t, LD_MAXSPRITES * LD_V5_SPRITE_BYTES> sprites;
@@ -642,6 +648,7 @@ static void installWorld(const snapshot *s)
     memcpy(nextspritesect, s->nextspritesect, sizeof(s->nextspritesect));
     memcpy(prevspritestat, s->prevspritestat, sizeof(s->prevspritestat));
     memcpy(nextspritestat, s->nextspritestat, sizeof(s->nextspritestat));
+    engineSetDetachedSpriteHead_19941230(s->detachedSpriteHead);
     memset(spriteext, 0, sizeof(*spriteext)*MAXSPRITES);
     memset(spritesmooth, 0, sizeof(*spritesmooth)*MAXSPRITES);
     restoreV5Sidecars(s->sectors, s->walls);
@@ -671,8 +678,6 @@ static int capture(struct snapshot *s)
     s->effect_tiles = ((gotpic[49/8] & 2) != 0) |
                       (((gotpic[570/8] & 4) != 0) << 1) |
                       (((gotpic[572/8] & 16) != 0) << 2);
-    if (headspritesect_19941230(-1) >= 0)
-        return reject("Unsupported legacy sprite sector -1");
     captureWorld(s);
     memcpy(s->extras, extra, sizeof(s->extras));
     memcpy(s->players, ps, sizeof(s->players));
@@ -695,7 +700,9 @@ static int capture(struct snapshot *s)
                 cell->bits = (int32_t)wire_actor_bits(*cell);
             }
         }
-    return validate_snapshot(s);
+    return validate_snapshot(s) &&
+           (s->detachedSpriteHead == headspritesect_19941230(-1) ||
+            reject("Invalid live detached sprite head"));
 }
 
 static void install(const struct snapshot *s)
