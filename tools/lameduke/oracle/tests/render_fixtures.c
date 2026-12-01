@@ -184,6 +184,9 @@ static void heightmap(void) {
     before("heightmap"); displayrooms(0); after("heightmap");
 }
 static void marker(void) {
+    /* The fixture models the original row-99, cross-column compositor. */
+    extern int ld_water_original;
+    ld_water_original = 1;
     unsigned char *fb=(unsigned char *)frameplace;
     const unsigned lengths[]={0,1,63,64,80,98};
     for(unsigned n=0;n<sizeof lengths/sizeof lengths[0];n++) {

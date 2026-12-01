@@ -1712,7 +1712,9 @@ int32_t loaddefinitionsfile(const char *fn);
 // -2, board is dodgy
 struct v5board_t;
 int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos, int16_t *daang, int16_t *dacursectnum,
-                            v5board_t *v5board = nullptr);
+                            v5board_t *v5board = nullptr, bool captureV4Only = false);
+int32_t engineSaveBoardV4(const char *filename, const vec3_t *dapos, int16_t daang, int16_t dacursectnum,
+                          const v5board_t &board, char *error, size_t errorSize);
 int32_t engineSaveBoardV5(const char *filename, const vec3_t *dapos, int16_t daang, int16_t dacursectnum,
                           const v5board_t &v5board, char *error, size_t errorSize);
 

@@ -1,4 +1,4 @@
-"""Verify real v5 codecs across host ABIs and production world round trips."""
+"""Verify the oracle's v5 codecs across host ABIs and round-trip historical boards."""
 from __future__ import annotations
 import argparse
 import hashlib
@@ -35,8 +35,8 @@ def main():
         for char_flag in ('-fsigned-char','-funsigned-char'):
             exe=out/('codec-'+optimization[1:]+'-'+char_flag[2:]+('.exe' if os.name=='nt' else ''))
             run([cc,'-std=c99',optimization,char_flag,'-Wall','-Wextra','-Werror',
-                 '-I'+str(ROOT/'source/lameduke/reference/include'),ROOT/'source/lameduke/reference/tests/v5_io.c',
-                 ROOT/'source/lameduke/reference/engine/v5_io.c','-o',exe])
+                 '-I'+str(ROOT/'tools/lameduke/oracle/include'),ROOT/'tools/lameduke/oracle/tests/v5_io.c',
+                 ROOT/'tools/lameduke/oracle/engine/v5_io.c','-o',exe])
             print(run([exe,*(assets/(name+'.MAP') for name in MAPS)]).strip(),flush=True)
     if not args.codec_only:
         machine=subprocess.check_output([cc,'-dumpmachine'],text=True).strip()
@@ -48,14 +48,15 @@ def main():
             exe=obj.with_suffix('.exe')
             compilation=plan['components']['ldreference_game']['compile_c']
             run([*compilation,
-                 '-c',ROOT/'source/lameduke/reference/tests/v5_board.c','-o',obj])
+                 '-c',ROOT/'tools/lameduke/oracle/tests/v5_board.c','-o',obj])
             objects=[p for p in native_build.objects(plan) if p.name!='main.o']
             run([*plan['compilers']['CXX']['command'],obj,*objects,'-o',exe,*native_build.link_flags(plan)])
             user=out/('user-'+str(int(release)))
             print(run([exe,assets,user]).strip(),flush=True)
-    sources=['source/lameduke/reference/include/ld_world.h','source/lameduke/reference/include/ld_v5_io.h',
-             'source/lameduke/reference/engine/v5_io.c','source/lameduke/reference/engine/v5_board.c',
-             'source/lameduke/reference/tests/v5_io.c','source/lameduke/reference/tests/v5_board.c',
+    sources=['source/lameduke/src/ld_v5_wire.h',
+             'tools/lameduke/oracle/include/ld_world.h','tools/lameduke/oracle/include/ld_v5_io.h',
+             'tools/lameduke/oracle/engine/v5_io.c','tools/lameduke/oracle/engine/v5_board.c',
+             'tools/lameduke/oracle/tests/v5_io.c','tools/lameduke/oracle/tests/v5_board.c',
              'tools/lameduke/test_v5_io.py']
     receipt={'compiler':subprocess.check_output([cc,'--version'],text=True),'results':results,
              'source_sha256':{p:hashlib.sha256((ROOT/p).read_bytes()).hexdigest() for p in sources},

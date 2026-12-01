@@ -74,11 +74,10 @@ devices stop. Device initialization rejects a missing application runtime.
 The native window handle belongs to the shared SDL2 host, exposed through
 `ld_window_handle` for the existing Windows MIDI integration.
 
-Neither the output driver nor MIDI owns the game clock. Live play and default
-attract playback use the established 120 Hz clock. Audible explicit `--demo`
-playback also delivers one game tic per native pulse; silent controlled DOS
-validation still calls the original timer handler. The original handler's
-music-dependent six-update behavior is not a native device timer.
+Neither the output driver nor MIDI owns the game clock. Live play and attract
+playback use the established 120 Hz clock. Silent, controlled DOS validation
+calls the original timer handler. Its music-dependent six-update behavior
+belongs to the historical game clock.
 
 ## Presentation choices and gameplay limits
 

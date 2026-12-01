@@ -15,7 +15,7 @@ import zlib
 import native_build
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "source/lameduke/reference"
+SOURCE = ROOT / "tools/lameduke/oracle"
 HEADER_BYTES = 36
 ACTOR_BYTES = 4096 * 5 * 12
 ANIMWALL_BYTES = 256 * 6

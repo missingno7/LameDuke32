@@ -161,7 +161,7 @@ def build_statusbar_fixture(plan_path: Path, output: Path) -> Path:
     import render_fixtures
     context = render_fixtures.load_plan(plan_path)
     plan = context["plan"]
-    source = ROOT / "source/lameduke/reference/tests/capture_statusbar_fixture.c"
+    source = ROOT / "tools/lameduke/oracle/tests/capture_statusbar_fixture.c"
     build = output / "fixture-build"
     build.mkdir(parents=True, exist_ok=True)
     obj = build / "capture_statusbar_fixture.o"
@@ -214,7 +214,7 @@ def run_capture(exe: Path, assets: Path, userdir: Path, scene: dict,
         demo = corpus[reach["capture_id"]]
         command += ["--demo", str(demo)]
         if "--screenshot-at" in flags:
-            command += ["--screenshot-at", str(reach["cursor"]), str(output_ppm)]
+            command += ["--headless", "--screenshot-at", str(reach["cursor"]), str(output_ppm)]
         else:
             # --steps bounds demo simulation steps. The final saved framebuffer is the
             # most recent display frame reached by this deterministic replay prefix.
@@ -230,11 +230,13 @@ def run_capture(exe: Path, assets: Path, userdir: Path, scene: dict,
                 command += ["--fov", str(fov)]
             command += ["--demo", str(fixture_demo)]
             if "--screenshot-at" in flags:
-                command += ["--screenshot-at", str(reach.get("cursor", 0)), str(output_ppm)]
+                command += ["--headless", "--screenshot-at", str(reach.get("cursor", 0)), str(output_ppm)]
             else:
                 command += ["--headless", "--debug", "--steps", str(reach.get("cursor", 0) + 1),
                             "--screenshot", str(output_ppm)]
     elif reach["kind"] == "attract":
+        if "--live-test" in flags:
+            command.append("--live-test")
         if "--resolution" in flags:
             command += ["--resolution", f"{resolution[0]}x{resolution[1]}"]
         if "--fov" in flags:

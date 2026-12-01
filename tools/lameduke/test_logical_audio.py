@@ -42,7 +42,7 @@ def build(context, output):
     compiler = [*context["compilers"]["CC"], *compile_c[len(prefix):]]
     obj = output / "logical_audio.o"
     exe = output / "logical_audio.exe"
-    run_case([*compiler, "-c", ROOT / "source/lameduke/reference/tests/logical_audio.c", "-o", obj],
+    run_case([*compiler, "-c", ROOT / "tools/lameduke/oracle/tests/logical_audio.c", "-o", obj],
              context, output / "compile.log")
     objects = [p for p in context["objects"] if p.name != "main.o"]
     run_case([*context["compilers"]["CXX"], obj, *objects, *context["link_flags"], "-o", exe],

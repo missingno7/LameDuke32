@@ -404,7 +404,7 @@ def main():
             settings.write_text("ld_keys_classic\nwarp 1 1 2\n", encoding="ascii")
             command += ["--no-setup", "--windowed", "--classic", "--exec", str(settings)]
         else:
-            command += ["--load-map", str(assets / "L1.MAP")]
+            command += ["--live-test", "--load-map", str(assets / "L1.MAP")]
         with (profile / "host.log").open("wb") as log:
             subprocess.run(command, env=environment, stdout=log, stderr=subprocess.STDOUT,
                            check=True, timeout=40)

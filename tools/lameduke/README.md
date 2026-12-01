@@ -1,11 +1,13 @@
 # LameDuke32 validation tools
 
-## Module and reference builds
+## Product and test oracle builds
 
 The `lameduke` make target produces the shared-engine `lameduke32.exe` from
-`source/lameduke/src` and `rsrc`. Build the validation reference from
-`source/lameduke/reference` with the separate `lameduke-reference` make target.
-The Python wrapper builds that target and retains the reference test commands.
+`source/lameduke/src` and `rsrc`. The reconstructed
+[test oracle](oracle) builds through the opt-in `lameduke-reference` test
+target. The Python wrapper invokes that target and the component tests.
+The oracle supports headless replay and map validation. Live regression and
+scene capture tools select the test path with `--live-test`.
 
 ```powershell
 $env:PATH = 'C:\msys64\mingw64\bin;' + $env:PATH
@@ -660,8 +662,8 @@ loops, original voice rules, callback delivery and MIDI device lifecycle:
   --test-audio-assets D:\Games\LameDuke
 ```
 
-This test opens real devices with a hidden window. A headless game run disables
-audio even if `--sound` is passed. See [AUDIO.md](../../docs/lameduke/AUDIO.md)
+This test opens real devices with a hidden window. Oracle replays use silent
+audio. See [AUDIO.md](../../docs/lameduke/AUDIO.md)
 for semantics and the validation boundary.
 
 ## Shared filesystem component pilot

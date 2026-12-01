@@ -12,7 +12,7 @@ import tempfile
 import native_build
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "source/lameduke/reference"
+SOURCE = ROOT / "tools/lameduke/oracle"
 BASELINE = "bceb0823731556414e6679fe318825c78a28963e"
 
 def sha(path):

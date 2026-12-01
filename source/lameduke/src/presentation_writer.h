@@ -3,7 +3,7 @@
 
 /* Included in the replay entry point of each executable. LDP0003 stores
  * signed little-endian 32-bit words. Each record starts with its type. */
-#include "../build/include/render_presentation.h"
+#include "render_presentation.h"
 #include <stdio.h>
 
 static FILE *presentation_file;

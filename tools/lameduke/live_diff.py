@@ -354,6 +354,8 @@ def native_invocation(scenario, assets, trial, exe, backend):
         # CONFIG_ApplyGameSettings applies the approved debug-off default.
         # Execute the scenario override after initialization.
         arguments += ["--no-setup", "--windowed", "--classic", "--exec", str(startup)]
+    else:
+        arguments.append("--live-test")
     if "/d" in scenario["settings"].get("dos_args", []):
         arguments.append("--debug")
     return arguments

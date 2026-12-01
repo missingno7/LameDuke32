@@ -123,15 +123,6 @@ sector's heightmap fields on both sides. A join uses the first selected
 sector's attributes. The extras table keeps stable indices during geometry
 edits, and undo and redo restore the historical fields with the geometry.
 
-The reference build (`source/lameduke/reference`) is the validation reference:
-
-```powershell
-& C:\msys64\mingw64\bin\python.exe -B tools\build_lameduke.py --cc C:/msys64/mingw64/bin/gcc.exe --release
-.\lameduke32-reference.exe --data D:\Games\LameDuke --userdir D:\Games\LameDuke32-user --sound
-```
-
-Keep writable user directories outside the original asset directory.
-
 ### Linux
 
 On Ubuntu, run these commands from the root of a Linux checkout.
@@ -235,7 +226,10 @@ changed field; no broader cosmetic exclusion or per-demo workaround is used.
 The standalone work established portable v5 world and CON state, native saves,
 and x86/x64 canonical equivalence. The shared-engine module then took over as
 the game target, followed by interactive play on the shared frontend and the
-checkpoint 3 renderer effects. Validation now covers ordered Classic
+checkpoint 3 renderer effects. The reconstruction lives in
+[`tools/lameduke/oracle`](tools/lameduke/oracle) as a test-only oracle.
+Build and run it using the [validation tools](tools/lameduke/README.md).
+Validation now covers ordered Classic
 presentation, Polymost appearance by draw identity, Classic framebuffer
 regressions and tick-exact native live input and state. DOS live observations
 are compared at gameplay milestones. See the [validation results](docs/lameduke/VALIDATION.md)

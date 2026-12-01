@@ -13,7 +13,7 @@ import tempfile
 from lameduke import native_build
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "source" / "lameduke" / "reference"
+SOURCE = ROOT / "tools" / "lameduke" / "oracle"
 OBJECTS = ROOT / "obj" / "lameduke"
 SHARED_MOUSE = ROOT / "source" / "build" / "src" / "winmouse.c"
 SHARED_MOUSE_HEADER = ROOT / "source" / "build" / "include" / "winmouse.h"
@@ -259,7 +259,7 @@ def main() -> int:
                         "-o", str(harness)], check=True)
         objects = [obj for obj in native_build.objects(plan)
                    if obj != ROOT / plan["components"]["ldplatform"]["objects"][
-                       plan["components"]["ldplatform"]["sources"].index("source/lameduke/reference/platform/main.c")]]
+                       plan["components"]["ldplatform"]["sources"].index("tools/lameduke/oracle/platform/main.c")]]
         command = [*plan["compilers"]["CXX"]["command"], "-g", str(harness),
                    *(str(obj) for obj in objects), "-o", str(test_exe), *native_build.link_flags(plan)]
         subprocess.run(command, check=True)

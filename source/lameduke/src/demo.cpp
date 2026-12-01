@@ -3,7 +3,7 @@
 #include "demo.h"
 #include "osd.h"
 #include "palette.h"
-#include "../presentation_writer.h"
+#include "presentation_writer.h"
 #include "lameduke.h"
 
 #ifdef USE_OPENGL

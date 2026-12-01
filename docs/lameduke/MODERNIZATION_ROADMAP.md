@@ -33,6 +33,7 @@ is removed. The Windows file resolver remains scheduled for the VFS cutover.
 
 | Production ownership | Status / next gate |
 |---|---|
+| Standalone LameDuke game tree | Retired (2026-12-01). The reconstructed engine, game, platform, headers, tests and exporters moved to `tools/lameduke/oracle` for opt-in validation through `lameduke-reference`. The standalone launcher flow, paced demo viewing and command-line audio activation were removed. The shared-engine module owns play and distribution. |
 | Python product compilation/link graph | Retired; common Make components own it. Python still configures invalidation/publication and records evidence. |
 | Audio-owned shared heap/division lifetime | Retired; application startup/shutdown owns it across device restarts. |
 | Private QPC sampling | Retired; shared counters feed historical game-owned pulse scheduling. |
@@ -43,8 +44,8 @@ is removed. The Windows file resolver remains scheduled for the VFS cutover.
 | Player song and HUD chat pointers | Retired. Song IDs identify table entries and the chat source ID selects the shared typing buffer. Legacy raw validation projects their historical addresses. |
 | CON actor roots, interpreter cursor and compiler write pointers | Retired. Actor roots, compiler destinations and fixups, and the interpreter cursor use checked script IDs. Compiler label scratch stores IDs for references. |
 | Process-address CON bytecode words and actor cells | Retired. `int32_t` words/cells hold historical values projected at the fixed original script base `0x0026B6C8`; identity is the provenance tag; dereferences resolve tags only. |
-| `paths_win32.c`, CRT asset macros and map alias | `paths_win32.c` remains in the Windows reference. The shared module uses the VFS for maps and ART and its loose-file case lookup for legacy profile and asset reads. The unused map alias is removed from the shared module. |
-| Pointer-bearing records and trace export | Host addresses use `intptr_t`/typed pointers. LDC0001 canonical traces are identical on x86 and x64 Windows for all 83 recordings in both profiles. The shared module uses fixed-width gameplay and v5 wire types. The Linux LP64 replay gate is pending. |
+| `paths_win32.c`, CRT asset macros and map alias | Retired from production. The test oracle uses these for isolated asset overlays, map validation and live fixtures. |
+| Pointer-bearing records and trace export | Retired for Windows: host addresses use `intptr_t`/typed pointers, and LDC0001 canonical traces are identical on x86 and x64 for all 83 recordings in both profiles. The shared module uses fixed-width gameplay and v5 wire types; the Linux LP64 replay gate is pending. |
 | Actor historical-long binding and untyped-restore hook | Retired with typed actor storage and the raw save path. Explicit store/copy/update semantics remain; no inferred-reference fallback. |
 | Raw native saves | Retired. Versioned native save v1 (`.LDS`, content identities, CRC, transactional load) is the only save path; DOS import remains deferred. |
 | Packed legacy settings | Remain until a single-owner settings model replaces them; no second persistent format. |
@@ -410,7 +411,7 @@ oracle:
 
 1. **Promote the module.** *Done (2026-11-30).* `lameduke` builds
    `lameduke32.exe` from `source/lameduke/src` on the shared engine. The
-   reconstructed standalone lives in `source/lameduke/reference` as the
+   reconstructed standalone lives in `tools/lameduke/oracle` as the
    validation-only `lameduke-reference` target. The module matches it on
    83/83 recordings in x64 and x86 (NOASM), debug and release.
 2. **Interactive game on the shared frontend.** *Done (2026-11-30):* the
@@ -463,8 +464,13 @@ oracle:
 7. **DEF and texture replacement.** *Done.* The game mounts packs and
      loads the shared DEF format, including Polymost replacement assets.
      See [DEF files and replacement packs](../../README.md#def-files-and-replacement-packs).
-8. **Retire the standalone tree.** Resolve remaining validation dependencies
-   on the standalone reference before removing it.
+8. **Retire the standalone tree.** *Done (2026-12-01).* The user chose to
+   keep the reconstruction in this repository as a test-only oracle. All
+   93 files moved to [`tools/lameduke/oracle`](../../tools/lameduke/oracle)
+   through `git mv`. The opt-in `lameduke-reference` test target supplies
+   headless replay and exports, map checks, and explicit live test entry.
+   The production module owns the shared v5 wire definitions. Product,
+   default and distribution builds use the shared-engine module.
 9. **Linux.** Portability changes implemented for the shared SDL2 game and
    editor, including loose-file case lookup and the Linux profile and save
    paths. The Windows regression run passed 83/83 byte-exact canonical comparisons,
@@ -484,7 +490,7 @@ the migration without gating it.
    board format. The original executable rejects them: its loader accepts only
    v5 and level entry ends with "Board not found." (confirmed against the
    original `D3D.EXE` in the reconstruction's behavioural runs, and in
-   `reference/game/premap.c:1023-1027`). Supporting them is an improvement over
+   [the oracle's level entry](../../tools/lameduke/oracle/game/premap.c#L1023-L1027)). Supporting them is an improvement over
    the prototype.
    * Extend the shared loader next to `engineLoadBoardV5V6`. No separate loader
      and no external conversion step. Map the v4 records into the shared
@@ -636,11 +642,11 @@ neither justifies delaying the shared runtime or duplicating a temporary system.
 
 * Build/runtime: `GNUmakefile` (LameDuke dispatch, getdeps, engine/MACT/AudioLib/RR
   components), `Common.mak` (backend defaults), `tools/build_lameduke.py`,
-  `source/lameduke/platform/{main.c,paths_win32.c,shared_sdl.cpp,shared_audio.cpp}`,
+  `tools/lameduke/oracle/platform/{main.c,paths_win32.c,shared_sdl.cpp,shared_audio.cpp}`,
   `source/build/src/{sdl2host.cpp,sdl2keymap.cpp,softsurface.cpp,timer_counter.cpp}`.
-* State: `source/lameduke/include/ld_platform.h`, `engine/build.h`,
+* Oracle state under `tools/lameduke/oracle`: `include/ld_platform.h`, `engine/build.h`,
   `game/{records.h,gamedef.c,game.c}`, `validation.c`.
-* Input/presentation: `source/lameduke/game/{player.c,game.c,sector.c}`,
+* Input/presentation: `tools/lameduke/oracle/game/{player.c,game.c,sector.c}`,
   `source/mact/src/control.cpp`, `source/build/src/{timer.cpp,osd.cpp,softsurface.cpp,glsurface.cpp}`.
 * Frontends: `source/rr/src/{config.cpp,startwin.game.cpp,game.cpp,menus.cpp}`,
   `source/duke3d/src/menus.cpp`, `source/mact/src/scriplib.cpp`.
