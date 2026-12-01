@@ -182,6 +182,7 @@ typedef struct
     usectortype *sector;
     uwalltype *wall;
     uspritetype *sprite;
+    v5board_t *v5;
 } mapinfofull_t;
 
 int32_t g_doScreenShot;
@@ -211,7 +212,7 @@ static int32_t saveboard_savedtags, saveboard_fixedsprites;
 static int32_t saveboard_canceled;
 
 static int32_t backup_highlighted_map(mapinfofull_t *mapinfo);
-static int32_t restore_highlighted_map(mapinfofull_t *mapinfo, int32_t forreal);
+static int32_t restore_highlighted_map(mapinfofull_t *mapinfo, int32_t forreal, bool sameBoard = false);
 static void SaveBoardAndPrintMessage(const char *fn);
 
 static int32_t adjustmark(int32_t *xplc, int32_t *yplc, int16_t danumwalls);
@@ -1848,6 +1849,15 @@ static int32_t backup_highlighted_map(mapinfofull_t *mapinfo)
         }
     }
 
+    auto *const v5 = editorV5Data();
+    mapinfo->v5 = v5 ? new v5board_t : nullptr;
+    if (v5)
+    {
+        mapinfo->v5->sectors.resize(highlightsectorcnt);
+        mapinfo->v5->walls.resize(tmpnumwalls);
+        mapinfo->v5->tail = v5->tail;
+    }
+
     // allocate temp storage
     mapinfo->sector = (usectortype *)Xmalloc(highlightsectorcnt * sizeof(sectortype));
     mapinfo->wall = (uwalltype *)Xmalloc(tmpnumwalls * sizeof(walltype));
@@ -1883,6 +1893,8 @@ static int32_t backup_highlighted_map(mapinfofull_t *mapinfo)
         k = highlightsector[i];
         Bmemcpy(&mapinfo->sector[i], &sector[k], sizeof(sectortype));
         mapinfo->sector[i].wallptr = tmpnumwalls;
+        if (v5)
+            mapinfo->v5->sectors[i] = v5->sectors[k];
 
 #ifdef YAX_ENABLE
         if (mapinfo->numyaxbunches > 0 || numyaxbunches > 0)
@@ -1924,6 +1936,13 @@ static int32_t backup_highlighted_map(mapinfofull_t *mapinfo)
             m = sector[k].wallptr;
             Bmemcpy(&mapinfo->wall[tmpnumwalls+j], &wall[m+j], sizeof(walltype));
             mapinfo->wall[tmpnumwalls+j].point2 += (tmpnumwalls-m);
+            if (v5)
+            {
+                auto const link = v5->walls[m+j];
+                int const target = (unsigned)link.nextwall < (unsigned)numwalls ? otonwall[link.nextwall] : -1;
+                if (target >= 0)
+                    mapinfo->v5->walls[tmpnumwalls+j] = { otonsect[sectorofwall(link.nextwall)], int16_t(target) };
+            }
 
 #ifdef YAX_ENABLE
             if (mapinfo->numyaxbunches > 0 || numyaxbunches > 0)
@@ -1978,6 +1997,7 @@ static int32_t backup_highlighted_map(mapinfofull_t *mapinfo)
 
 static void mapinfofull_free(mapinfofull_t *mapinfo)
 {
+    delete mapinfo->v5;
     Xfree(mapinfo->sector);
 #ifdef YAX_ENABLE
     if (mapinfo->numyaxbunches > 0)
@@ -2007,15 +2027,74 @@ static int editorSectorLimit()
 //  -1: limits exceeded
 //   0: ok
 // forreal: if 0, only test if we have enough space (same return values)
-static int32_t restore_highlighted_map(mapinfofull_t *mapinfo, int32_t forreal)
+static int v5ExtraCount(const v5board_t &board)
+{
+    return board.tail[0] | (board.tail[1] << 8);
+}
+
+static void v5ImportExtras(v5board_t &destination, v5board_t const &source, mapinfofull_t &map)
+{
+    int const oldCount = v5ExtraCount(destination);
+    int const copyCount = v5ExtraCount(source);
+    int const total = oldCount + copyCount;
+
+    // Keep old record indices stable. An unresolved index must not become a
+    // reference to a record from the other board.
+    auto const importedIndex = [&](int16_t index) -> int16_t {
+        if ((unsigned)index < (unsigned)copyCount)
+            return index + oldCount;
+        return (unsigned)index < (unsigned)total ? -1 : index;
+    };
+    auto const keepExisting = [&](auto &object) {
+        int const index = object.extra;
+        if (index >= oldCount && index < total)
+            object.extra = -1;
+    };
+    for (int i = 0; i < numsectors; ++i)
+        keepExisting(sector[i]);
+    for (int i = 0; i < numwalls; ++i)
+        keepExisting(wall[i]);
+    for (int i = 0; i < MAXSPRITES; ++i)
+        if (sprite[i].statnum < MAXSTATUS)
+            keepExisting(sprite[i]);
+    for (int i = 0; i < map.numsectors; ++i)
+        map.sector[i].extra = importedIndex(map.sector[i].extra);
+    for (int i = 0; i < map.numwalls; ++i)
+        map.wall[i].extra = importedIndex(map.wall[i].extra);
+    for (int i = 0; i < map.numsprites; ++i)
+        map.sprite[i].extra = importedIndex(map.sprite[i].extra);
+
+    auto &tail = destination.tail;
+    auto const end = source.tail.begin()+2+copyCount*V5_EXTRA_SIZE;
+    tail.insert(tail.begin()+2+oldCount*V5_EXTRA_SIZE, source.tail.begin()+2, end);
+    // The final word of each extras record links to the next extras slot.
+    for (int i = 0; i < total; ++i)
+    {
+        auto *const link = tail.data()+2+i*V5_EXTRA_SIZE+8;
+        int16_t index = link[0] | (link[1] << 8);
+        if (i >= oldCount)
+            index = importedIndex(index);
+        else if (index >= oldCount && index < total)
+            index = -1;
+        link[0] = index & 255;
+        link[1] = (uint16_t)index >> 8;
+    }
+    tail[0] = total & 255;
+    tail[1] = total >> 8;
+}
+
+static int32_t restore_highlighted_map(mapinfofull_t *mapinfo, int32_t forreal, bool sameBoard)
 {
     int32_t i, j, onumsectors=numsectors, newnumsectors, newnumwalls;
+    auto *const v5 = editorV5Data();
+    auto *const copy = mapinfo->v5;
 
     if (numsectors+mapinfo->numsectors>editorSectorLimit() || numwalls+mapinfo->numwalls>editorWallLimit()
 #ifdef YAX_ENABLE
             || numyaxbunches+mapinfo->numyaxbunches > YAX_MAXBUNCHES
 #endif
-            || Numsprites+mapinfo->numsprites>(engineUsesEarlyCompatibility() ? V5_MAXSPRITES : MAXSPRITES))
+            || Numsprites+mapinfo->numsprites>(engineUsesEarlyCompatibility() ? V5_MAXSPRITES : MAXSPRITES)
+            || (v5 && copy && !sameBoard && v5ExtraCount(*v5)+v5ExtraCount(*copy) > V5_MAXEXTRAS))
     {
         mapinfofull_free(mapinfo);
         return -1;
@@ -2026,6 +2105,23 @@ static int32_t restore_highlighted_map(mapinfofull_t *mapinfo, int32_t forreal)
 
     newnumsectors = numsectors + mapinfo->numsectors;
     newnumwalls = numwalls + mapinfo->numwalls;
+
+    if (v5 && copy)
+    {
+        if (!sameBoard)
+            v5ImportExtras(*v5, *copy, *mapinfo);
+        v5->sectors.insert(v5->sectors.end(), copy->sectors.begin(), copy->sectors.end());
+        for (auto link : copy->walls)
+        {
+            if (link.nextwall >= 0)
+            {
+                link.nextwall += numwalls;
+                link.nextsector += numsectors;
+            }
+            v5->walls.push_back(link);
+        }
+        v5UpdateHeightmapTiles(*v5);
+    }
 
     // copy sectors & walls
     Bmemcpy(&sector[numsectors], mapinfo->sector, mapinfo->numsectors*sizeof(sectortype));
@@ -2196,7 +2292,7 @@ static void duplicate_selected_sectors(void)
         return;
     }
 
-    i = restore_highlighted_map(&mapinfo, 0);
+    i = restore_highlighted_map(&mapinfo, 0, true);
     if (i < 0)
     {
         // XXX: no, might be another limit too.  Better message needed.
@@ -2242,7 +2338,7 @@ static void duplicate_selected_sectors(void)
     onumyaxbunches = numyaxbunches;
 #endif
     // restore! this will not fail.
-    restore_highlighted_map(&mapinfo, 1);
+    restore_highlighted_map(&mapinfo, 1, true);
 
     // displace
     for (i=onumsectors; i<numsectors; i++)
@@ -2593,9 +2689,59 @@ static void init_new_wall1(int16_t *suckwall_ret, int32_t mousxplc, int32_t mous
     newnumwalls++;
 }
 
+// Keep the alternate links in the same index space as the live walls.
+static void v5MoveWalls(int start, int delta)
+{
+    auto *const v5 = editorV5Data();
+    if (!v5 || !delta)
+        return;
+
+    auto &walls = v5->walls;
+    Bassert(walls.size() == (size_t)numwalls);
+    if (delta > 0)
+        walls.insert(walls.begin()+start, delta, {});
+    else
+        walls.erase(walls.begin()+start, walls.begin()+start-delta);
+
+    for (auto &link : walls)
+        if (link.nextwall >= start)
+        {
+            if (delta < 0 && link.nextwall < start-delta)
+                link = {};
+            else
+                link.nextwall += delta;
+        }
+}
+
+static void v5AppendGeometry(int wallCount, int sectorSource = -1)
+{
+    if (auto *const v5 = editorV5Data())
+    {
+        v5->walls.resize(wallCount);
+        auto const attributes = sectorSource < 0 ? v5board_t::sector_t{} : v5->sectors[sectorSource];
+        v5->sectors.push_back(attributes);
+        v5UpdateHeightmapTiles(*v5);
+    }
+}
+
+// Join/split append replacement sectors before deleting the originals. Redirect
+// incoming links to the surviving copies, using the owner of the copied wall.
+static void v5ReplaceWalls(int first, int count, const int16_t *oldToNew)
+{
+    if (auto *const v5 = editorV5Data())
+    {
+        for (auto &link : v5->walls)
+            if ((unsigned)(link.nextwall - first) < (unsigned)count)
+            {
+                link.nextwall = oldToNew[link.nextwall-first];
+                link.nextsector = link.nextwall < 0 ? -1 : sectorofwall(link.nextwall);
+            }
+    }
+}
+
 // helpers for often needed ops:
 static int32_t do_while_copyloop1(int16_t startwall, int16_t endwall,
-                                  int16_t *danumwalls, int16_t lastpoint2)
+                                  int16_t *danumwalls, int16_t lastpoint2, int16_t *oldToNew)
 {
     int32_t m = startwall;
 
@@ -2605,6 +2751,8 @@ static int32_t do_while_copyloop1(int16_t startwall, int16_t endwall,
             return 1;
 
         Bmemcpy(&wall[*danumwalls], &wall[m], sizeof(walltype));
+        if (oldToNew)
+            oldToNew[m] = *danumwalls;
         wall[*danumwalls].point2 = *danumwalls+1;
         (*danumwalls)++;
         m = wall[m].point2;
@@ -3326,6 +3474,7 @@ static int32_t AddLoopToSector(int32_t k, int32_t *ret_ofirstwallofs)
     for (i=k+1; i<numsectors; i++)
         sector[i].wallptr += j;
     firstwall = sector[k].wallptr;
+    v5MoveWalls(firstwall, j);
 
     for (i=0; i<numwalls; i++)
     {
@@ -3809,6 +3958,8 @@ extern void editorFlipHighlightedSectors(int about_x, int doMirror)
 
             // finally, construct the nextwalls and yax-nextwalls
             // for the new arrangement!
+            if (auto *const v5 = editorV5Data())
+                v5PermuteWalls(*v5, 0, numwalls, otonwall);
             for (int i=0; i<highlightsectorcnt; i++)
             {
                 for (int WALLS_OF_SECTOR(highlightsector[i], j))
@@ -5760,6 +5911,7 @@ end_yax: ;
                                         Bmemcpy(&onextwall[begwalltomove], tmponw, n*sizeof(int16_t));
 
                                         Bmemcpy(tmpwall, &wall[numwalls], n*sizeof(walltype));
+                                        v5MoveWalls(begwalltomove, n);
                                         Bmemmove(&wall[begwalltomove+n], &wall[begwalltomove],
                                                  (numwalls-begwalltomove)*sizeof(walltype));
                                         Bmemcpy(&wall[begwalltomove], tmpwall, n*sizeof(walltype));
@@ -7019,6 +7171,9 @@ end_point_dragging:
                     bitmap_clear(editwall, i);
 
                 newnumwalls = numwalls;
+                std::vector<int16_t> replacementWalls;
+                if (editorV5Data())
+                    replacementWalls.resize(numwalls, -1);
 
                 for (k=0; k<2; k++)
                 {
@@ -7053,6 +7208,8 @@ end_point_dragging:
                             }
 
                             Bmemcpy(&wall[newnumwalls], &wall[i], sizeof(walltype));
+                            if (!replacementWalls.empty())
+                                replacementWalls[i] = newnumwalls;
 #ifdef YAX_ENABLE
                             yax_fixreverselinks(newnumwalls, newnumwalls);
 #endif
@@ -7114,6 +7271,19 @@ end_point_dragging:
 
                     numwalls = newnumwalls;
                     newnumwalls = -1;
+
+                    if (auto *const v5 = editorV5Data())
+                    {
+                        v5AppendGeometry(numwalls, joinsector[0]);
+                        for (size_t old = 0; old < replacementWalls.size(); ++old)
+                            if (replacementWalls[old] >= 0)
+                                v5->walls[replacementWalls[old]] = v5->walls[old];
+                        for (int k = 0; k < 2; ++k)
+                        {
+                            auto const &old = sector[joinsector[k]];
+                            v5ReplaceWalls(old.wallptr, old.wallnum, replacementWalls.data()+old.wallptr);
+                        }
+                    }
 
                     // clean out nextwall links for deletesector
                     for (k=0; k<2; k++)
@@ -7187,6 +7357,7 @@ end_join_sectors:
                     yax_update(0);
                     yax_updategrays(pos.z);
 #endif
+                    v5AppendGeometry(newnumwalls, sectorofwall(linehighlight));
                     numwalls = newnumwalls;
                     newnumwalls = -1;
                     numsectors++;
@@ -7584,6 +7755,7 @@ check_next_sector: ;
                             yax_setbunches(numsectors, -1, -1);
 #endif
                             headspritesect[numsectors] = -1;
+                            v5AppendGeometry(newnumwalls);
                             numsectors++;
 
                             numwalls = newnumwalls;
@@ -7649,6 +7821,7 @@ check_next_sector: ;
                         yax_setbunches(numsectors, -1, -1);
 #endif
                         headspritesect[numsectors] = -1;
+                        v5AppendGeometry(newnumwalls, sucksect);
                         numsectors++;
 
                         numwalls = newnumwalls;
@@ -7721,6 +7894,10 @@ check_next_sector: ;
                     }
 #endif
                     ////////// common code for splitting/loop joining //////////
+                    std::vector<int16_t> replacementWalls;
+                    if (editorV5Data())
+                        replacementWalls.resize(numwalls, -1);
+                    auto *const oldToNew = replacementWalls.empty() ? nullptr : replacementWalls.data();
 
                     newnumwalls--;  //first fix up the new walls
                     for (i=numwalls; i<newnumwalls; i++)
@@ -7734,7 +7911,7 @@ check_next_sector: ;
                     if (doSectorSplit)
                     {
                         // Copy outer loop of first sector
-                        if (do_while_copyloop1(splitendwall, ovh.splitstartwall, &danumwalls, numwalls))
+                        if (do_while_copyloop1(splitendwall, ovh.splitstartwall, &danumwalls, numwalls, oldToNew))
                             goto split_not_enough_walls;
 
                         //Add other loops for 1st sector
@@ -7754,7 +7931,7 @@ check_next_sector: ;
                             if (loopinside(wall[j].x,wall[j].y, numwalls) != 1)
                                 continue;
 
-                            if (do_while_copyloop1(j, j, &danumwalls, danumwalls))
+                            if (do_while_copyloop1(j, j, &danumwalls, danumwalls, oldToNew))
                                 goto split_not_enough_walls;
                         }
 
@@ -7762,7 +7939,7 @@ check_next_sector: ;
                     }
                     else
                     {
-                        if (do_while_copyloop1(splitendwall, splitendwall, &danumwalls, -1))
+                        if (do_while_copyloop1(splitendwall, splitendwall, &danumwalls, -1, oldToNew))
                             goto split_not_enough_walls;
                     }
 
@@ -7783,12 +7960,12 @@ check_next_sector: ;
                     //copy rest of loop next
                     if (doSectorSplit)
                     {
-                        if (do_while_copyloop1(ovh.splitstartwall, splitendwall, &danumwalls, secondstartwall))
+                        if (do_while_copyloop1(ovh.splitstartwall, splitendwall, &danumwalls, secondstartwall, oldToNew))
                             goto split_not_enough_walls;
                     }
                     else
                     {
-                        if (do_while_copyloop1(ovh.splitstartwall, ovh.splitstartwall, &danumwalls, numwalls))
+                        if (do_while_copyloop1(ovh.splitstartwall, ovh.splitstartwall, &danumwalls, numwalls, oldToNew))
                             goto split_not_enough_walls;
                     }
 
@@ -7814,7 +7991,7 @@ check_next_sector: ;
                         if (doSectorSplit && (loopinside(wall[j].x,wall[j].y, numwalls) != 0))
                             continue;
 
-                        if (do_while_copyloop1(j, j, &danumwalls, danumwalls))
+                        if (do_while_copyloop1(j, j, &danumwalls, danumwalls, oldToNew))
                             goto split_not_enough_walls;
                     }
 
@@ -7875,6 +8052,17 @@ check_next_sector: ;
 
                     k = danumwalls-numwalls;  //Back up number of walls of new sector for later
                     numwalls = danumwalls;
+
+                    if (auto *const v5 = editorV5Data())
+                    {
+                        v5AppendGeometry(numwalls, ovh.splitsect);
+                        if (doSectorSplit)
+                            v5AppendGeometry(numwalls, ovh.splitsect);
+                        for (j = startwall; j <= endwall; ++j)
+                            if (oldToNew[j] >= 0)
+                                v5->walls[oldToNew[j]] = v5->walls[j];
+                        v5ReplaceWalls(startwall, endwall-startwall+1, oldToNew+startwall);
+                    }
 
                     //clear out old sector's next pointers for clean deletesector
                     for (j=startwall; j<=endwall; j++)
@@ -9310,6 +9498,20 @@ static int32_t insertpoint(int16_t linehighlight, int32_t dax, int32_t day, int3
         wall[k].nextwall = j+1;
         wall[k+1].nextwall = j;
 
+        if (auto *const v5 = editorV5Data())
+        {
+            for (auto const w : { j, k })
+            {
+                auto &link = v5->walls[w];
+                int const opposite = wall[w+1].nextwall;
+                if (link.nextwall == opposite)
+                {
+                    v5->walls[w+1] = link;
+                    link.nextwall = opposite+1;
+                }
+            }
+        }
+
         return 2;
     }
 
@@ -9389,6 +9591,27 @@ static int32_t deletesector(int16_t sucksect)
     }
     numsectors--;
 
+    if (auto *const v5 = editorV5Data())
+    {
+        v5->sectors.erase(v5->sectors.begin()+sucksect);
+        for (auto &link : v5->walls)
+            if (link.nextsector == sucksect)
+                link = {};
+            else if (link.nextsector > sucksect)
+                --link.nextsector;
+        v5UpdateHeightmapTiles(*v5);
+
+        auto const remapSector = [sucksect](int16_t &s) {
+            if (s == sucksect)
+                s = -1;
+            else if (s > sucksect)
+                --s;
+        };
+        remapSector(startsectnum);
+        remapSector(v5->sect);
+        remapSector(v5->loadedSect);
+    }
+
     for (i=startwall; i<=endwall; i++)
     {
         if (wall[i].nextwall >= 0)
@@ -9402,6 +9625,9 @@ static int32_t deletesector(int16_t sucksect)
     for (i=0; i<numwalls; i++)
         if (wall[i].nextwall >= startwall)
             wall[i].nextsector--;
+
+    if (editorV5Data() && startsectnum < 0)
+        updatesector(startpos.x, startpos.y, &startsectnum);
 
     // cursectnum will exceed numsectors when the arrow position is inside the last sector in the map and that sector is removed
     if (cursectnum > numsectors)
@@ -9482,6 +9708,7 @@ static int32_t movewalls(int32_t start, int32_t offs)
 {
     int32_t i;
 
+    v5MoveWalls(start, offs);
     if (offs < 0)  //Delete
     {
         for (i=start; i<numwalls+offs; i++)
@@ -10877,6 +11104,8 @@ void showsectordata(int16_t sectnum, int16_t small)
     int32_t color = small ? whitecol : editorcolors[11];
 
     const sectortype *const sec = &sector[sectnum];
+    auto *const v5 = editorV5Data();
+    auto const historical = v5 && (unsigned)sectnum < v5->sectors.size() ? v5->sectors[sectnum] : v5board_t::sector_t{};
 
     if (small)
     {
@@ -10897,7 +11126,7 @@ void showsectordata(int16_t sectnum, int16_t small)
     col++;
 
     DOPRINT(32, "^10CEILING:^O");
-    DOPRINT(48, "Flags (hex): %x", TrackerCast(sec->ceilingstat));
+    DOPRINT(48, "Flags (hex): %x", int(sec->ceilingstat) | historical.ceilingheightmap);
     {
         int32_t xp=sec->ceilingxpanning, yp=sec->ceilingypanning;
 #ifdef YAX_ENABLE__COMPAT
@@ -10909,7 +11138,9 @@ void showsectordata(int16_t sectnum, int16_t small)
     DOPRINT(64, "Shade byte: %d", TrackerCast(sec->ceilingshade));
     DOPRINT(72, "Z-coordinate: %d", TrackerCast(sec->ceilingz));
     DOPRINT(80, "Tile number: %d", TrackerCast(sec->ceilingpicnum));
-    if (!engineUsesEarlyCompatibility())
+    if (v5)
+        DOPRINT(88, "Bump-map number: %d", historical.ceilingheinum);
+    else if (!engineUsesEarlyCompatibility())
         DOPRINT(88, "Ceiling heinum: %d", TrackerCast(sec->ceilingheinum));
     DOPRINT(96, "Palookup number: %d", TrackerCast(sec->ceilingpal));
 #ifdef YAX_ENABLE
@@ -10919,7 +11150,7 @@ void showsectordata(int16_t sectnum, int16_t small)
     col++;
 
     DOPRINT(32, "^10FLOOR:^O");
-    DOPRINT(48, "Flags (hex): %x", TrackerCast(sec->floorstat));
+    DOPRINT(48, "Flags (hex): %x", int(sec->floorstat) | historical.floorheightmap);
     {
         int32_t xp=sec->floorxpanning, yp=sec->floorypanning;
 #ifdef YAX_ENABLE__COMPAT
@@ -10931,7 +11162,9 @@ void showsectordata(int16_t sectnum, int16_t small)
     DOPRINT(64, "Shade byte: %d", TrackerCast(sec->floorshade));
     DOPRINT(72, "Z-coordinate: %d", TrackerCast(sec->floorz));
     DOPRINT(80, "Tile number: %d", TrackerCast(sec->floorpicnum));
-    if (!engineUsesEarlyCompatibility())
+    if (v5)
+        DOPRINT(88, "Bump-map number: %d", historical.floorheinum);
+    else if (!engineUsesEarlyCompatibility())
         DOPRINT(88, "Floor heinum: %d", TrackerCast(sec->floorheinum));
     DOPRINT(96, "Palookup number: %d", TrackerCast(sec->floorpal));
 #ifdef YAX_ENABLE

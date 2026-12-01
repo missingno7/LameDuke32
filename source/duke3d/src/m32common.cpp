@@ -3,6 +3,7 @@
 #include "compat.h"
 #include "keys.h"
 #include "build.h"
+#include "buildv5.h"
 #include "cache1d.h"
 #ifdef POLYMER
 # include "polymer.h"
@@ -404,6 +405,7 @@ static void free_self_and_successors(mapundo_t *mapst)
             }
         }
 
+        delete cur->v5;
         Xfree(cur);
 
         if (!prev)
@@ -444,6 +446,9 @@ void create_map_snapshot(void)
 
 
     fixspritesectors();
+
+    if (auto *const v5 = editorV5Data())
+        mapstate->v5 = new v5board_t(*v5);
 
     mapstate->num[UNDO_SECTORS] = numsectors;
     mapstate->num[UNDO_WALLS]   = numwalls;
@@ -498,6 +503,9 @@ void map_undoredo_free(void)
 {
     if (mapstate)
     {
+        if (editorV5Data())
+            while (mapstate->prev)
+                mapstate = mapstate->prev;
         free_self_and_successors(mapstate);
         mapstate = NULL;
     }
@@ -511,7 +519,7 @@ int32_t map_undoredo(int dir)
     if (mapstate == NULL || EDITING_MAP_P()) return 1;
 
     auto const which = dir ? mapstate->next : mapstate->prev;
-    if (which == NULL || !which->num[UNDO_SECTORS]) return 1;
+    if (which == NULL || (!which->num[UNDO_SECTORS] && !which->v5)) return 1;
 
     mapstate = which;
 
@@ -561,6 +569,12 @@ int32_t map_undoredo(int dir)
     }
 
     Bassert(Numsprites == mapstate->num[UNDO_SPRITES]);
+
+    if (auto *const v5 = editorV5Data())
+    {
+        *v5 = *mapstate->v5;
+        v5UpdateHeightmapTiles(*v5);
+    }
 
 #ifdef POLYMER
     if (in3dmode() && videoGetRenderMode() == REND_POLYMER)
