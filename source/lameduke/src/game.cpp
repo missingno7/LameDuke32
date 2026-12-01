@@ -60,7 +60,6 @@ extern signed char recsyncangvel[16384], recsyncsvel[16384], recsyncvel[16384];
 extern int32_t recsyncbits[16384];
 extern unsigned char recsynctics[16384];
 
-extern char diz[];
 /* These two literals belong to an earlier part of the shared GAME pool. */
 #define lookup_filename "lookup.dat"
 #define lookup_missing "Palette remaps not found."
@@ -77,8 +76,6 @@ extern int32_t high_scores[12], recstat;
 typedef char player_size_check[sizeof(struct player_struct) == 176 ? 1 : -1];
 
 extern struct player_struct ps[17];
-char demo_filename[] = "mydemo__.dmo";
-#define demo_missing "Demo not found."
 
 extern int32_t msx[1024], msy[1024], tempwallptr;
 extern short connecthead, connectpoint2[], randomstash;
@@ -1397,6 +1394,31 @@ void ld_view_finish_page(int presented)
 /* The view drawing of displayrooms, written out where a loop redraws the view. */
 /* gametext's large-font loop, written out where screens draw fixed captions. */
 
+/* Draw the spinning PAUSE sign (tile 1139) while the game is paused. */
+void draw_pause_sign(void)
+{
+    short phase = ld_render_effect_pause_sign();
+
+    rotatesprite(160 << 16, (100 - tilesiz[1139].y / 2 - 8) << 16,
+        ((int32_t)phase << 3) - 4096, phase, 1139);
+}
+
+/* Apply player snum's screen size to the view window (setview with a screen_size margin). */
+void vscrn(short snum)
+{
+    ld_view_window window;
+    ld_view_reference_window(snum, &window);
+    if (snum == screenpeek)
+        ld_render_set_window(ld_render_scale_window(window));
+}
+
+void ld_view_reference_window(short snum, ld_view_window *window)
+{
+    int32_t margin = ps[snum].screen_size;
+    if (margin < 0) margin = 0;
+    *window = (ld_view_window){margin, margin, LD_CLASSIC_WIDTH - 1 - margin, LD_CLASSIC_HEIGHT - 1 - margin};
+}
+
 /* Local (non-synchronised) function keys and the debug warp screen. Duke Nukem 3D 1.5 keeps the name. */
 void nonsharedkeys(void)
 {
@@ -1702,64 +1724,6 @@ void displaystatus(short snum)
     ld_render_set_status_overlay(false);
 }
 
-/* Demo playback / attract loop. After Ken Silverman's playback, Build GAME.C (1994); Duke 1.5 keeps the name. */
-void playback(void)
-{
-    unsigned char which_demo = 1;
-    int32_t i;
-    short snum; /* COMPILER_STEERED: capture the view index at the displayrooms call. */
-
-restart:
-    opendemoread(which_demo);
-    which_demo++;
-    if (which_demo == 8)
-        which_demo = 0;
-    enterlevel(MODE_DEMO);
-    recstat = 2;
-    reccnt--;
-    i = 0;
-    while (i < reccnt) {
-        nonsharedkeys();
-        while (totalclock > lockclock) {
-            syncvel[0] = recsyncvel[i];
-            syncsvel[0] = recsyncsvel[i];
-            syncangvel[0] = recsyncangvel[i];
-            syncbits[0] = recsyncbits[i];
-            synctics = recsynctics[i];
-            syncbits[0] &= ~0x180000;
-            domovethings();
-            i++;
-        }
-        while (totalclock <= lockclock) {
-            snum = screenpeek;
-            ld_view_set_ui(ld_view_demo_hud);
-            ld_view_logical_frame(snum);
-            int presented = ld_view_present_requested(snum);
-            if (keystatus[1]) {
-                keystatus[1] = 0;
-                current_menu = 0;
-                ps[myconnectindex].gm |= MODE_MENU;
-            }
-            if (ps[myconnectindex].gm & MODE_MENU) {
-                ps[myconnectindex].gm &= ~MODE_TYPE;
-                menus();
-            }
-            ld_view_camera_icon(presented || (ps[myconnectindex].gm & MODE_MENU));
-            pan3dsound();
-            ld_view_finish_page(presented || (ps[myconnectindex].gm & MODE_MENU));
-            if (ps[myconnectindex].gm == MODE_END)
-                return;
-            if (ps[myconnectindex].gm & MODE_GAME) {
-                if (ps[myconnectindex].gm & MODE_DEMO)
-                    goto restart;
-                recstat = 0;
-                return;
-            }
-        }
-    }
-    goto restart;
-}
-
 /* Record one tick of input into the demo buffers. Ken Silverman's recording code, Build GAME.C (1994). */
 void record(short snum)
 {
@@ -1987,12 +1951,6 @@ void update_menu_cursor(short tile)
         x = menu_x;
         myos(x, y, tile, shade, 1);
     }
-}
-
-/* High-score table. */
-void displayhighscores(void)
-{
-    ld_draw_high_scores(next_text_shade());
 }
 
 void ld_draw_high_scores(short shade)
@@ -2230,30 +2188,6 @@ void loadplayer(char spot)
 
     if (!ld_savegame_read((unsigned char)spot))
         fprintf(stderr, "%s\n", ld_savegame_error());
-}
-
-/* Open and load demo which_demo. Later Duke: opendemoread(). */
-void opendemoread(unsigned char which_demo)
-{
-    int fp;
-
-    demo_filename[7] = '0' + which_demo;
-    fp = ld_open(demo_filename, O_RDWR | O_BINARY, S_IREAD);
-    if (fp != -1) {
-        read(fp, &ps[0].volume, sizeof(ps[0].volume));
-        read(fp, &ps[0].level, sizeof(ps[0].level));
-        read(fp, &ps[0].skill, sizeof(ps[0].skill));
-        newgame(ps[0].volume, ps[0].level, ps[0].skill);
-        read(fp, &reccnt, sizeof(reccnt));
-        read(fp, recsyncvel, reccnt);
-        read(fp, recsyncsvel, reccnt);
-        read(fp, recsyncangvel, reccnt);
-        read(fp, recsynctics, reccnt);
-        read(fp, recsyncbits, reccnt * sizeof(recsyncbits[0]));
-        close(fp);
-    } else {
-        gameexit(demo_missing);
-    }
 }
 
 /* Sector effector logic (status 3). Duke Nukem 3D 1.5 keeps the name. */

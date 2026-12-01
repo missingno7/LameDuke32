@@ -43,6 +43,8 @@ extern user_defs ud;
 extern short myconnectindex, screenpeek;
 extern int32_t totalclock, current_menu;
 extern uint32_t syncbits[];
+extern short menu_x, menu_y, menu_drag, menu_mouse, menu_zoom;
+extern uint32_t syncbits[];
 extern const char *userMapFile;
 extern char score_names[12][33];
 extern int32_t high_scores[12];
@@ -3000,6 +3002,102 @@ void Menu_PollWheel(bool active)
     constexpr int32_t wheel = M_WHEELUP | M_WHEELDOWN;
     menuWheel |= MOUSE_GetButtons() & wheel;
     MOUSE_ClearButton(wheel);
+}
+
+// The prototype title pages use big-font text with the pointer line pulsing.
+static void menutext(int32_t x, int32_t y, const unsigned char *t, unsigned char s,
+    short cursor)
+{
+    int glyph_advance;
+    /* The byte shade is widened after the dimension-mode check. */
+    unsigned char shade;
+    short base_shade;
+    short ac;
+    short start_x;
+
+    if (ps[0].dimensionmode == 2) return;
+    start_x = x;
+    shade = s;
+    base_shade = shade;
+    while (*t) {
+        if (*t == '\n') {
+            x = start_x;
+            y += 16;
+            ++t;
+            continue;
+        }
+        if (klabs(y - cursor + 8) < 8) {
+            shade = next_text_shade();
+            if (menu_drag) shade -= 4;
+        }
+        else shade = base_shade;
+        if (*t == ' ') {
+            x += 5;
+            ++t;
+            continue;
+        }
+        if (*t >= '0' && *t <= '9') ac = *t + 101;
+        if (*t >= 'a' && *t <= 'z') {
+            int32_t glyph = *t;
+            ac = glyph + 26;
+        }
+        if (*t >= 'A' && *t <= 'Z') ac = *t + 32;
+        overwritesprite(x, y, ac, (unsigned char)shade, 0,
+            sector[ps[screenpeek].cursectnum].floorpal);
+        /* COMPILER_STEERED: the advance is staged in its own local (search, 2026-11-28). */
+        glyph_advance = tilesiz[ac].x + 1;
+        x += glyph_advance;
+        ++t;
+    }
+}
+
+// A headless recording can open these prototype pages through the recorded
+// F1?F3 command bits. Preserve their original draws and shade/zoom updates.
+void menus()
+{
+    auto const page = current_menu & 127;
+    if (page != 10 && page != 20 && page != 50)
+        return;
+
+    if (!(current_menu & 128))
+    {
+        current_menu |= 128;
+        menu_mouse = 0;
+        menu_x = 160;
+        menu_y = 100;
+        menu_zoom = 0;
+    }
+
+    short tile = 615;
+    const unsigned char *text = textBytes("Back");
+    if (page == 20)
+    {
+        if (syncbits[0] & SB_JUMP) gametext(10, 100, "Jump", 0);
+        if (syncbits[0] & SB_CROUCH) gametext(10, 115, "Duck", 0);
+        if (syncbits[0] & SB_FIRE) gametext(10, 130, "Shoot", 0);
+        if (syncbits[0] & SB_UNUSED3) gametext(10, 145, "Open", 0);
+    }
+    else
+    {
+        tile = page == 10 ? 613 : 1137;
+        text = textBytes("empty\nempty\nempty\nempty\nempty\nempty\nempty\nempty\nBack");
+    }
+
+    menu_zoom = min(8192, menu_zoom + 348);
+    rotatesprite(160 << 16, (40 - tilesiz[tile].y / 2 - 8) << 16,
+                 (int32_t(menu_zoom) << 3) - 4096, menu_zoom, tile);
+    menutext(100, 40, text, 4, menu_y);
+    ld_menu_update_cursor(614);
+}
+
+bool ld_live_menu_fullscreen()
+{
+    return Menu_Fullscreen();
+}
+
+void ld_draw_live_menus(uint32_t now)
+{
+    M_DisplayMenus(now);
 }
 
 // This function MUST NOT RECURSE. That is why Menu_Run is separate.

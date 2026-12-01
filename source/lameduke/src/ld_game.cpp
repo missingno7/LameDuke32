@@ -79,7 +79,7 @@ int ld_game_init(void)
     warp_on = 0;
     init_bootleg_cache();
     loadefs();
-    initmenus();
+    Menu_Init();
     initengine();
     /* The native first milestone is single-player; SETUP.DAT remains readable
        for game settings while legacy serial/IPX selections stay disabled. */
@@ -179,12 +179,8 @@ void ld_game_render_frame(void)
         else
             presented = ld_view_present_requested(view);
     }
-    if (keystatus[1]) {
-        keystatus[1] = 0;
-        current_menu = 0;
-        ps[myconnectindex].gm |= MODE_MENU;
-    }
-    if (ps[myconnectindex].gm & MODE_MENU) {
+    if (ps[myconnectindex].gm & MODE_MENU)
+    {
         ps[myconnectindex].gm &= ~MODE_TYPE;
         menus();
     }

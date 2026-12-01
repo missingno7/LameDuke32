@@ -45,7 +45,6 @@ extern signed char recsyncangvel[16384], recsyncsvel[16384], recsyncvel[16384];
 extern int32_t recsyncbits[16384];
 extern unsigned char recsynctics[16384];
 
-extern char diz[];
 /* These two literals belong to an earlier part of the shared GAME pool. */
 extern const char lookup_filename[];
 extern char lookup_missing[];
@@ -972,33 +971,6 @@ void enterlevel(unsigned char g)
     numtext(232, 74, ps[0].level + 1, 0);
     nextpage();
     ld_finish_enterlevel(g);
-}
-
-/* Check FILE_ID.DIZ against the embedded notice; nonzero = missing or modified. */
-unsigned char check_file_id(void)
-{
-    int fil;
-    int32_t recpos, bufpos;
-
-    fil = ld_open("FILE_ID.DIZ", O_RDWR | O_BINARY, S_IREAD);
-    if (fil == -1)
-        return 1;
-
-    read(fil, tempbuf, 450);
-    bufpos = 0;
-    for (recpos = 0; recpos < 400; recpos++, bufpos++) {
-        if (diz[recpos] == '*') {
-            recpos++;
-            bufpos += 2;
-        }
-        if (tempbuf[bufpos] != diz[recpos]) {
-            close(fil);
-            return 1;
-        }
-    }
-    close(fil);
-    bootleg_cache_pop();
-    return 0;
 }
 
 /* Place the current score in the high-score table; returns its row or -1. */

@@ -19,6 +19,47 @@ namespace lameduke
 {
 const char *userMapFile;
 
+int32_t lavanumdrops, lavanumframes;
+unsigned char lavabakpic[LD_LAVA_FIELD_BYTES];
+int32_t lavadropx[16], lavadropy[16], lavadropsiz[16], lavadropsizlookup[16];
+int32_t lavaradcnt[32], lavaradx[32][128], lavarady[32][128];
+unsigned char lavainc[LD_LAVA_SIZE];
+
+/* Ken Silverman's lava/water effect (Ken-Build GAME.C initlava/movelava; BUILD.TXT 9/29/94). LameDuke uses
+   at most 16 drops and the palette base 64 where Ken's June-1995 GAME.C has 32 drops and 192. */
+/* Ken's lava/slime effect: precompute drop rings and the per-row wave ramp (K95 GAME.C initlava). */
+void initlava(void)
+{
+    int32_t x, y, z, r;
+
+    for (x = -16; x <= 16; x++)
+        for (y = -16; y <= 16; y++)
+        {
+            r = ksqrt(x * x + y * y);
+            lavaradx[r][lavaradcnt[r]] = x;
+            lavarady[r][lavaradcnt[r]] = y;
+            lavaradcnt[r]++;
+        }
+
+    for (z = 0; z < 16; z++)
+        lavadropsizlookup[z] = 8 / (ksqrt(z) + 1);
+
+    for (z = 0; z < LD_LAVA_SIZE; z++)
+        lavainc[z] = klabs((((z ^ 17) >> 4) & 7) - 4) + 12;
+
+    lavanumdrops = 0;
+    lavanumframes = 0;
+}
+
+/* Reset the parallaxing sky (pskyoff[0]=0, pskybits=3). */
+void resetparallax(void)
+{
+    auto *sky = tileSetupSky(0);
+    memset(sky->tileofs, 0, sizeof sky->tileofs);
+    sky->lognumtiles = 3;
+    sky->horizfrac = 65536;
+}
+
 namespace
 {
 std::vector<const char *> commandPaths;

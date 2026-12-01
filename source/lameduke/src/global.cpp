@@ -39,7 +39,6 @@ int32_t hittype[4096][5];
 unsigned char typemessage[80];
 char unref_9d430[16384];
 short numanimwalls;
-struct menu menu_main;
 
 /* symbol page 4 */
 struct sound_file sound_file_table[39];
@@ -52,16 +51,11 @@ short randomstash;
 short neartagsprite;
 short neartagsector;
 short neartagwall;
-struct menu menu_episode;
 
 /* symbol page 5 */
 signed char recsyncvel[16384];
 int32_t neartaghitdist;
 short unref_a539e;
-struct menu menu_skill;
-struct menu menu_instructions;
-struct menu menu_options;
-struct menu unref_a5778;
 
 /* symbol page 6 */
 int32_t recsyncbits[16384];
@@ -77,7 +71,6 @@ int32_t current_menu;
 short menu_drag;
 short menu_x;
 short menu_y;
-struct menu menu_pause;
 
 extern void update_ripple_tile(int32_t tile_address);
 
@@ -90,7 +83,6 @@ char playerreadyflag[16];
 ld_quote_source user_quote_source;
 short menu_mouse;
 short menu_previous_buttons;
-struct menu menu_load;
 unsigned char typemessageleng;
 
 /* symbol page 8 */
@@ -101,8 +93,6 @@ short screenpeek;
 short user_quote_time;
 short hudpulse;
 short menu_zoom;
-struct menu menu_ordering;
-struct menu menu_save;
 unsigned char level_tick_state;
 unsigned char synctics;
 
@@ -120,7 +110,6 @@ signed char syncsvel[17];
 signed char osyncsvel[17];
 signed char syncangvel[17];
 signed char osyncangvel[17];
-struct menu menu_scores;
 struct sound_voice sound_voices[39];
 unsigned char warning;
 unsigned char error;

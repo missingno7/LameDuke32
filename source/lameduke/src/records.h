@@ -163,15 +163,6 @@ struct user_defs {
     static int32_t mouseflip;
 };
 
-/* One menu page descriptor (menu_main .. menu_scores). */
-struct menu {
-    short x, y, lines;
-    short unused;
-    short tile;                         /* title tile */
-    const unsigned char *text;
-    unsigned char flags;
-};
-
 /* SOUNDS: one loaded VOC file and one playing voice (Duke 1.5 SoundOwner analogue). */
 struct sound_file {
     char *ptr;
