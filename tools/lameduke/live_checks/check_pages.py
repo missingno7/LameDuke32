@@ -17,10 +17,13 @@ MENU_PAGES = (
     ("options", 202), ("options-main", 202), ("video", 203), ("keyboard-setup", 204), ("mouse", 205),
     ("controller", 206), ("controller-buttons", 207), ("controller-axes", 208),
     ("configure-keys", 209), ("controller-advanced", 212), ("controller-axis", 213),
-    ("demos", 120), ("display", 214), ("color", 215),
+    ("game-options", 216), ("game-options-main", 216), ("demos", 120),
+    ("display", 214), ("color", 215), ("hud", 217),
     ("load", 300), ("save", 351), ("help", 401), ("ordering", 402),
     ("menu-scores", 403), ("sound", 500), ("overwrite-save", 2000),
 )
+
+HUD_SETTINGS = dict(hud_showmapname=0, hud_stats=1, fov=95, hud_statusbarmode=0, hud_scale=96, r_showfps=1)
 
 
 def probe(request):
@@ -90,6 +93,11 @@ def probe(request):
                 raise RuntimeError("The bindings changed after restart")
             if int(call("OSD_GetCols")) != int(evaluate("xdim")) // 8 - 1:
                 raise RuntimeError("The engine console font changed after restart")
+            for name, value in HUD_SETTINGS.items():
+                if get(name) != value:
+                    raise RuntimeError(f"{name} did not persist after restart")
+            if get("user_defs::auto_run") != 1 or get("cl_autosave") != 0:
+                raise RuntimeError("Always Run or Autosave did not persist after restart")
             (directory / "bindings-reloaded.txt").write_text("Move Forward: F8 / F9\n")
             return
         gdb.execute("tbreak lameduke::ld_bonus_frame")
@@ -146,7 +154,8 @@ def probe(request):
         gdb.execute("set variable joystick.numButtons = 16")
         gdb.execute("set variable joystick.numAxes = 12")
         for name, page in MENU_PAGES:
-            put("ps[0].gm", 3 if page == 0 or name == "options-main" else 5)
+            attract = page in (0, 120) or name in ("options-main", "game-options-main")
+            put("ps[0].gm", 3 if attract else 5)
             if page == 2000:
                 call("lameduke::Menu_Change", "351")
             if int(call("lameduke::Menu_Change", str(page))) != 0:
@@ -281,6 +290,78 @@ def probe(request):
         gdb.execute(f"set variable joystick.numButtons = {original_buttons}")
         gdb.execute(f"set variable joystick.numAxes = {original_axes}")
         gdb.execute("set variable g_mouseInsideWindow = false")
+
+        def find_row(row):
+            tap(74)  # Home
+            for _ in range(row):
+                tap(81)  # Down
+
+        # Follow the links as a player would, starting in each Options context.
+        put("ps[0].gm", 3)
+        call("lameduke::Menu_Change", "202")
+        find_row(5)
+        tap(40)
+        find_row(4)
+        tap(40)
+        if get("g_currentMenu") != 120:
+            raise RuntimeError("Options > Game Options > Demos did not open")
+        tap(41)  # Escape to Game Options
+        if get("g_currentMenu") != 216:
+            raise RuntimeError("Demos did not return to Game Options")
+        put("ps[0].gm", 5)
+        call("lameduke::Menu_Change", "216")
+        find_row(0)
+        tap(79)  # Right
+        find_row(1)
+        tap(80)  # Left
+        if get("user_defs::auto_run") != 1 or get("cl_autosave") != 0:
+            raise RuntimeError("Always Run or Autosave did not change from Game Options")
+
+        # Present the same world pose after each menu change, including the HUD.
+        lockclock = get("lockclock")
+        screen_size = get("ps[0].screen_size")
+        put("lockclock", 0)  # Keep the new-map title within its display window.
+        put("ps[0].screen_size", 0)  # The first screen-size step with a status bar.
+        put("ps[0].gm", 4)
+        call("lameduke::ld_view_set_ui", "&lameduke::ld_view_player_hud")
+        call("lameduke::ld_view_logical_frame", "0")
+
+        def present_world():
+            call("lameduke::ld_view_present_interpolated", "0, 65536, 0, -1, false")
+            call("lameduke::nextpage")
+
+        capture("hud-live-defaults", present_world)
+        put("ps[0].gm", 5)
+
+        def change_hud(name, row, scan):
+            find_row(row)
+            tap(scan)
+            if get(name) != HUD_SETTINGS[name]:
+                raise RuntimeError(f"Menu setting {name} did not update")
+            put("ps[0].gm", 4)
+            capture(f"hud-live-{name}", present_world)
+            put("ps[0].gm", 5)
+
+        change_hud("hud_showmapname", 3, 80)
+        change_hud("hud_stats", 2, 79)
+        call("lameduke::Menu_Change", "203")
+        tap(77)  # End goes to Display Setup.
+        tap(40)
+        if get("g_currentMenu") != 214:
+            raise RuntimeError("Video Setup > Display Setup did not open")
+        display_menu = get("M_DISPLAY.numEntries")
+        change_hud("fov", display_menu - 3, 79)
+        tap(77)
+        tap(40)
+        if get("g_currentMenu") != 217:
+            raise RuntimeError("Display Setup > HUD Setup did not open")
+        change_hud("hud_statusbarmode", 0, 80)
+        change_hud("hud_scale", 1, 80)
+        tap(41)
+        change_hud("r_showfps", display_menu - 2, 79)
+        put("lockclock", lockclock)
+        put("ps[0].screen_size", screen_size)
+
         (directory / "menu-navigation.txt").write_text("Absolute pointer, click, cursor hide and wheel lists verified\n")
 
         put("ps[0].gm", 5)
@@ -350,12 +431,13 @@ def main():
         with (directory / "host.log").open("wb") as log:
             subprocess.run(command, env=environment, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=90)
         captures = json.loads((directory / "captures.json").read_text())
-        if len(captures) != 24 + int(widescreen) + 2 * len(MENU_PAGES):
+        if len(captures) != 25 + int(widescreen) + 2 * len(MENU_PAGES) + len(HUD_SETTINGS):
             raise RuntimeError(f"Incomplete {mode} captures. See {directory / 'host.log'}")
         if not (directory / "menu-navigation.txt").is_file():
             raise RuntimeError(f"Could not verify menu navigation in {mode}. See {directory / 'host.log'}")
         color = None
         pulse_frames = set()
+        hud_frames = {}
         for name, filename in captures.items():
             with Image.open(directory / filename) as image:
                 if image.size != (width, height):
@@ -366,6 +448,9 @@ def main():
                 if name == "full-window-pointer":
                     if image.crop((60, 480, 180, 600)).getextrema() == tuple((c, c) for c in color):
                         raise RuntimeError(f"No {mode} mouse pointer in the widescreen margin")
+                    continue
+                if name.startswith("hud-live-"):
+                    hud_frames[name] = hashlib.sha256(image.tobytes()).digest()
                     continue
                 if widescreen:
                     for left, right in ((0, 560), (2000, 2560)):
@@ -383,13 +468,19 @@ def main():
                         raise RuntimeError(f"No screenshot in the {mode} {name} menu")
         if len(pulse_frames) < 6:
             raise RuntimeError(f"Missing visible intermission pulse in {mode}")
+        previous = hud_frames["hud-live-defaults"]
+        for setting in HUD_SETTINGS:
+            picture = hud_frames[f"hud-live-{setting}"]
+            if picture == previous:
+                raise RuntimeError(f"{mode} {setting} did not change the live frame")
+            previous = picture
         environment["LD_PAGE_CHECK"] = json.dumps({"directory": str(directory), "verify_bindings": True})
         with (directory / "bindings-restart.log").open("wb") as log:
             subprocess.run(command[:-2], env=environment, stdout=log, stderr=subprocess.STDOUT, check=True, timeout=30)
         if not (directory / "bindings-reloaded.txt").is_file():
             raise RuntimeError(f"Could not verify persisted bindings in {mode}")
         print(f"{mode}: {len(captures)} captures at {args.resolution}, "
-              f"{len(pulse_frames)} pulse shades, save previews, engine console and persisted bindings verified")
+              f"{len(pulse_frames)} pulse shades, save previews, engine console, live HUD and restart settings verified")
 
 
 if "LD_PAGE_CHECK" in os.environ:

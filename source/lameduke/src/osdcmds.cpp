@@ -479,6 +479,7 @@ void GAME_clearbackground(int numcols, int numrows)
 void registerosdcommands(void)
 {
     ld_demo_register_commands();
+    ld_view_register_cvars();
     FX_InitCvars();
     char tempbuf[256];
     OSD_SetVersion("LameDuke", 0, 0);

@@ -46,7 +46,9 @@ def probe(profile):
 
     def select_demo(entry):
         put("ps[0].gm", 3)
-        evaluate("lameduke::Menu_Change(120)")
+        evaluate("lameduke::Menu_Change(216)")
+        evaluate("lameduke::Menu_RunInput_EntryLink_Activate(&lameduke::ME_GAME_DEMOS)")
+        assert get("g_currentMenu") == 120
         evaluate(f"lameduke::Menu_RunInput_EntryLink_Activate(&lameduke::{entry})")
 
     try:
@@ -112,8 +114,14 @@ def probe(profile):
         assert (get("syncbits[0]") & 0x1F00) == 0x200 and get("ps[0].current_weapon") == 191, (
             get("syncbits[0]"), get("ps[0].current_weapon"), int(evaluate("g_mouseBits")))
 
+        previous = profile / "recorded.dmo"
+        if not previous.exists():
+            previous.write_bytes(b"existing recording")
+        previous_bytes = previous.read_bytes()
+        old_recordings = set(profile.glob("recorded-*.dmo"))
         select_demo("ME_DEMO_RECORD")
         assert get("g_currentMenu") == 100
+        dispatch("recorddemo MYDEMO_7.DMO")
         evaluate("lameduke::ld_game_start(0, 0, 1)")
         stop("ld_bonus_frame")
         key(44, True)
@@ -127,7 +135,11 @@ def probe(profile):
         stop("ld_demo_before_tick")
         stop("ld_demo_before_tick")
         dispatch("stopdemo")
-        assert (profile / "recorded.dmo").stat().st_size > 5
+        [recording] = set(profile.glob("recorded-*.dmo")) - old_recordings
+        data = recording.read_bytes()
+        rows = struct.unpack_from("<I", data, 3)[0]
+        assert data[:3] == b"\0\0\1" and rows > 1 and len(data) == 7 + 8 * rows
+        assert previous.read_bytes() == previous_bytes and not (profile / "MYDEMO_7.DMO").exists()
 
         select_demo("ME_DEMO_PLAY[7]")
         stop("ld_load_attract_demo")
@@ -138,7 +150,7 @@ def probe(profile):
             "slots": ["autosave", "quicksave", "quickload"],
             "cycle": ["apostrophe next", "wheel up previous"],
             "cheats": ["give all", "god", "noclip", "rejected during recording"],
-            "demo": ["menu recording", "shipped demo 7"],
+            "demo": {"recorded_file": recording.name, "rows": rows, "played_shipped_demo": 7},
         }, indent=2) + "\n")
     finally:
         if inferior.pid:

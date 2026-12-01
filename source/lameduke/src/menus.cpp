@@ -100,7 +100,7 @@ static MenuMenuFormat_t MMF_List = { { 38<<16, 52<<16 }, 184<<16 };
 MAKE_MENULINK(MAIN_NEWGAME, "Begin a New Game", MF_Redfont, MEF_Main, MENU_EPISODE);
 MAKE_MENULINK(MAIN_LOAD, "Restore a Game", MF_Redfont, MEF_Main, MENU_LOAD);
 MAKE_MENULINK(MAIN_HELP, "Instructions", MF_Redfont, MEF_Main, MENU_F1HELP);
-MAKE_MENULINK(MAIN_OPTIONS, "Game Options", MF_Redfont, MEF_Main, MENU_OPTIONS);
+MAKE_MENULINK(MAIN_OPTIONS, "Options", MF_Redfont, MEF_Main, MENU_OPTIONS);
 MAKE_MENULINK(MAIN_SCORES, "High Scores", MF_Redfont, MEF_Main, MENU_SCORES);
 MAKE_MENULINK(MAIN_QUIT, "Quit", MF_Redfont, MEF_Main, MENU_NULL);
 
@@ -129,8 +129,9 @@ MAKE_MENULINK(OPTIONS_SOUND, "Sound", MF_Redfont, MEF_Main, MENU_SOUND);
 MAKE_MENULINK(OPTIONS_MOUSE, "Mouse", MF_Redfont, MEF_Main, MENU_MOUSESETUP);
 MAKE_MENULINK(OPTIONS_CONTROLLER, "Controller", MF_Redfont, MEF_Main, MENU_JOYSTICKSETUP);
 MAKE_MENULINK(OPTIONS_KEYS, "Keyboard Setup", MF_Redfont, MEF_Main, MENU_KEYBOARDSETUP);
-MAKE_MENULINK(OPTIONS_DEMOS, "Demos", MF_Redfont, MEF_Main, MENU_DEMOS);
+MAKE_MENULINK(OPTIONS_GAME, "Game Options", MF_Redfont, MEF_Main, MENU_GAMESETUP);
 MAKE_MENULINK(OPTIONS_BACK, "Back", MF_Redfont, MEF_Main, MENU_MAIN);
+MAKE_MENULINK(GAME_DEMOS, "Demos", MF_Minifont, MEF_Link, MENU_DEMOS);
 MAKE_MENULINK(DEMO_RECORD, "Record a New Game", MF_Minifont, MEF_Link, MENU_EPISODE);
 MAKE_MENULINK(DEMO_CANCEL, "Cancel Recording", MF_Minifont, MEF_Link, MENU_NULL);
 static MenuLink_t MEO_DEMO_PLAY = { MENU_NULL, MA_None };
@@ -140,8 +141,10 @@ static MenuEntry_t *MEL_DEMOS[10];
 
 static const char *MEOSN_OffOn[] = { "Off", "On" };
 static MenuOptionSet_t MEOS_OffOn = MAKE_MENUOPTIONSET(MEOSN_OffOn, nullptr, 2, 2);
-MAKE_MENUOPTION(OPTIONS_AUTORUN, "Always run", MEOS_OffOn, &user_defs::auto_run);
-MAKE_MENUOPTION(OPTIONS_AUTOSAVE, "Autosave", MEOS_OffOn, &cl_autosave);
+MAKE_MENUOPTION(GAME_AUTORUN, "Always Run", MEOS_OffOn, &user_defs::auto_run);
+MAKE_MENUOPTION(GAME_AUTOSAVE, "Autosave", MEOS_OffOn, &cl_autosave);
+MAKE_MENUOPTION(GAME_LEVELSTATS, "Level Stats", MEOS_OffOn, &hud_stats);
+MAKE_MENUOPTION(GAME_MAPNAME, "Show Map Name", MEOS_OffOn, &hud_showmapname);
 
 static char resolutionNames[MAXVALIDMODES + 1][24];
 static const char *MEOSN_RESOLUTION[MAXVALIDMODES + 1];
@@ -191,20 +194,15 @@ MAKE_MENUOPTION(DISPLAY_TEXFILTER, "Texture Filter", MEOS_TEXFILTER, &menuTexFil
 MAKE_MENUOPTION(DISPLAY_ANISOTROPY, "Anisotropy", MEOS_ANISOTROPY, &menuAnisotropy);
 #endif
 
-// Enable LAMEDUKE_HUD_SETTINGS when the HUD lane's view.cpp and CVARs are merged.
-#ifdef LAMEDUKE_HUD_SETTINGS
-extern int32_t fov, r_showfps, hud_stats, hud_scale, hud_statusbarmode, hud_showmapname, cl_viewbob;
 static const char *MEOSN_SHOWFPS[] = { "Off", "FPS", "Range", "Timing" };
 static MenuOptionSet_t MEOS_SHOWFPS = MAKE_MENUOPTIONSET(MEOSN_SHOWFPS, nullptr, 4, 2);
 MAKE_MENURANGE(DISPLAY_FOV, "Field of View", &fov, 70, 120, 11, RangeInt32, DisplayTypeInteger);
 MAKE_MENUOPTION(DISPLAY_FPS, "Show FPS", MEOS_SHOWFPS, &r_showfps);
-MAKE_MENULINK(OPTIONS_HUD, "HUD Setup", MF_Minifont, MEF_Link, MENU_HUDSETUP);
-MAKE_MENUOPTION(HUD_STATS, "Level Stats", MEOS_OffOn, &hud_stats);
-MAKE_MENURANGE(HUD_SCALE, "HUD Scale", &hud_scale, 36, 100, 17, RangeInt32, DisplayTypeInteger);
-MAKE_MENUOPTION(HUD_MODE, "Overlay Status Bar", MEOS_OffOn, &hud_statusbarmode);
-MAKE_MENUOPTION(HUD_MAP, "Show Map Name", MEOS_OffOn, &hud_showmapname);
-MAKE_MENUOPTION(HUD_BOB, "View Bob", MEOS_OffOn, &cl_viewbob);
-#endif
+MAKE_MENULINK(DISPLAY_HUD, "HUD Setup", MF_Minifont, MEF_Link, MENU_HUDSETUP);
+static const char *MEOSN_STATUSBAR[] = { "Classic", "Overlay" };
+static MenuOptionSet_t MEOS_STATUSBAR = MAKE_MENUOPTIONSET(MEOSN_STATUSBAR, nullptr, 2, 2);
+MAKE_MENUOPTION(HUD_MODE, "Status Bar", MEOS_STATUSBAR, &hud_statusbarmode);
+MAKE_MENURANGE(HUD_SCALE, "Scale", &hud_scale, 36, 100, 17, RangeInt32, DisplayTypePercent);
 
 static const char *MEOSN_MIDI[] = { "Automatic", "OPL3", "Windows MIDI", "SoundFont" };
 static int32_t MEOSV_MIDI[] = { ASS_AutoDetect, ASS_OPL3, ASS_WinMM, ASS_SF2 };
@@ -281,11 +279,9 @@ static MenuEntry_t *MEL_EPISODE[] = { &ME_EPISODE1, &ME_EPISODE2, &ME_EPISODE3, 
 static MenuEntry_t *MEL_SKILL[] = { &ME_SKILL1, &ME_SKILL2, &ME_SKILL3, &ME_SKILL4, &ME_SKILL_BACK };
 static MenuEntry_t *MEL_HELP[] = { &ME_HELP_BACK, &ME_HELP_ORDERING };
 static MenuEntry_t *MEL_OPTIONS[] = { &ME_OPTIONS_VIDEO, &ME_OPTIONS_SOUND, &ME_OPTIONS_MOUSE, &ME_OPTIONS_CONTROLLER,
-                                    &ME_OPTIONS_KEYS, &ME_OPTIONS_AUTORUN, &ME_OPTIONS_AUTOSAVE,
-#ifdef LAMEDUKE_HUD_SETTINGS
-                                    &ME_OPTIONS_HUD,
-#endif
-                                    &ME_OPTIONS_DEMOS, &ME_OPTIONS_BACK };
+                                    &ME_OPTIONS_KEYS, &ME_OPTIONS_GAME, &ME_OPTIONS_BACK };
+static MenuEntry_t *MEL_GAMESETUP[] = { &ME_GAME_AUTORUN, &ME_GAME_AUTOSAVE, &ME_GAME_LEVELSTATS,
+                                      &ME_GAME_MAPNAME, &ME_GAME_DEMOS };
 static MenuEntry_t *MEL_VIDEOSETUP[] = { &ME_VIDEOSETUP_RESOLUTION, &ME_VIDEOSETUP_RENDERER, &ME_VIDEOSETUP_FULLSCREEN,
                                        &ME_VIDEOSETUP_VSYNC, &ME_VIDEOSETUP_FRAMELIMIT, &ME_VIDEOSETUP_BORDERLESS,
                                        &ME_VIDEOSETUP_APPLY, &ME_VIDEOSETUP_DISPLAY };
@@ -293,14 +289,9 @@ static MenuEntry_t *MEL_DISPLAY[] = { &ME_DISPLAY_COLOR,
 #ifdef USE_OPENGL
                                      &ME_DISPLAY_TEXFILTER, &ME_DISPLAY_ANISOTROPY,
 #endif
-#ifdef LAMEDUKE_HUD_SETTINGS
-                                     &ME_DISPLAY_FOV, &ME_DISPLAY_FPS,
-#endif
-};
+                                     &ME_DISPLAY_FOV, &ME_DISPLAY_FPS, &ME_DISPLAY_HUD };
 static MenuEntry_t *MEL_COLOR[] = { &ME_COLOR_GAMMA, &ME_COLOR_CONTRAST, &ME_COLOR_SATURATION };
-#ifdef LAMEDUKE_HUD_SETTINGS
-static MenuEntry_t *MEL_HUD[] = { &ME_HUD_STATS, &ME_HUD_SCALE, &ME_HUD_MODE, &ME_HUD_MAP, &ME_HUD_BOB };
-#endif
+static MenuEntry_t *MEL_HUD[] = { &ME_HUD_MODE, &ME_HUD_SCALE };
 static MenuEntry_t *MEL_SOUND[] = { &ME_SOUND_FXVOLUME, &ME_SOUND_MUSICVOLUME, &ME_SOUND_MIDIDEVICE, &ME_SOUND_MUSIC };
 static MenuEntry_t *MEL_MOUSESETUP[] = { &ME_MOUSESETUP_SENS, &ME_MOUSESETUP_AIMING, &ME_MOUSESETUP_INVERT,
                                        &ME_MOUSESETUP_AIMTYPE, &ME_MOUSE_WHEELUP, &ME_MOUSE_WHEELDOWN };
@@ -318,12 +309,11 @@ static MenuMenu_t M_SKILL = MAKE_MENUMENU(NoTitle, MMF_Legacy, MEL_SKILL, 3);
 static MenuMenu_t M_DEMOS = MAKE_MENUMENU("Demos", MMF_Setup, MEL_DEMOS, 0);
 static MenuMenu_t M_F1HELP = MAKE_MENUMENU(NoTitle, MMF_Legacy, MEL_HELP, 0);
 static MenuMenu_t M_OPTIONS = MAKE_MENUMENU(NoTitle, MMF_Options, MEL_OPTIONS, 3);
+static MenuMenu_t M_GAMESETUP = MAKE_MENUMENU("Game Options", MMF_Setup, MEL_GAMESETUP, 0);
 static MenuMenu_t M_VIDEOSETUP = MAKE_MENUMENU("Video Setup", MMF_Setup, MEL_VIDEOSETUP, 0);
 static MenuMenu_t M_DISPLAY = MAKE_MENUMENU("Display Setup", MMF_Setup, MEL_DISPLAY, 0);
 static MenuMenu_t M_COLOR = MAKE_MENUMENU("Color Correction", MMF_Setup, MEL_COLOR, 0);
-#ifdef LAMEDUKE_HUD_SETTINGS
 static MenuMenu_t M_HUD = MAKE_MENUMENU("HUD Setup", MMF_Setup, MEL_HUD, 0);
-#endif
 static MenuMenu_t M_SOUND = MAKE_MENUMENU("Sound Setup", MMF_Setup, MEL_SOUND, 0);
 static MenuMenu_t M_MOUSESETUP = MAKE_MENUMENU("Mouse Setup", MMF_Setup, MEL_MOUSESETUP, 0);
 static MenuMenu_t M_KEYBOARDSETUP = MAKE_MENUMENU("Keyboard Setup", MMF_Setup, MEL_KEYBOARDSETUP, 0);
@@ -350,7 +340,7 @@ static Menu_t Menus[] = {
     { &M_EPISODE, MENU_EPISODE, MENU_MAIN, MA_Return, Menu },
     { &M_USERMAP, MENU_USERMAP, MENU_EPISODE, MA_Return, FileSelect },
     { &M_SKILL, MENU_SKILL, MENU_EPISODE, MA_Return, Menu },
-    { &M_DEMOS, MENU_DEMOS, MENU_OPTIONS, MA_Return, Menu },
+    { &M_DEMOS, MENU_DEMOS, MENU_GAMESETUP, MA_Return, Menu },
     { &M_OPTIONS, MENU_OPTIONS, MENU_MAIN, MA_Return, Menu },
     { &M_VIDEOSETUP, MENU_VIDEOSETUP, MENU_OPTIONS, MA_Return, Menu },
     { &M_KEYBOARDSETUP, MENU_KEYBOARDSETUP, MENU_OPTIONS, MA_Return, Menu },
@@ -363,9 +353,8 @@ static Menu_t Menus[] = {
     { &M_JOYSTICKAXIS, MENU_JOYSTICKAXIS, MENU_JOYSTICKAXES, MA_Return, Menu },
     { &M_DISPLAY, MENU_DISPLAY, MENU_VIDEOSETUP, MA_Return, Menu },
     { &M_COLOR, MENU_COLOR, MENU_DISPLAY, MA_Return, Menu },
-#ifdef LAMEDUKE_HUD_SETTINGS
-    { &M_HUD, MENU_HUDSETUP, MENU_OPTIONS, MA_Return, Menu },
-#endif
+    { &M_GAMESETUP, MENU_GAMESETUP, MENU_OPTIONS, MA_Return, Menu },
+    { &M_HUD, MENU_HUDSETUP, MENU_DISPLAY, MA_Return, Menu },
     { &M_LOAD, MENU_LOAD, MENU_MAIN, MA_Return, Menu },
     { &M_SAVE, MENU_SAVE, MENU_MAIN, MA_Return, Menu },
     { &M_F1HELP, MENU_F1HELP, MENU_MAIN, MA_Return, Menu },
@@ -618,10 +607,10 @@ static void Menu_AboutToStartDisplaying(Menu_t *m)
         case MENU_VIDEOSETUP:
             Menu_PopulateVideoModes();
             break;
-        case MENU_OPTIONS:
-            ME_OPTIONS_DEMOS.flags = (ps[myconnectindex].gm & MODE_GAME) ? MEF_Hidden : 0;
-            if (MEL_OPTIONS[M_OPTIONS.currentEntry] == &ME_OPTIONS_DEMOS && (ME_OPTIONS_DEMOS.flags & MEF_Hidden))
-                M_OPTIONS.currentEntry = 0;
+        case MENU_GAMESETUP:
+            ME_GAME_DEMOS.flags = (ps[myconnectindex].gm & MODE_GAME) ? MEF_Hidden : 0;
+            if (MEL_GAMESETUP[M_GAMESETUP.currentEntry] == &ME_GAME_DEMOS && (ME_GAME_DEMOS.flags & MEF_Hidden))
+                M_GAMESETUP.currentEntry = 0;
             break;
 #ifdef USE_OPENGL
         case MENU_DISPLAY:
@@ -814,13 +803,6 @@ static void Menu_EntryOptionDidModify(MenuEntry_t *entry)
         Menu_UpdateTextureOptions();
     }
 #endif
-#ifdef LAMEDUKE_HUD_SETTINGS
-    else if (entry == &ME_HUD_MODE)
-    {
-        Bsnprintf(tempbuf, sizeof(tempbuf), "hud_statusbarmode %d", hud_statusbarmode);
-        OSD_Dispatch(tempbuf);
-    }
-#endif
     else if (entry == &ME_JOYSTICK_ENABLE)
         CONTROL_JoystickEnabled = gSetup.usejoystick && CONTROL_JoyPresent;
     else if (g_currentMenu == MENU_JOYSTICKBTNS)
@@ -847,14 +829,6 @@ static void Menu_EntryOptionDidModify(MenuEntry_t *entry)
 
 static int32_t Menu_EntryRangeInt32Modify(MenuEntry_t *entry, int32_t newValue)
 {
-#ifdef LAMEDUKE_HUD_SETTINGS
-    if (entry == &ME_DISPLAY_FOV || entry == &ME_HUD_SCALE)
-    {
-        Bsnprintf(tempbuf, sizeof(tempbuf), "%s %d", entry == &ME_DISPLAY_FOV ? "fov" : "hud_scale", newValue);
-        OSD_Dispatch(tempbuf);
-    }
-    else
-#endif
     if (entry == &ME_SOUND_FXVOLUME)
         ld_fx_set_volume(ud.sound_volume = newValue);
     else if (entry == &ME_SOUND_MUSICVOLUME)
