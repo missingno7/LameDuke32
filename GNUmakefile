@@ -1257,7 +1257,7 @@ lameduke_editor_nobundle := 1
 lameduke_game_proper := LameDuke
 lameduke_game_deps := audiolib mact
 lameduke_game_nobundle := 1
-lameduke_cflags := -DLAMEDUKE_NATIVE=1 -fwrapv -Wno-write-strings -Wno-unused-variable -Wno-unknown-pragmas
+lameduke_cflags := -fwrapv -Wno-write-strings -Wno-unused-variable -Wno-unknown-pragmas
 
 ifeq ($(PLATFORM),LINUX)
     $(lameduke_obj)/content.$o $(lameduke_obj)/paths.$o: lameduke_cflags += -std=gnu++17

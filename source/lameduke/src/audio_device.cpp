@@ -162,7 +162,6 @@ void ld_audio_init(int)
 
 int ld_fx_shutdown() { return FX_Shutdown(); }
 int ld_fx_device_active() { return effectsEnabled && FX_Installed; }
-int ld_fx_set_callback(void (*)(uint32_t)) { return FX_Ok; }
 void ld_fx_set_volume(int volume) { if (FX_Installed) FX_SetVolume(volume); }
 
 int ld_fx_play_voc_3d(char *data, uint32_t length, int pitch, int angle, int distance, int priority, uint32_t sound)

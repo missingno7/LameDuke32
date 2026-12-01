@@ -33,7 +33,6 @@ extern unsigned char synctics;
 extern unsigned char option[];
 extern int32_t current_menu;
 extern int32_t reccnt, recstat;
-extern char warp_on;
 extern int ld_sound_enabled;
 extern short menu_drag, menu_previous_buttons, menu_mouse;
 extern signed char recsyncvel[], recsyncsvel[], recsyncangvel[];
@@ -72,11 +71,8 @@ static char ld_tiles_file[] = "tiles000.art";
 int ld_game_init(void)
 {
     read_userdefs();
-    /* checkcommandline() always clears quotes and warp_on before processing
-       arguments. The native CLI has no /q option, so match its no-argument
-       startup while retaining USERDEFS.TMP's persisted debug flag. */
+    // The prototype starts with help quotes off, regardless of the stored setting.
     ud.quotes = 0;
-    warp_on = 0;
     init_bootleg_cache();
     loadefs();
     Menu_Init();

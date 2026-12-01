@@ -8,10 +8,7 @@ namespace lameduke
 
 #include "sounds.h"
 #include "ld_render_effects.h"
-#ifdef LAMEDUKE_NATIVE
-
 #include "ld_clock.h"
-#endif
 
 /* Explicit trailing NULs preserve the original literal alignment. */
 char *sound_names[NUM_SOUNDS] = {
@@ -25,13 +22,6 @@ char *sound_names[NUM_SOUNDS] = {
     "elev3.voc", "elev2.voc", "door2.voc", "rpg.voc"
 };
 
-char *sound_device_names[] = {
-    "None", "SoundBlaster\0\0\0", "Pro AudioSpectrum", "Adlib", "General Midi",
-    "WaveBlaster", "Gravis UltraSound", "Disney Sound Source", "PC speaker\0"
-};
-
-int sound_device_map[] = { -1, 0, 1, 3, 4, 7, 9, 10, 12 };
-
 /* Shared storage in the game data region. */
 extern struct sound_file sound_file_table[NUM_SOUNDS];
 extern unsigned char music_buffer[40000];
@@ -41,7 +31,6 @@ extern char bootleg_cache[300000];
 int32_t cache_sizes[128], cache_depth, cache_remaining;
 char *cache_cursor;
 
-#ifdef LAMEDUKE_NATIVE
 static uint32_t sound_duration[NUM_SOUNDS];
 static struct ld_logical_voice active[LD_SOUND_VOICE_LIMIT];
 static int device_handle[LD_SOUND_VOICE_LIMIT];
@@ -306,7 +295,6 @@ void ld_sound_restore(const struct ld_sound_snapshot *state)
         ++active_count;
     ld_sound_refresh_device();
 }
-#endif
 
 /* BootLeg CacheMaster: allocate size bytes from the LIFO arena (exits on overflow). */
 char *bootleg_cache_alloc(int32_t size)
@@ -334,49 +322,16 @@ void bootleg_cache_pop(void)
     }
 }
 
-/* Free all BootLeg cache blocks (unused). */
-void bootleg_cache_reset(void)
-{
-    while (cache_depth > 0) {
-        cache_depth--;
-        cache_cursor -= cache_sizes[cache_depth];
-        cache_remaining += cache_sizes[cache_depth];
-    }
-}
-
 /* Initialise the BootLeg CacheMaster arena (300000 bytes). */
 void init_bootleg_cache(void)
 {
-#ifdef LAMEDUKE_NATIVE
     sounds_loaded = 0;
     reference_silent = 0;
     memset(sound_file_table, 0, sizeof(sound_file_table));
     memset(sound_duration, 0, sizeof(sound_duration));
-#endif
     cache_cursor = bootleg_cache;
     cache_depth = 0;
     cache_remaining = sizeof(bootleg_cache);
-}
-
-/* Apogee Sound System hook: allocate size bytes into *ptr from the BootLeg cache. */
-int USRHOOKS_GetMem(char **ptr, uint32_t size)
-{
-    char *memory = bootleg_cache_alloc(size);
-    if (!memory)
-        gameexit("Out a memory.\0\0");
-    *ptr = memory;
-    return 0;
-}
-
-/* Apogee Sound System hook: free (pops the newest BootLeg cache block). */
-int USRHOOKS_FreeMem(char *ptr)
-{
-    if (cache_depth > 0) {
-        cache_depth--;
-        cache_cursor -= cache_sizes[cache_depth];
-        cache_remaining += cache_sizes[cache_depth];
-    }
-    return 0;
 }
 
 /* Load every available VOC into the BootLeg cache. */
@@ -386,35 +341,21 @@ void loadsounds(void)
     int fp;
     char *data;
 
-#ifdef LAMEDUKE_NATIVE
     if (sounds_loaded)
         return;
     sounds_loaded = 1;
-#endif
     for (i = 0; i < NUM_SOUNDS; i++) {
-#ifdef LAMEDUKE_NATIVE
         fp = ld_open(sound_names[i], O_RDONLY | O_BINARY, S_IREAD);
-#else
-        fp = ld_open(sound_names[i], O_RDWR | O_BINARY, S_IREAD);
-#endif
         if (fp != -1) {
             auto const length = buildvfs_length(fp);
-#ifdef LAMEDUKE_NATIVE
             if (length <= 0 || length > INT32_MAX) gameexit("Invalid sound file length.");
-#endif
             l = static_cast<int32_t>(length);
             data = bootleg_cache_alloc(l);
-#ifdef LAMEDUKE_NATIVE
             if (read(fp, data, l) != l) gameexit("Cannot read complete sound file.");
-#else
-            read(fp, data, l);
-#endif
             close(fp);
             sound_file_table[i].ptr = data;
-#ifdef LAMEDUKE_NATIVE
             sound_file_table[i].length = l;
             sound_duration[i] = voc_duration((const uint8_t *)data, l);
-#endif
         }
     }
 }
@@ -449,12 +390,8 @@ void xyzsound(short num, short i, int32_t x, int32_t y, int32_t z)
 {
     short sndang, ca;
     int32_t voice, dy, sndist, cy, cx;
-#ifndef LAMEDUKE_NATIVE
-    short priority;
-#else
     if (reference_silent)
         return;
-#endif
 
     if ((unsigned)num >= NUM_SOUNDS || ud.SoundToggle == 0 || sound_voices[num].num > 2)
         return;
@@ -478,13 +415,7 @@ void xyzsound(short num, short i, int32_t x, int32_t y, int32_t z)
     if ((sndist >> 6) > 255)
         return;
 
-#ifdef LAMEDUKE_NATIVE
     voice = start_logical_voice(num, sndang >> 4, sndist >> 6);
-#else
-    priority = num == 32 ? 255 : 0;
-    voice = FX_PlayVOC3D(sound_file_table[num].ptr, 0, sndang >> 4,
-                         sndist >> 6, priority, num);
-#endif
     if (voice > 0)
         ld_render_effect_sound_started(num, i, voice, x, y, z);
 }
@@ -499,7 +430,6 @@ void spritesound(short number, short source)
 /* Stop sound num (its last voice). */
 void stopsound(short num)
 {
-#ifdef LAMEDUKE_NATIVE
     if ((unsigned)num >= NUM_SOUNDS)
         return;
     for (unsigned slot = 0; slot < active_count; ++slot)
@@ -509,11 +439,6 @@ void stopsound(short num)
         }
     /* Preserve the original decrement after the synchronous stop callback. */
     ld_render_effect_sound_finished(num);
-#else
-    FX_StopSound(sound_voices[num].voice);
-    if (sound_voices[(uint32_t)num].num > 0)
-        sound_voices[(uint32_t)num].num--;
-#endif
 }
 
 /* Re-pan all playing sounds to their owners (call once per frame). */
@@ -523,10 +448,8 @@ void pan3dsound(void)
     short ca, sndang;
     int32_t j;
 
-#ifdef LAMEDUKE_NATIVE
     if (!ld_fx_device_active())
         return;
-#endif
     if (ud.camerasprite == -1) {
         cx = ps[screenpeek].posx;
         cy = ps[screenpeek].posy;
@@ -544,27 +467,13 @@ void pan3dsound(void)
             sndang = 2048 + ca - getangle(cx - dx, cy - dy);
             sndang &= 2047;
             sndist = klabs(cx - dx) + klabs(cy - dy);
-#ifdef LAMEDUKE_NATIVE
             for (unsigned slot = 0; slot < active_count; ++slot)
                 if (active[slot].handle == sound_voices[j].voice && device_handle[slot] > 0) {
                     ld_fx_pan_3d(device_handle[slot], sndang >> 4, sndist >> 6);
                     break;
                 }
-#else
-            FX_Pan3D(sound_voices[j].voice, sndang >> 4, sndist >> 6);
-#endif
         }
     }
-}
-
-/* Legacy device callback entry point. Native completions advance in simulation. */
-void TestCallBack(int32_t num)
-{
-#ifdef LAMEDUKE_NATIVE
-    (void)num;
-#else
-    ld_render_effect_sound_finished(num);
-#endif
 }
 
 } // namespace lameduke

@@ -26,9 +26,6 @@ extern int32_t msy[1024], msx[1024];
 
 /* ACTORS passes the full crane sector slot. SECTOR reads the low word. */
 
-#ifndef LAMEDUKE_NATIVE
-extern void MUSIC_SetVolume(int32_t volume);
-#endif
 
 /* ACTORS passes the reactor shade as a full-width expression. */
 /* ACTORS passes the reactor shade as a full-width expression. */

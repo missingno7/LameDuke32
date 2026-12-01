@@ -24,8 +24,6 @@
 
 #define __interrupt
 #define __far
-#define _disable() ((void)0)
-#define _enable() ((void)0)
 
 namespace lameduke
 {
@@ -96,7 +94,6 @@ extern extratype extra[MAXEXTRAS];
 extern int32_t qsetmode;
 extern int ld_sound_enabled;
 
-void (*_dos_getvect(unsigned vector))(void);
 unsigned outp(unsigned port, unsigned value);
 void ld_timer_set_bios_chain(int enabled);
 void ld_audio_init(int enabled);
@@ -123,7 +120,6 @@ void fill_dwords(void *dest, uint32_t value, uint32_t count);
 void getmousevalues(int16_t *x, int16_t *y, int16_t *buttons);
 int loadboard(const char *name, int32_t *x, int32_t *y, int32_t *z, int16_t *ang, int16_t *sect);
 int loadMapForView(const char *name, vec3_t *pos, int16_t *angle, int16_t *sect);
-void call_level_load_hook(char *name);
 void initengine();
 void uninitengine();
 void loadpics(const char *filename);

@@ -45,12 +45,6 @@ extern signed char recsyncangvel[16384], recsyncsvel[16384], recsyncvel[16384];
 extern int32_t recsyncbits[16384];
 extern unsigned char recsynctics[16384];
 
-/* These two literals belong to an earlier part of the shared GAME pool. */
-extern const char lookup_filename[];
-extern char lookup_missing[];
-/* The exit banner opens the shared GAME pool (2:00004); provisional like the two above. */
-extern char exit_banner[];
-
 typedef char user_defs_size_check[sizeof(struct user_defs) == 21 ? 1 : -1];
 
 extern struct user_defs ud;
@@ -61,7 +55,6 @@ extern const char userdefs_filename[];
 typedef char player_size_check[sizeof(struct player_struct) == 176 ? 1 : -1];
 
 extern struct player_struct ps[17];
-extern char demo_filename[], demo_missing[];
 
 extern int32_t msx[1024], msy[1024];
 int32_t tempwallptr;                     /* PREMAP _BSS at 2:0ac60 (gamesplit/dataown evidence) */
@@ -95,28 +88,6 @@ extern short facing_sprite;
 extern char playerreadyflag[16];
 
 extern struct animwalltype animwall[256];
-
-/* Declarations used by the functions in 1:04cd0-0ba30. */
-extern char warp_on;
-extern char output_path[];
-extern char help_banner[], help_usage[], help_help[], help_level[], help_volume[];
-extern char help_skill[], help_quotes[], help_debug[], help_record[], help_output[];
-extern char help_encode[], unknown_parameter[], unknown_parameter2[];
-extern char demorec_on[], output_rerouted[], encode_mapname[], encode_message[];
-extern int saveboard(char *filename, int32_t *x, int32_t *y, int32_t *z, short *ang, short *sectnum);
-extern char main_banner[], main_loading_stats[], main_init_cache[], main_checking[];
-extern char main_no_good[], main_init_engine[], main_multiplayer[], main_loading_art[];
-extern char main_tiles_file[], main_init_remaps[], main_init_fx[], main_reading_sounds[];
-extern char main_init_music[], main_locating[], main_master[], main_slave[], main_game_over[];
-
-extern int sound_device_map[];
-extern struct fx_device fx_device;
-extern char *FX_ErrorString(int error), *MUSIC_ErrorString(int error);
-extern int FX_SetupCard(int card, void *device);
-extern int FX_Init(int card, int voices, int channels, int bits, unsigned rate);
-extern int FX_SetCallBack(void (*function)(uint32_t));
-extern void FX_SetVolume(int volume), MUSIC_SetVolume(int volume);
-extern int MUSIC_Init(int card, int address);
 
 /* Bonus-screen tally marks, x/y pairs, eight per episode (2:02304, GAME _DATA). */
 extern short bonus_xy[3][16];
@@ -884,10 +855,8 @@ void ld_finish_enterlevel(unsigned char g)
     levname[0] = 'L' + ps[0].volume;
     levname[1] = '1' + ps[0].level;
     FX_StopAllSounds();
-    call_level_load_hook(levname);
     load_result = loadboard(levname, &ps[0].posx, &ps[0].posy, &ps[0].posz,
                             &ps[0].ang, &ps[0].cursectnum);
-    call_level_load_hook(levname);
     if (load_result < 0 || (unsigned)ps[0].cursectnum >= (unsigned)numsectors)
     {
         if (!(g & MODE_GAME) || ld_headless)

@@ -16,9 +16,6 @@ extern short screenpeek, myconnectindex, moustat;
 extern short menu_x, menu_y, menu_drag, mouse_sensitivity;
 extern short sound_volume, disable_armor;
 
-#ifndef LAMEDUKE_NATIVE
-extern int32_t FX_SetVolume(int32_t volume);
-#endif
 
 /* PLAYER's draw calls use promoted arguments. */
 

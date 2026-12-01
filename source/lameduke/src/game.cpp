@@ -13,22 +13,13 @@ namespace lameduke
    plus 3D Realms' HUD text, status bar, command line, main loop, bonus screen, saves and sector effectors,
    whose later forms are Duke Nukem 3D 1.5 GAME.C / PREMAP.C / ACTORS.C / MENUES.C (1996). */
 
-#if !defined(LAMEDUKE_NATIVE)
 
-#endif
-
-#if !defined(LAMEDUKE_NATIVE)
-
-#endif
 
 #include "game.h"
 #include "ld_actor_state.h"
 #include "ld_con_ref.h"
 #include "ld_render_effects.h"
 
-#if !defined(LAMEDUKE_NATIVE)
-extern unsigned outp(unsigned port, unsigned value);
-#endif
 
 extern int MUSIC_Shutdown(void);
 extern int FX_Shutdown(void);
@@ -38,7 +29,6 @@ extern char fta_quotes[13][32];
 extern unsigned char scantoasc[128];
 extern unsigned char scantoascwithshift[128];
 
-void (__interrupt __far *oldtimerhandler)(void);
 extern short hudpulse;
 
 extern unsigned char keys[17];
@@ -63,9 +53,6 @@ extern unsigned char recsynctics[16384];
 /* These two literals belong to an earlier part of the shared GAME pool. */
 #define lookup_filename "lookup.dat"
 #define lookup_missing "Palette remaps not found."
-/* The exit banner opens the shared GAME pool (2:00004); provisional like the two above. */
-#define exit_banner "\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275 DUKE DUKEM 3D Beta version 1.3.95 -- DO NOT DISTRIBUTE!!! That would be bad. \357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275\357\277\275"
-
 typedef char user_defs_size_check[sizeof(struct user_defs) == 21 ? 1 : -1];
 
 extern struct user_defs ud;
@@ -111,54 +98,6 @@ extern char playerreadyflag[16];
 
 extern struct animwalltype animwall[256];
 
-/* Declarations used by the functions in 1:04cd0-0ba30. */
-char warp_on;
-extern char output_path[];
-#define help_banner "\n *  Here's a little command line help..."
-#define help_usage "    %s [flags...]\n"
-#define help_help "\t/?        This help message.\n"
-#define help_level "\t/l#       Go to level #."
-#define help_volume "\t/v#       Go to volume #."
-#define help_skill "\t/s#       Skill # (0-3)"
-#define help_quotes "\t/q        Turn on help quotes."
-#define help_debug "\t/d        Activate DEBUG MODEs."
-#define help_record "\t/r        Record a demo."
-#define help_output "\t/oDIR     Reroute game output to DIR."
-#define help_encode "\t/e        Encode maps..."
-#define unknown_parameter "Unknown command line paramater '%s'\n"
-#define unknown_parameter2 "Unknown command line paramater '%s'\n"
-#define demorec_on "Demorec mode on..."
-#define output_rerouted "I/O path rerouted to %s.\n"
-#define encode_mapname "L?.MAP"
-#define encode_message "Encoding %s\n"
-extern int saveboard(char *filename, int32_t *x, int32_t *y, int32_t *z, short *ang, short *sectnum);
-#define main_banner "��������������������������������������������������������������������������������� DUKE DUKEM 3D Beta version 1.3.95 -- DO NOT DISTRIBUTE!!! That would be bad. ���������������������������������������������������������������������������������"
-#define main_loading_stats "Loading user stats..."
-#define main_init_cache "Init BootLeg CacheMaster..."
-#define main_checking "Checking program integrety..."
-#define main_no_good "No good."
-#define main_init_engine "Init engine..."
-#define main_multiplayer "Checking for multiplayer..."
-#define main_loading_art "Loading art..."
-#define main_tiles_file "tiles000.art"
-#define main_init_remaps "Init colorize/remaps..."
-#define main_init_fx "Init sound FX..."
-#define main_reading_sounds "Reading sounds..."
-#define main_init_music "Init music..."
-#define main_locating "Locating other players..."
-#define main_master "Master"
-#define main_slave "Slave"
-#define main_game_over "Game Over, or is it?"
-
-extern int sound_device_map[];
-extern struct fx_device fx_device;
-extern char *FX_ErrorString(int error), *MUSIC_ErrorString(int error);
-extern int FX_SetupCard(int card, void *device);
-extern int FX_Init(int card, int voices, int channels, int bits, unsigned rate);
-extern int FX_SetCallBack(void (*function)(uint32_t));
-extern void FX_SetVolume(int volume), MUSIC_SetVolume(int volume);
-extern int MUSIC_Init(int card, int address);
-
 /* Bonus-screen tally marks, x/y pairs, eight per episode (2:02304, GAME _DATA). */
 short bonus_xy[3][16] = {
     { 9, 60, 61, 82, 84, 57, 85, 112, 300, 64, 261, 83, 223, 97, 0, 0 },
@@ -193,35 +132,15 @@ extern int32_t angvel, svel, vel;
 
 /* The status bar drawing, written out through the helper calls. */
 
-/* Set the PIT to 120 Hz and hook IRQ0 (INT 8) with timerhandler, saving the old vector. Ken Silverman, Build GAME.C (1995). */
+/* The shared timer delivers the prototype's 120 Hz logical cadence. */
 void inittimer(void)
 {
-#if defined(LAMEDUKE_NATIVE)
     ld_timer_start();
-#else
-    outp(0x43, 0x36);
-    outp(0x40, 0xd6);
-    outp(0x40, 0x26);
-    oldtimerhandler = _dos_getvect(8);
-    _disable();
-    _dos_setvect(8, timerhandler);
-    _enable();
-#endif
 }
 
-/* Restore the BIOS 18.2 Hz timer and the original IRQ0 handler. Ken Silverman, Build GAME.C (1995). */
 void uninittimer(void)
 {
-#if defined(LAMEDUKE_NATIVE)
     ld_timer_stop();
-#else
-    outp(0x43, 0x36);
-    outp(0x40, 0xff);
-    outp(0x40, 0xff);
-    _disable();
-    _dos_setvect(8, oldtimerhandler);
-    _enable();
-#endif
 }
 
 #define held(binding, scan) \
@@ -298,24 +217,6 @@ void keytimerstuff(void)
 
 #undef held
 
-/* Empty hook called around loadboard (the caller passes the map name in EAX). */
-void level_load_hook(void)
-{
-}
-
-#if defined(LAMEDUKE_NATIVE)
-/* Watcom's call_level_load_hook alias is not a GCC feature. Preserve its
-   observable behavior: the historical loader hook is currently empty. */
-void call_level_load_hook(char *name)
-{
-    (void)name;
-    level_load_hook();
-}
-#endif
-
-#define held(binding, scan) \
-    ((keystatus[keys[binding]] | keystatus[scan] | keystatus[(scan) + 128]) > 0)
-
 /* 120 Hz timer interrupt. After Ken Silverman's timerhandler, Build GAME.C (1995). */
 void timerhandler(void)
 {
@@ -329,14 +230,11 @@ void timerhandler(void)
         keytimerstuff();
         keytimerstuff();
     }
-#if !defined(LAMEDUKE_NATIVE)
-    outp(0x20, 0x20);
-#endif
 }
 
 #undef held
 
-/* Shut everything down and exit to DOS with a message. Duke Nukem 3D 1.5 keeps this name. */
+/* Shut down the game and report a fatal error. */
 void gameexit(char *t)
 {
     if (option[2] != 0)
@@ -348,14 +246,7 @@ void gameexit(char *t)
         uninitmultiplayers();
     }
     uninittimer();
-#if defined(LAMEDUKE_NATIVE)
     ld_fatal(t);
-#else
-    setvmode(3);
-    puts(exit_banner);
-    puts(t);
-    exit(0);
-#endif
 }
 
 /* Read and apply all pending network packets. After Ken Silverman's getpackets, Build GAME.C (1994). */
@@ -1523,104 +1414,6 @@ void nonsharedkeys(void)
         if (keystatus[1] == 0)
             enterlevel(MODE_GAME);
         keystatus[0x1c] = keystatus[0x9c] = keystatus[0x39] = keystatus[1] = 0;
-    }
-}
-
-/* Command-line help. Later Duke: comlinehelp(). */
-void comlinehelp(char **argv)
-{
-    puts(help_banner);
-    printf(help_usage, argv[0]);
-    puts(help_help);
-    puts(help_level);
-    puts(help_volume);
-    puts(help_skill);
-    puts(help_quotes);
-    puts(help_debug);
-    puts(help_record);
-    puts(help_output);
-    puts(help_encode);
-}
-
-/* Parse the command line. Duke Nukem 3D 1.5 keeps the name. */
-void checkcommandline(int argc, char **argv)
-{
-    short i, j;
-    char *c, *mapname;
-
-    i = 1;
-    ud.quotes = 0;
-    warp_on = 0;
-    if (argc > 1) {
-    while (i < argc) {
-        c = argv[i];
-        if (*c == '/') {
-            c++;
-            switch (*c) {
-            default:
-                printf(unknown_parameter, argv[i]);
-            case '?':
-                comlinehelp(argv);
-                exit(0);
-            case 'q':
-            case 'Q':
-                ud.quotes = 1;
-                break;
-            case 'r':
-            case 'R':
-                recstat = 1;
-                puts(demorec_on);
-                break;
-            case 'o':
-            case 'O':
-                c++;
-                j = 0;
-                while (*c) {
-                    output_path[j] = *c;
-                    j++;
-                    c++;
-                }
-                output_path[j] = 0;
-                printf(output_rerouted, output_path);
-                break;
-            case 's':
-            case 'S':
-                c++;
-                ps[0].skill = atoi(c) - 1;
-                break;
-            case 'd':
-            case 'D':
-                ud.debug = 1;
-                break;
-            case 'l':
-            case 'L':
-                warp_on = 1;
-                c++;
-                ps[0].level = atoi(c) - 1;
-                break;
-            case 'v':
-            case 'V':
-                c++;
-                ps[0].volume = atoi(c) - 1;
-                break;
-            case 'e':
-            case 'E':
-                mapname = encode_mapname;
-                for (j = 0; j < 3; j++)
-                    for (i = 0; i < 9; i++) {
-                        mapname[0] = 'L' + j;
-                        mapname[1] = '1' + i;
-                        printf(encode_message, mapname);
-                    }
-                break;
-            }
-            i++;
-        } else {
-            printf(unknown_parameter2, c);
-            comlinehelp(argv);
-            exit(0);
-        }
-    }
     }
 }
 

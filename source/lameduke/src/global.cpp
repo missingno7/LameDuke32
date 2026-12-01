@@ -87,7 +87,6 @@ unsigned char typemessageleng;
 
 /* symbol page 8 */
 ld_con_ref ld_con_actor_roots[LD_CON_ACTOR_TILES];
-char output_path[80];
 ld_con_ref ld_con_compiling_actor;
 short screenpeek;
 short user_quote_time;
@@ -115,9 +114,6 @@ unsigned char warning;
 unsigned char error;
 char killit_flag;
 
-#ifndef LAMEDUKE_NATIVE
-extern int32_t FX_SetVolume(int32_t volume);
-#endif
 
 /* Initialised shared data, 2:023dc-02838, in definition order. The score block equals the two trailing
    parts of the supplied USERDEFS.TMP. */

@@ -5,7 +5,6 @@
 
 #define NUM_SOUNDS 39
 
-#ifdef LAMEDUKE_NATIVE
 #include "ld_audio.h"
 
 #define LD_SOUND_LOOP UINT32_MAX
@@ -23,18 +22,11 @@ struct ld_sound_snapshot {
     uint8_t toggle;
 };
 
-#endif
 
 extern struct player_struct ps[];
 extern short screenpeek;
 extern struct user_defs ud;
 extern struct sound_voice sound_voices[NUM_SOUNDS];
-
-extern int MUSIC_PlaySong(unsigned char *song, int loopflag);
-extern int FX_PlayVOC3D(char *data, int pitch, int angle, int distance,
-                       int priority, uint32_t callback);
-extern int FX_StopSound(int voice);
-extern int FX_Pan3D(int voice, int angle, int distance);
 
 /* Build's original absolute-value intrinsic (Build PRAGMAS.H). */
 
