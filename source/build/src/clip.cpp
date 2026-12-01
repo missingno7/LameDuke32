@@ -3259,12 +3259,14 @@ static int32_t hitscan_19941230(vec3_t from, int16_t sectnum, vec3_t dir, hitdat
     };
 
     vec3_t const to = { from.x + dir.x, from.y + dir.y, from.z + dir.z };
-    clipsectnum = clipmove_warned = 0;
-    Bmemset(clipsectormap, 0, bitmap_size(numsectors));
-    addclipsect_19941230(sectnum);
-    for (int i = 0; i < clipsectnum; ++i)
+    // Keep ray traversal private so draw-time rays leave movement scratch intact.
+    int16_t sectors[MAXCLIPSECTORS] = { sectnum };
+    int16_t count = 1;
+    uint8_t seen[bitmap_size(MAXSECTORS)] = {};
+    bitmap_set(seen, sectnum);
+    for (int i = 0; i < count; ++i)
     {
-        int const current = clipsectorlist[i];
+        int const current = sectors[i];
         auto const &sec = sector[current];
         for (int j = sec.wallptr, end = j + sec.wallnum; j < end; ++j)
         {
@@ -3294,7 +3296,8 @@ static int32_t hitscan_19941230(vec3_t from, int16_t sectnum, vec3_t dir, hitdat
             }
             else if (betweenplanes_19941230(p.z, next) || !closer(p.xy))
             {
-                addclipsect_19941230(next);
+                if (count < MAXCLIPSECTORS)
+                    bfirst_search_try(sectors, seen, &count, next);
                 continue;
             }
 
