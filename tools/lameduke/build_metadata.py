@@ -12,7 +12,7 @@ import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD_TOOLS = [ROOT / name for name in (
-    "GNUmakefile", "Common.mak", "source/lameduke/reference/Makefile",
+    "GNUmakefile", "Common.mak", "tools/lameduke/oracle/Makefile",
     "tools/lameduke/build_metadata.py")]
 
 
@@ -101,9 +101,11 @@ def main() -> int:
     sources = [p for c in record["components"].values() for p in c["sources"]]
     objects = [p for c in record["components"].values() for p in c["objects"]]
     headers = []
-    for directory in ("source/lameduke/reference", "source/build/include", "source/audiolib"):
+    for directory in ("tools/lameduke/oracle", "source/build/include", "source/audiolib"):
         headers += [p for p in (ROOT / directory).rglob("*") if p.is_file()
                     and p.suffix.lower() in {".h", ".hh", ".hpp", ".inl", ".inc"}]
+    headers += [ROOT / "source/lameduke/src/ld_v5_wire.h",
+                ROOT / "source/lameduke/src/presentation_writer.h"]
     record.update({"format": "LameDuke32 common make build receipt v2",
                    "machine": record["compilers"]["CC"]["machine"],
                    "compiler": record["compilers"]["CC"]["version"],

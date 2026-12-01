@@ -20,7 +20,7 @@ ROOT=Path(__file__).resolve().parents[2]
 
 
 def record(kind, **values):
-    header=(ROOT/'source/lameduke/reference/include/ld_world.h').read_text()
+    header=(ROOT/'source/lameduke/src/ld_v5_wire.h').read_text()
     text=header.split('#define LD_V5_'+kind.upper()+'_FIELDS(F)')[1].split('\n\n')[0]
     types={'uint16_t':'H','int16_t':'h','int32_t':'i','uint8_t':'B','int8_t':'b'}
     fields=re.findall(r'F\((\w+), (\w+)\)',text)
@@ -155,7 +155,7 @@ def build_harness(args,root,context):
     cc=[*context['compilers']['CC'],*cc[len(prefix):]]
     commands=[]
     if not args.portable_only:
-        commands+=[[*cc,*flags,'-c',str(ROOT/'source/lameduke/reference/tests/render_fixtures.c'),'-o',str(obj)],
+        commands+=[[*cc,*flags,'-c',str(ROOT/'tools/lameduke/oracle/tests/render_fixtures.c'),'-o',str(obj)],
                    [*context['compilers']['CXX'],str(obj),*map(str,objects),
                     '-o',str(exe),*context['link_flags']]]
     portable=args.exe.resolve(strict=True) if args.exe else root/'portable-runner.exe'
@@ -184,7 +184,7 @@ def run(args):
     harness,exe=build_harness(args,root,context)
     assets=args.assets.resolve(); receipt={'portable':[],'scripted':[],
         'plan':str(args.plan.resolve()),'plan_sha256':digest(args.plan),
-        'fixture_source_sha256':digest(ROOT/'source/lameduke/reference/tests/render_fixtures.c'),
+        'fixture_source_sha256':digest(ROOT/'tools/lameduke/oracle/tests/render_fixtures.c'),
         'generator_sha256':digest(Path(__file__))}
     receipt['build_cwd']=str(context['cwd'])
     receipt['portable_executable_sha256']=digest(exe)

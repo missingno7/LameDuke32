@@ -1,5 +1,5 @@
-# Game/component definitions consumed by the common GNUmakefile rules.
-# The historical world is the only world dependency of this target.
+# LameDuke test-only oracle and component test targets.
+# The common GNUmakefile opts into this historical world only for these goals.
 ifneq ($(PLATFORM),WINDOWS)
     $(error The LameDuke platform frontend is currently Windows-only)
 endif
@@ -9,7 +9,7 @@ ifneq (,$(filter-out lameduke-reference-counter lameduke-reference-host cleanlam
     endif
 endif
 
-ldreference_root := $(source)/lameduke/reference
+ldreference_root := tools/lameduke/oracle
 ldreference_src := $(ldreference_root)
 ldreference_obj := $(obj)/core
 ldreference_world :=

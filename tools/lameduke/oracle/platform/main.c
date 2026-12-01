@@ -1,4 +1,4 @@
-/* Bootstrap CLI: the simulation and rasterizer stay in their historical units. */
+/* Test oracle CLI for replay, map validation and debugger-driven live tests. */
 #include "ld_platform.h"
 #include "ld_audio.h"
 #include "ld_game.h"
@@ -7,7 +7,7 @@
 #include "ld_runtime.h"
 #include "timer_counter.h"
 #include "records.h"
-#include "../../presentation_writer.h"
+#include "../../../../source/lameduke/src/presentation_writer.h"
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <inttypes.h>
@@ -21,7 +21,6 @@ extern short numsectors, numwalls, numextras;
 extern struct player_struct ps[17];
 extern struct user_defs ud;
 extern void ld_audio_shutdown(void);
-extern void write_userdefs(void);
 extern void ld_reference_export_palette(void);
 
 static void shutdown_application(void)
@@ -33,16 +32,6 @@ static void shutdown_application(void)
 
 static uint32_t read_u32(const unsigned char *p)
 { return (uint32_t)p[0] | (uint32_t)p[1]<<8 | (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24; }
-
-static void pace_demo(uint64_t origin, uint64_t frequency, uint32_t ticks)
-{
-    do {
-        uint64_t now = timerGetPerformanceCounter();
-        if ((double)(now-origin)*ld_timer_hz() >=
-            (double)ticks*frequency) break;
-        ld_sleep(1);
-    } while (!ld_quit_requested());
-}
 
 static LONG WINAPI crash_report(EXCEPTION_POINTERS *exception)
 {
@@ -114,8 +103,9 @@ static int parse_present_window(const char *text, ld_view_window *window)
 
 static void usage(void)
 {
-    puts("LameDuke32 - December 1994 native software bootstrap (Windows x86/x64)\n"
-         "Usage: lameduke32 --data DIR [--demo FILE | --load-map MAP]\n"
+    puts("LameDuke32 reconstructed test oracle (Windows x86/x64)\n"
+         "Usage: lameduke32-reference --data DIR [--headless --demo FILE |\n"
+         "       --headless --load-map MAP --validate-map | --live-test [--load-map MAP]]\n"
          "  --headless             Render offscreen; preserve rendering side effects\n"
          "  --state-out FILE       Export each demo simulation return for comparison\n"
          "  --canonical-out FILE   Export address-free state at each demo simulation return\n"
@@ -137,11 +127,10 @@ static void usage(void)
          "  --validate-map         Load/render the selected map, then exit\n"
          "  --steps N              Limit demo steps or live frames for a smoke test\n"
          "  --screenshot FILE.ppm  Save the final framebuffer (including the map view)\n"
-         "  --sound                Enable native VOC and MIDI audio\n"
+         "  --live-test            Enable the live debugger test entry point\n"
          "  --debug                Original /d behavior (used by DOS comparison captures)\n"
          "  --trace                Log simulation/render boundaries to stderr\n"
          "  --help                 Show this help\n"
-         "With no map or demo override, run the original attract demos and menus.\n"
          "Demo validation uses controlled historical 120 Hz timer pulses at frame return.");
 }
 
@@ -151,7 +140,7 @@ int main(int argc, char **argv)
     const char *state_path = NULL, *map = NULL, *screenshot = NULL, *schedule_path = NULL;
     const char *canonical_path = NULL, *provenance_path = NULL, *presentation_path = NULL;
     const char *framebuffer_path = NULL;
-    int headless = 0, validate_map = 0, debug = 0, trace = 0, result = 0;
+    int headless = 0, validate_map = 0, live_test = 0, debug = 0, trace = 0, result = 0;
     unsigned render_proofs = 0, present_extra = 0, present_skip = 1;
     ld_view_window present_window;
     int has_present_window = 0;
@@ -172,7 +161,7 @@ int main(int argc, char **argv)
         if (!strcmp(arg, "--help") || !strcmp(arg, "-h")) { usage(); return 0; }
         if (!strcmp(arg, "--headless")) { headless = 1; continue; }
         if (!strcmp(arg, "--validate-map")) { validate_map = 1; continue; }
-        if (!strcmp(arg, "--sound")) { ld_sound_enabled = 1; continue; }
+        if (!strcmp(arg, "--live-test")) { live_test = 1; continue; }
         if (!strcmp(arg, "--debug")) { debug = 1; continue; }
         if (!strcmp(arg, "--trace")) { trace = 1; continue; }
         if (!strcmp(arg, "--verify-render-replay")) { render_proofs |= LDV_RENDER_REPLAY; continue; }
@@ -234,6 +223,14 @@ int main(int argc, char **argv)
         } else { fprintf(stderr, "Unknown option: %s\n", arg); return 2; }
     }
     int export_state = state_path || canonical_path;
+    if (live_test ? (demo_path || validate_map) : (!headless || (!demo_path && !validate_map))) {
+        fprintf(stderr, "Select a headless demo replay, headless map validation, or --live-test.\n");
+        return 2;
+    }
+    if (live_test && limit == UINT32_MAX && !IsDebuggerPresent()) {
+        fprintf(stderr, "Live tests require --steps or a debugger.\n");
+        return 2;
+    }
     if ((map && demo_path) || (export_state && !demo_path) || (provenance_path && !state_path) ||
         (validate_map && !map)) {
         fprintf(stderr, "Use state outputs with --demo, --provenance-out with --state-out, "
@@ -255,8 +252,8 @@ int main(int argc, char **argv)
         fprintf(stderr, "--verify-visibility requires the classic target and FOV.\n");
         return 2;
     }
-    if (render_proofs && (!demo_path || !headless || ld_sound_enabled)) {
-        fprintf(stderr, "Render proofs require --headless --demo with native audio disabled.\n");
+    if (render_proofs && !demo_path) {
+        fprintf(stderr, "Render proofs require --headless --demo.\n");
         return 2;
     }
     ld_video_configure(render_width, render_height);
@@ -305,7 +302,7 @@ int main(int argc, char **argv)
     ld_game_init();
     /* The DOS reference captures ran without a sound device: no voice was
      * ever allocated, while the recorded SoundToggle byte stays as captured. */
-    if (headless && demo) ld_sound_set_reference_silent();
+    if (demo) ld_sound_set_reference_silent();
     if (debug) ud.debug = 1;
     ld_timer_stop();
     if (demo) ld_game_start_demo(demo[0], demo[1], demo[2], count);
@@ -336,8 +333,6 @@ int main(int argc, char **argv)
     }
     if (validate_map) ld_game_render_frame();
     else if (demo) {
-        uint64_t playback_frequency = timerGetPerformanceFrequency();
-        uint64_t playback_origin = timerGetPerformanceCounter();
         /* Original attract loop: drain due inputs, render only while the
          * simulation is caught up, then deliver historical ISR pulses at the
          * logical frame return until totalclock > lockclock. Zero-tic inputs
@@ -388,14 +383,9 @@ int main(int argc, char **argv)
                 if (trace) fprintf(stderr, "rendered %u\n", cursor);
                 if (schedule) fprintf(schedule, "%u\t%u\t%ld\t%ld\t%u\t%u\n", frames, cursor, totalclock, lockclock, ticks, ticks);
                 do {
-                    /* Actual native audio has no DOS TaskMan BIOS-chain rate.
-                     * Keep audible replay at one game tic per 120 Hz pulse;
-                     * silent DOS validation still calls its original ISR. */
-                    if (!headless) ld_game_timer_tick();
-                    else ld_timer_tick();
+                    ld_timer_tick();
                     ++ticks;
                 } while (totalclock <= lockclock);
-                if (!headless) pace_demo(playback_origin, playback_frequency, ticks);
             }
         }
         printf("Playback: %u simulation steps (outer limit %u), %u frames, clock %ld/%ld\n", cursor, count-1, frames, totalclock, lockclock);
@@ -431,7 +421,6 @@ int main(int argc, char **argv)
         result = 3;
     }
     if (screenshot && ld_save_screenshot(screenshot)) { fprintf(stderr, "Cannot write screenshot\n"); result = 3; }
-    if (!demo && !validate_map) write_userdefs();
     free(demo);
     return result;
 }

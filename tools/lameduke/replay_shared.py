@@ -1,4 +1,4 @@
-"""Compare shared Build LameDuke replays with the standalone oracle."""
+"""Compare shared Build LameDuke replays with the reconstructed test oracle."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256

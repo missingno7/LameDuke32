@@ -2,13 +2,14 @@
 # EDuke32 Makefile for GNU Make
 #
 
-# The LameDuke reference uses a separate historical world and object profile.
+# Opt-in LameDuke oracle test goals use a separate historical world and object
+# profile. Product, default and packaging goals do not load this test graph.
 lameduke_reference_goals := lameduke-reference lameduke32-reference.exe lameduke-reference-objects \
     lameduke-reference-audio lameduke-reference-counter lameduke-reference-host \
     lameduke-reference-video cleanlameduke-reference
 ifneq (,$(filter $(lameduke_reference_goals),$(MAKECMDGOALS)))
 ifneq (,$(filter-out $(lameduke_reference_goals),$(MAKECMDGOALS)))
-$(error Build historical and modern targets in separate make invocations)
+$(error Build LameDuke oracle tests and product targets in separate make invocations)
 endif
 LAMEDUKE_REFERENCE_BUILD := 1
 endif
@@ -1375,7 +1376,7 @@ endif
 #### Includes
 
 ifeq (1,$(LAMEDUKE_REFERENCE_BUILD))
-    include source/lameduke/reference/Makefile
+    include tools/lameduke/oracle/Makefile
 endif
 
 COMPILERFLAGS += \

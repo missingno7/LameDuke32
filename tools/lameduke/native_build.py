@@ -1,4 +1,4 @@
-"""Invoke the reference make build and consume its component/configuration plan."""
+"""Invoke the test-only oracle build and read its component configuration."""
 from __future__ import annotations
 
 import json

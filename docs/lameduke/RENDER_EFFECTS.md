@@ -489,9 +489,9 @@ UI coordinates remain authored on a 320×200 canvas. Mapping fits its 4:3 displa
 
 ### Fixed-dimension audit
 
-Production audit command
+Reconstructed oracle audit command
 
-    git grep -n -E '\b(320|200|XDIM|YDIM|MAXXDIM|MAXYDIM|mul320|64000)\b' -- source/lameduke ':!source/lameduke/tests'
+    git grep -n -E '\b(320|200|XDIM|YDIM|MAXXDIM|MAXYDIM|mul320|64000)\b' -- tools/lameduke/oracle
 
 | Remaining occurrence | Justification |
 | --- | --- |

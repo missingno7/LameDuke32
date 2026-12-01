@@ -7,35 +7,38 @@ That repository and its assets are read-only inputs to this project.
 The [modernization architecture review](MODERNIZATION_ROADMAP.md) proposes the
 next integration milestones and acceptance gates. It records Windows x64 first,
 early Linux portability checks, and a portable native save format with original
-DOS import deferred. The implementation details below describe the current x86
-bootstrap; the review supersedes their earlier proposed feature ordering.
+DOS import deferred. The production x64 module lives in
+[`source/lameduke/src`](../../source/lameduke/src) and uses the shared Build
+engine and frontend. The bootstrap details below describe the reconstruction
+retained for validation.
 
-## Boundary established for the prototype
+## Reconstructed test oracle
 
-* `source/lameduke/game` contains the reconstructed game, GLOBAL storage, CON
+* `tools/lameduke/oracle/game` contains the reconstructed game, GLOBAL storage, CON
   compiler/interpreter, menus, movement and actor logic. Changes are native
   integration and explicit compatibility fixes, not gameplay improvements.
-* `source/lameduke/engine` contains the historical Build world, renderer,
+* `tools/lameduke/oracle/engine` contains the historical Build world, renderer,
   collision, v5 reader and tile cache. Modern Build's v7 records and collision
   functions are never substituted. Both v5 wall-neighbor pairs survive.
-* `source/lameduke/include/pragmas.h` and `engine/primitives.c` replace the
+* The oracle's `include/pragmas.h` and `engine/primitives.c` replace the
   Watcom register intrinsics and `A.ASM` raster kernels with C equivalents.
-* `source/lameduke/platform` translates historical framebuffer, palette, input
+* `tools/lameduke/oracle/platform` translates historical framebuffer, palette, input
   and audio semantics to shared SDL2/AudioLib services and application lifetime.
-  Its Windows path resolver is temporary pending VFS integration. No DOS
+  Its test asset overlays use the Windows path resolver. No DOS
   emulator or original executable is linked into the native executable.
-* `source/lameduke/validation.c` exports lossless simulation-return extents.
+* `tools/lameduke/oracle/validation.c` exports lossless simulation-return extents.
   `tools/lameduke` reads the reconstruction's existing DOS captures, uses its
   semantic field descriptions, and reports the first differing step/field.
 
 Rednukem's separate game/source/resource target is the integration model.
-`make lameduke32` now uses GNUmakefile/Common.mak and the normal component rules.
+`make lameduke-reference` uses GNUmakefile/Common.mak and the normal component
+rules through an opt-in test target.
 The common graph separates `host` services and startup-message formatting from
 the modern `engine`. The explicit LameDuke world dependency selects its own
 historical engine; no modern world/renderer objects are linked. Existing ports
 consume the extracted services too. `tools/build_lameduke.py` invokes that graph
-and orchestrates regression harnesses; it no longer compiles the product through
-a separate Python source/flag/link recipe.
+and orchestrates regression harnesses. The v5 wire fields and presentation
+writer live in `source/lameduke/src` and are included by the oracle.
 
 Historical C compilation alone receives the original header/ABI macros.
 Historical world records now have one fixed-width definition in `ld_world.h`,

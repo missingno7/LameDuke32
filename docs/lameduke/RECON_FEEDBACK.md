@@ -54,7 +54,7 @@ in world state. The recording is in `tools/lameduke/fixtures/can-shot.DMO`.
 
 ### R16 — DOS live synctics depends on the frame rate (original behavior)
 
-`reference/game/player.c:getinput` samples `totalclock - lockclock` for the
+[`getinput`](../../tools/lameduke/oracle/game/player.c) samples `totalclock - lockclock` for the
 local slot, capped at 255. The DOS play loop samples once per iteration,
 so elapsed tics per live update depend on frame rate. Recorded commands
 carry their tic counts. The native live loop uses four-tic updates at

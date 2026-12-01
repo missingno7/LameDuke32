@@ -31,7 +31,8 @@ TOKEN = re.compile(r'/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|[
 SCOPES = {
     'game/game.c': ['animatesprites', 'displayrooms', 'draw_water_distortion', 'operatefta', 'next_text_shade', 'cameratext'],
     'game/sector.c': ['animatecamsprite', 'animatewalls'],
-    'game/menues.c': ['movelava', 'draw_pause_sign'],
+    'game/menues.c': ['draw_pause_sign'],
+    'game/render_effects.c': ['ld_render_effect_lava', 'advance_lava_field', 'sample_lava_field'],
     'game/player.c': ['animateknuckles', 'displayweapon'],
     'game/premap.c': ['render_mirror', 'render_camera_tile'],
     'game/sounds.c': ['xyzsound', 'TestCallBack', 'pan3dsound'],
@@ -106,7 +107,7 @@ def instrument(relative, original, catalog):
                 prefix = f'{fn}.L{line}'
                 yes = counter(prefix+'.true', a, condition, 'condition')
                 no = counter(prefix+'.false', a, condition, 'condition')
-                inserts.extend([(a, f'rc_test({yes},{no},('), (b, '))')])
+                inserts.extend([(a, f'rc_test({yes},{no},!!('), (b, '))')])
             # Count each selected switch value once, including adjacent labels.
             if t.group() == 'switch':
                 end = paired(ts, i+1)
@@ -133,7 +134,7 @@ def instrument(relative, original, catalog):
                 code += '} rc_v; })'
                 inserts.extend([(a, code+'/*'), (b, '*/')])
         # Assignment counters retain single-statement if/else grammar.
-        pattern = r'(?:sprite\[(?:i|s)\]\.(?:cstat|owner|yvel)|wall\[i\]\.(?:picnum|cstat|xpanning|ypanning)|animwall\[p\]\.tag|totalclocklock|hudpulse|visibility|ud\.gamepaused|user_quote_time|ps\[snum\]\.fta\[ps\[snum\]\.ftq\]|sound_voices\[num\]\.num|gotpic\[[^\]\n]+\]|show2d(?:wall|sprite)\[[^\]\n]+\])\s*(?:\+\+|--|[+^&|]?=[^;\n]+)'
+        pattern = r'(?<![\w.>])(?:sprite\[(?:i|s)\]\.(?:cstat|owner|yvel)|wall\[i\]\.(?:picnum|cstat|xpanning|ypanning)|animwall\[p\]\.tag|totalclocklock|hudpulse|visibility|ud\.gamepaused|user_quote_time|ps\[snum\]\.fta\[ps\[snum\]\.ftq\]|sound_voices\[num\]\.num|gotpic\[[^\]\n]+\]|show2d(?:wall|sprite)\[[^\]\n]+\])\s*(?:\+\+|--|[+^&|]?=[^;\n]+)'
         for m in re.finditer(pattern, body):
             # Ignore declarations, comparisons and subexpressions; all listed sites are statement writes.
             statement = m.group()
@@ -221,11 +222,11 @@ def build(args):
                 raise ValueError(f'build ordinary objects first: missing {path}')
             if component == 'ldreference_game' and path.name.endswith('.o'):
                 # The plan groups game and engine into the historical component.
-                candidate=ROOT/'source/lameduke/reference'/path.parent.name/(path.stem+'.c')
+                candidate=ROOT/'tools/lameduke/oracle'/path.parent.name/(path.stem+'.c')
                 candidates=[candidate] if candidate.is_file() else []
             else:
                 candidates = []
-            relative = str(candidates[0].relative_to(ROOT/'source/lameduke/reference')).replace('\\','/') if len(candidates)==1 else ''
+            relative = str(candidates[0].relative_to(ROOT/'tools/lameduke/oracle')).replace('\\','/') if len(candidates)==1 else ''
             if relative in SCOPES or relative in ('game/ld_game.c',):
                 original = candidates[0].read_bytes().decode('latin1').replace('\r\n','\n')
                 modified = instrument(relative, original, catalog) if relative in SCOPES else original.replace('    displayrooms(view);','    rc_display(view);')
@@ -245,7 +246,7 @@ def build(args):
             else:
                 objects.append(path)
     # Validation hook supplies per-cursor effect counts without changing any extent.
-    validation = ROOT/'source/lameduke/reference/validation.c'
+    validation = ROOT/'tools/lameduke/oracle/validation.c'
     sources['validation.c']=sha(validation)
     text = validation.read_text().replace('    cursor_next++;', '    rc_step(cursor);\n    cursor_next++;')
     alt = out/'validation.c'

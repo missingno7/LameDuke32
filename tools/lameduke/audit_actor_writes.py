@@ -93,7 +93,7 @@ def bulk_writes(source: str, aliases: set[str]):
 def check():
     failures = []
     for filename, aliases in ALIASES.items():
-        path = ROOT / "source/lameduke/reference/game" / filename
+        path = ROOT / "tools/lameduke/oracle/game" / filename
         source = path.read_bytes().decode("latin-1")
         failures.extend(f"{filename}:{m.line}: raw actor mutation: {m.expression} {m.operation}"
                         for m in scan(source, aliases))

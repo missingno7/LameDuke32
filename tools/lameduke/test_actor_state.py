@@ -14,7 +14,7 @@ import audit_actor_writes as audit
 import native_build
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "source/lameduke/reference"
+SOURCE = ROOT / "tools/lameduke/oracle"
 
 
 def sha(path):

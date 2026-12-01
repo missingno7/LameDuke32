@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "obj" / "lameduke" / "shared-vfs" / "pilot"
 VFS_SOURCE = ROOT / "source" / "build" / "src"
 BUILD_INCLUDE = ROOT / "source" / "build" / "include"
-HARNESS = ROOT / "source" / "lameduke" / "reference" / "tests" / "vfs_pilot.cpp"
+HARNESS = ROOT / "tools" / "lameduke" / "oracle" / "tests" / "vfs_pilot.cpp"
 
 HOST_SOURCES = (
     "compat.cpp",
