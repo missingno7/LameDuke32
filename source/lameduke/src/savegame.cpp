@@ -3,6 +3,7 @@
 #include "game_engine.h"
 
 #include "config.h"
+#include "view.h"
 
 #include <array>
 #include <ctime>
@@ -20,7 +21,8 @@ void qsetmode640350();
 
 enum { PLAYER_ROWS = 17, ANIMWALLS = 256, MOTION_POINTS = 1024,
        LAVA_DROPS = 16, SAVE_HEADER_BYTES = 36,
-       SAVE_PAYLOAD_LIMIT = 1 << 20, BOARD_SOURCE_LIMIT = 1 << 20 };
+       SAVE_STATE_LIMIT = 1 << 20, SAVE_PAYLOAD_LIMIT = SAVE_STATE_LIMIT + 1 + LD_SAVE_THUMB_BYTES,
+       BOARD_SOURCE_LIMIT = 1 << 20 };
 static const uint8_t save_magic[8] = {'L','D','S','A','V','E',0,0};
 
 #define LIVE_FIELDS(F) \
@@ -807,6 +809,11 @@ static int write_slot(const char *name, const uint8_t *data, size_t length)
 
 int ld_savegame_write(unsigned slot)
 {
+    return ld_savegame_write_preview(slot, nullptr);
+}
+
+int ld_savegame_write_preview(unsigned slot, const uint8_t *thumbnail)
+{
     error_text[0] = 0;
     if (!*CONFIG_UserDirectory())
         return reject("Save slots require a user profile");
@@ -820,19 +827,25 @@ int ld_savegame_write(unsigned slot)
     if (!state || !bytes) {
         reject("Cannot allocate temporary save state");
     } else if (capture(state) && con_identity(&con) && board_identity(state->players, &board)) {
-        struct codec io = {bytes + SAVE_HEADER_BYTES, SAVE_PAYLOAD_LIMIT, 0, 0};
+        struct codec io = {bytes + SAVE_HEADER_BYTES, SAVE_STATE_LIMIT, 0, 0};
         io_snapshot(&io, state);
         if (io.failed) {
             reject("Save payload exceeds format bounds");
         } else {
-            size_t length = SAVE_PAYLOAD_LIMIT - io.left;
+            size_t length = SAVE_STATE_LIMIT - io.left;
+            uint8_t *const preview = io.next + 1;
+            if (thumbnail)
+                memcpy(preview, thumbnail, LD_SAVE_THUMB_BYTES);
+            bool const hasThumbnail = thumbnail || ld_view_capture_thumbnail(preview);
+            *io.next = hasThumbnail;
+            length += 1 + (hasThumbnail ? LD_SAVE_THUMB_BYTES : 0);
             memcpy(bytes, save_magic, sizeof(save_magic));
             write32(bytes+8, LD_SAVEGAME_VERSION);
             write32(bytes+12, LD_CON_SEMANTIC_VERSION);
             write32(bytes+16, (uint32_t)length);
             write64(bytes+20, con);
             write64(bytes+28, board);
-            write32(io.next, checksum(bytes, SAVE_HEADER_BYTES + length));
+            write32(bytes + SAVE_HEADER_BYTES + length, checksum(bytes, SAVE_HEADER_BYTES + length));
             char name[13];
             slot_filename(name, slot, "lds");
             success = write_slot(name, bytes, SAVE_HEADER_BYTES + length + 4);
@@ -843,7 +856,8 @@ int ld_savegame_write(unsigned slot)
     return success;
 }
 
-static int read_slot(FILE *file, struct snapshot *state)
+static int read_slot(FILE *file, struct snapshot *state, ld_savegame_metadata *metadata = nullptr,
+                     uint8_t *thumbnail = nullptr)
 {
     uint8_t header[SAVE_HEADER_BYTES];
     size_t n = fread(header, 1, sizeof(header), file);
@@ -853,12 +867,13 @@ static int read_slot(FILE *file, struct snapshot *state)
         return reject("Unrecognized save format; expected LDSAVE");
     if (n < sizeof(header))
         return reject("Truncated save header");
-    if (read32(header+8) != LD_SAVEGAME_VERSION)
-        return bad_index("Unsupported native save version", read32(header+8));
+    uint32_t const version = read32(header+8);
+    if (version != 2 && version != LD_SAVEGAME_VERSION)
+        return bad_index("Unsupported native save version", version);
     if (read32(header+12) != LD_CON_SEMANTIC_VERSION)
         return bad_index("Unsupported save CON semantic version", read32(header+12));
     uint32_t length = read32(header+16);
-    if (length > SAVE_PAYLOAD_LIMIT)
+    if (length > (version == 2 ? SAVE_STATE_LIMIT : SAVE_PAYLOAD_LIMIT))
         return reject("Save payload is oversized");
 
     auto *bytes = static_cast<uint8_t *>(malloc(sizeof(header) + length + 4));
@@ -881,7 +896,11 @@ static int read_slot(FILE *file, struct snapshot *state)
             reject("Save CON content mismatch");
         else {
             io_snapshot(&io, state);
-            if (io.failed) {
+            auto const hasThumbnail = version == 2 ? 0 : io_u8(&io, 0);
+            auto const preview = hasThumbnail ? take(&io, LD_SAVE_THUMB_BYTES) : nullptr;
+            if (hasThumbnail > 1) {
+                reject("Invalid save thumbnail flag");
+            } else if (io.failed) {
                 if (!error_text[0]) reject("Truncated save state");
             } else if (io.left) {
                 reject("Oversized save state");
@@ -889,6 +908,12 @@ static int read_slot(FILE *file, struct snapshot *state)
                 uint64_t board;
                 if (board_identity(state->players, &board))
                     success = board == read64(header+28) ? 1 : reject("Save board content mismatch");
+                if (success && metadata)
+                {
+                    metadata->hasThumbnail = hasThumbnail;
+                    if (thumbnail && preview)
+                        memcpy(thumbnail, preview, LD_SAVE_THUMB_BYTES);
+                }
             }
         }
     }
@@ -896,7 +921,8 @@ static int read_slot(FILE *file, struct snapshot *state)
     return success;
 }
 
-ld_savegame_slot_status ld_savegame_slot_metadata(unsigned slot, ld_savegame_metadata *metadata)
+ld_savegame_slot_status ld_savegame_slot_metadata(unsigned slot, ld_savegame_metadata *metadata,
+                                                  uint8_t *thumbnail)
 {
     if (slot >= LD_SAVEGAME_SLOTS || !*CONFIG_UserDirectory())
         return LD_SLOT_INVALID;
@@ -910,7 +936,7 @@ ld_savegame_slot_status ld_savegame_slot_metadata(unsigned slot, ld_savegame_met
     char previousError[sizeof(error_text)];
     memcpy(previousError, error_text, sizeof(error_text));
     auto *state = static_cast<snapshot *>(calloc(1, sizeof(snapshot)));
-    bool const valid = state && read_slot(file, state);
+    bool const valid = state && read_slot(file, state, metadata, thumbnail);
     if (valid)
     {
         metadata->episode = state->players[0].volume;

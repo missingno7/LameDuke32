@@ -33,10 +33,7 @@ int32_t loadEditorBoard(const char *name, char fromwhere, vec3_t *where, int16_t
         numsectors > LD_MAXSECTORS || numwalls > LD_MAXWALLS || Numsprites > LD_MAXSPRITES)
         return -1;
 
-    std::fill_n(sectorheightmaptile, MAXSECTORS, -1);
-    for (int i = 0; i < numsectors; ++i)
-        if (board.sectors[i].floorheightmap && (unsigned)board.sectors[i].floorheinum < LD_MAXTILES)
-            sectorheightmaptile[i] = board.sectors[i].floorheinum;
+    v5UpdateHeightmapTiles(board);
     // These palettes are derived during rendering in the 1994 engine.
     for (int i = 0; i < numwalls; ++i)
         wall[i].pal = 0;
@@ -108,7 +105,7 @@ int runEditorRoundTrip(const char *const *paths, bool testGuards)
     char error[512]{};
     int status = loaded == -2 ? 4 : 1;
     if (loaded == 0 && numwalls > 0 && wall[0].x < INT32_MAX &&
-        (!testGuards || testEditorKeysAndVM(board)) &&
+        (!testGuards || testEditorKeysAndVM()) &&
         saveEditorBoard(paths[1], &where, angle, sect, board, error, sizeof(error)) == 0)
     {
         if (testGuards && !testSaveRejection(paths[1], &where, angle, sect, board))

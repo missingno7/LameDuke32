@@ -7,6 +7,7 @@
 #include "demo.h"
 #include "input.h"
 #include "menus.h"
+#include "osdcmds.h"
 #include "view.h"
 
 
@@ -14,6 +15,7 @@ namespace lameduke
 {
 #include "game.h"
 #include "ld_game.h"
+#include "ld_audio.h"
 #include "ld_render_effects.h"
 #include "ld_savegame.h"
 
@@ -38,6 +40,7 @@ extern signed char recsyncvel[], recsyncsvel[], recsyncangvel[];
 extern unsigned char recsynctics[];
 extern uint32_t recsyncbits[];
 extern char score_names[12][33];
+extern const char *userMapFile;
 unsigned ld_load_attract_demo(unsigned slot);
 
 // Set only by the native validation driver. This clock is independent of
@@ -82,6 +85,8 @@ int ld_game_init(void)
     option[4] = option[5] = 0;
     initmultiplayers(0, 0);
     loadpics(ld_tiles_file);
+    if (!ld_headless)
+        ld_osd_configure();
     initlava();
     genspriteremaps();
     ld_audio_init(ld_sound_enabled);
@@ -110,6 +115,23 @@ void ld_game_reset_restored_view()
 {
     ld_view_reset_interpolations();
     restoredView = true;
+}
+
+void ld_game_board_load_failed(const char *filename, const char *reason)
+{
+    LOG_F(ERROR, "Unable to load %s: %s.", filename, reason);
+    auto basename = filename + strlen(filename);
+    while (basename > filename && basename[-1] != '/' && basename[-1] != '\\')
+        --basename;
+    userMapFile = nullptr;
+    ld_music_stop_song();
+    ps[myconnectindex].gm = MODE_MENU;
+    ps[screenpeek].cursectnum = -1;
+    if (osd && (osd->flags & OSD_CAPTURE))
+        OSD_HandleScanCode(sc_Escape, 1);
+    ld_input_clear();
+    Menu_Open(myconnectindex);
+    Menu_ShowMapError(basename, reason);
 }
 
 void ld_game_start_demo(uint8_t episode, uint8_t level, uint8_t skill,
@@ -675,12 +697,14 @@ int lameduke_run_game()
         {
             ld_input_poll();
             ld_menu_update_cursor(614);
-            current_menu = 0;
+            if (player.gm & MODE_GAME)
+                current_menu = 0;
             levelFromMenu = false;
         }
         viewReady = false;
         ld_view_reset_interpolations();
-        ld_demo_entered_level();
+        if (player.gm & MODE_GAME)
+            ld_demo_entered_level();
         liveClock = deadline = liveNow();
     };
     auto bonusFrame = [&] {
@@ -885,7 +909,10 @@ int lameduke_run_game()
         }
 
         short const view = screenpeek;
-        if (!demo && menu)
+        bool const hasWorld = demo || (player.gm & MODE_GAME);
+        if (!hasWorld)
+            videoClearScreen(0);
+        else if (!demo && menu)
         {
             deadline = previousDeadline;
             do
@@ -913,7 +940,7 @@ int lameduke_run_game()
             ld_view_present_interpolated(view, divscale16(elapsed, demoTics));
             presented = true;
         }
-        else
+        else if (hasWorld)
             presented = ld_view_present_requested(view);
         if (demo && focused && !(player.gm & MODE_MENU) && ld_input_take_action(gamefunc_Menu))
         {

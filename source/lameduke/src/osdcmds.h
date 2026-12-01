@@ -27,6 +27,9 @@ namespace lameduke
 {
 void registerosdcommands(void);
 void GAME_clearbackground(int numcols, int numrows);
+extern float osdscale;
+void ld_osd_configure();
+void ld_osd_resize();
 }
 
 #endif // osdcmds_h_

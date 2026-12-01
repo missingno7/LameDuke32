@@ -102,6 +102,27 @@ back a new recording.
 
 For diagnostics, use `--map-view --data DIR L1.MAP` to explore a map and `--headless --data DIR --userdir PROFILE --demo FILE` to replay a recording without opening a game window.
 
+### LameMapster32
+
+Open a v5 board with `lamemapster32 --data DIR FILE.MAP`. In 3D mode, aim at a
+floor and press **Alt+G** to toggle groudraw. Ken's editor used **G**. Mapster32
+uses **G** for numeric texture entry. **Alt+V** opens the tile picker for the
+floor's height tile and **V** selects the surface texture. The choice of height
+tile and the groudraw flag can be edited independently.
+
+**E** toggles the v5 texture un-expansion flag on the aimed floor or ceiling.
+Classic and Polymost apply it to flat textures. Groudraw uses its own fixed
+height grid and texture sampling, as in the December 1994 renderer. The 2D
+sector information and **F7** show **Bump-map number** for both surfaces. In
+F7, the flags row includes groudraw (hex value `2`). The 1994 renderer only
+draws floor groudraw. The editor preserves the ceiling fields in the map.
+
+Alternate wall links follow the target wall when its index changes. Deleting
+that wall clears both fields to `-1`. A sector split inherits the original
+sector's heightmap fields on both sides. A join uses the first selected
+sector's attributes. The extras table keeps stable indices during geometry
+edits, and undo and redo restore the historical fields with the geometry.
+
 The reference build (`source/lameduke/reference`) is the validation reference:
 
 ```powershell

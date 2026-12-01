@@ -80,6 +80,8 @@ def probe(request):
             gdb.execute("run")
             if (get("KeyboardKeys[0][0]"), get("KeyboardKeys[0][1]")) != (0x42, 0x43):
                 raise RuntimeError("The bindings changed after restart")
+            if float(evaluate("lameduke::osdscale")) != 1.25:
+                raise RuntimeError("Console Text Size changed after restart")
             (directory / "bindings-reloaded.txt").write_text("Move Forward: F8 / F9\n")
             return
         gdb.execute("tbreak lameduke::ld_bonus_frame")
@@ -117,6 +119,9 @@ def probe(request):
         call("handleevents")
         if int(call("lameduke::ld_savegame_write", "0")) != 1:
             raise RuntimeError("Could not write save slot 0 for menu display")
+        save = (directory / "game0000.lds").read_bytes()
+        if struct.unpack_from("<I", save, 8)[0] != 3 or save[-64005] != 1 or len(set(save[-64004:-4])) < 8:
+            raise RuntimeError("The live save lacks a 320x200 screenshot")
         for sample, color in enumerate((40, 80)):
             poison(color)
             capture(f"entering-{sample}", lambda: call("lameduke::enterlevel", "2"))
@@ -137,6 +142,7 @@ def probe(request):
                 text = evaluate("lameduke::slotNames[0]").string()
                 if not text.startswith("0  E1 L1  "):
                     raise RuntimeError(f"Missing native save metadata on {name}: {text}")
+                put(("M_LOAD" if page == 300 else "M_SAVE") + ".currentEntry", 0)
             if page == 101:
                 files = set()
                 node = evaluate("lameduke::M_USERMAP.fnlist.findfiles")
@@ -164,8 +170,6 @@ def probe(request):
             capture("full-window-pointer", draw_menu)
             gdb.execute("set variable g_mouseInsideWindow = false")
 
-        put("ps[0].gm", 5)
-        call("lameduke::Menu_Change", "209")
         def tap(scan):
             for down in (True, False):
                 emit(scan, down)
@@ -173,6 +177,17 @@ def probe(request):
                 call("lameduke::ld_input_poll")
                 call("lameduke::ld_draw_live_menus", str(menu_clock))
 
+        put("ps[0].gm", 5)
+        call("lameduke::Menu_Change", "203")
+        put("M_VIDEOSETUP.currentEntry", 0)
+        cols = int(call("OSD_GetCols"))
+        for _ in range(5):
+            tap(81)  # Down
+        tap(79)  # Right
+        if float(evaluate("lameduke::osdscale")) != 1.25 or int(call("OSD_GetCols")) >= cols:
+            raise RuntimeError("The Video menu did not enlarge the console text")
+
+        call("lameduke::Menu_Change", "209")
         for scan in (40, 65, 79, 40, 66):
             tap(scan)
         if (get("KeyboardKeys[0][0]"), get("KeyboardKeys[0][1]")) != (0x42, 0x43):
@@ -255,6 +270,13 @@ def main():
                 if name.startswith("intermission-"):
                     interior = image.crop((560, 0, 2000, 1080)) if widescreen else image
                     pulse_frames.add(hashlib.sha256(interior.tobytes()).digest())
+                if name in ("load-0", "save-0"):
+                    left = 560 if widescreen else 0
+                    canvas = 1440 if widescreen else width
+                    preview = image.crop((left + canvas // 12, height * 3 // 8,
+                                          left + canvas * 5 // 12, height * 5 // 8))
+                    if len(preview.getcolors(preview.width * preview.height)) < 8:
+                        raise RuntimeError(f"No screenshot in the {mode} {name} menu")
         if len(pulse_frames) < 6:
             raise RuntimeError(f"Missing visible intermission pulse in {mode}")
         environment["LD_PAGE_CHECK"] = json.dumps({"directory": str(directory), "verify_bindings": True})
@@ -263,7 +285,7 @@ def main():
         if not (directory / "bindings-reloaded.txt").is_file():
             raise RuntimeError(f"Could not verify persisted bindings in {mode}")
         print(f"{mode}: {len(captures)} captures at {args.resolution}, "
-              f"{len(pulse_frames)} pulse shades, key bindings reloaded")
+              f"{len(pulse_frames)} pulse shades, save previews and persisted console size verified")
 
 
 if "LD_PAGE_CHECK" in os.environ:

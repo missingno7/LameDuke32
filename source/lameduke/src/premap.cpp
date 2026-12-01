@@ -11,6 +11,7 @@ namespace lameduke
 
 #include "game.h"
 #include "ld_actor_state.h"
+#include "ld_game.h"
 #include "ld_render_effects.h"
 #include "ld_con_ref.h"
 
@@ -876,6 +877,7 @@ void newgame(unsigned char vn, unsigned char ln, unsigned char sk)
 /* The live frontend resumes this body after the reference bonus loop ends. */
 void ld_finish_enterlevel(unsigned char g)
 {
+    extern const char *userMapFile;
     char levname[] = "L1.MAP";
     short i, p, load_result;
     unsigned char which_palookup;
@@ -887,8 +889,14 @@ void ld_finish_enterlevel(unsigned char g)
     load_result = loadboard(levname, &ps[0].posx, &ps[0].posy, &ps[0].posz,
                             &ps[0].ang, &ps[0].cursectnum);
     call_level_load_hook(levname);
-    if (load_result == -1)
-        gameexit("Board not found.");
+    if (load_result < 0 || (unsigned)ps[0].cursectnum >= (unsigned)numsectors)
+    {
+        if (!(g & MODE_GAME) || ld_headless)
+            gameexit("Board not found.");
+        const char *const filename = userMapFile && !Bstrcmp(levname, "L1.MAP") ? userMapFile : levname;
+        ld_game_board_load_failed(filename, load_result < 0 ? "file not found or invalid map" : "bad player start point");
+        return;
+    }
     prelevel();
     EGS(ps[0].cursectnum, ps[0].posx, ps[0].posy, ps[0].posz, 0, 283, 0, 0, 0,
         ps[0].ang, 0, 0, 0, 10);
