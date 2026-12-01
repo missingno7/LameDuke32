@@ -9301,7 +9301,16 @@ LISTFN_STATIC void do_deletespritestat(int16_t deleteme)
 // insertsprite
 //
 int32_t(*insertsprite_replace)(int16_t sectnum, int16_t statnum) = NULL;
-int32_t insertsprite(int16_t sectnum, int16_t statnum)
+static void resetSpriteExtensions19941230(spritetype &spr)
+{
+    // Early sprite records store only the low byte of cstat and no sprite palette or offsets.
+    spr.cstat &= 0xff;
+    spr.clipdist = 32;
+    spr.pal = spr.blend = 0;
+    spr.xoffset = spr.yoffset = 0;
+}
+
+static int32_t insertSprite(int16_t sectnum, int16_t statnum, bool attachBoardRecord)
 {
     if (insertsprite_replace)
         return insertsprite_replace(sectnum, statnum);
@@ -9318,6 +9327,12 @@ int32_t insertsprite(int16_t sectnum, int16_t statnum)
         if (head >= 0)
             prevspritesect[head] = -1;
         do_insertsprite_at_headofsect(inserted, sectnum);
+        if (!attachBoardRecord && enginecompatibilitymode == ENGINE_19941230)
+        {
+            resetSpriteExtensions19941230(sprite[inserted]);
+            spriteext[inserted] = {};
+            spritesmooth[inserted] = {};
+        }
         ++Numsprites;
         return inserted;
     }
@@ -9334,6 +9349,11 @@ int32_t insertsprite(int16_t sectnum, int16_t statnum)
 
     return newspritenum;
 
+}
+
+int32_t insertsprite(int16_t sectnum, int16_t statnum)
+{
+    return insertSprite(sectnum, statnum, false);
 }
 
 //
@@ -9975,6 +9995,8 @@ void initspritelists(void)
         prevspritesect[i] = i-1;
         nextspritesect[i] = i+1;
         sprite[i].sectnum = MAXSECTORS;
+        if (enginecompatibilitymode == ENGINE_19941230)
+            resetSpriteExtensions19941230(sprite[i]);
     }
     prevspritesect[0] = -1;
     nextspritesect[limit-1] = -1;
@@ -11652,7 +11674,7 @@ static int32_t engineFinishLoadBoard(const vec3_t* dapos, int16_t* dacursectnum,
             removeit = 1;
         }
 
-        insertsprite(sprite[i].sectnum, sprite[i].statnum);
+        insertSprite(sprite[i].sectnum, sprite[i].statnum, true);
 
         if (removeit)
         {
@@ -12086,13 +12108,13 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
     mapversion = B_LITTLE32(mapversion);
 
     v4 = mapversion == 4 && enginecompatibilitymode == ENGINE_19941230;
-    if (captureV4Only && !v4)
-        v5board = nullptr;
     if (!v4 && mapversion != 5L && (mapversion != 6L || v5board))
     {
         kclose(fil);
         return -2;
     }
+    if (captureV4Only && !v4)
+        v5board = nullptr;
 
     if (v5board)
     {

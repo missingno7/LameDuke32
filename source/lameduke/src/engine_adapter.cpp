@@ -301,6 +301,9 @@ int loadboard(const char *name, int32_t *x, int32_t *y, int32_t *z, int16_t *ang
         return -1;
     if (v4)
         installV4Sidecars(v4Board);
+    // The converter supplies a palette for the standalone viewer. Game sprites use the draw sector.
+    for (int i = 0; i < Numsprites; ++i)
+        sprite[i].pal = 0;
     if (useUserMap)
         LOG_F(INFO, "Loaded user map %s", name);
 #ifdef YAX_ENABLE
