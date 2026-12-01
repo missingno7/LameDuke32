@@ -133,6 +133,19 @@ mkdir -p obj/smoke-linux-headless
 
 When finished, `wsl --terminate Ubuntu` stops the distribution used for the checks.
 
+### Recordings and map inspection
+
+With debug mode off, run `recorddemo [NAME.dmo]` in the console before
+starting a stock level. `stopdemo` writes the recording to the profile.
+Each recording covers a continuous level segment. Menus, pause, view-size
+changes, restore, level transitions, and quit end the segment. Use
+`--no-debug` for headless replay of a new recording.
+
+Use `--map-view --data DIR L1.MAP` to inspect a board and
+`--headless --data DIR --userdir PROFILE --demo FILE` to replay without
+a game window. Use `--debug` or `ld_debug 1` to enable the prototype's
+debug mode.
+
 ## Component checks
 
 Reference-focused scripts check CON metadata, actor cells, animation targets,

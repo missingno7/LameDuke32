@@ -1,218 +1,138 @@
-# LameDuke32
+# NBlood / Rednukem / PCExhumed / LameDuke32
 
-LameDuke32 adds the December 30, 1994 Duke Nukem 3D prototype ("LameDuke") to
-NBlood as another supported Build game, alongside Blood, Redneck Rampage and
-PowerSlave. The game module (`source/lameduke/src`) runs the historical CON,
-actors and gameplay on NBlood's shared Build engine. A 1994 engine
-compatibility mode, `ENGINE_19941230`, follows the pattern of PowerSlave's
-`ENGINE_19950829`. The module loads the original data files directly. On
-all 83 recordings its canonical gameplay state and replay schedules match
-the reconstructed reference. The reference's DOS results and documented
-original quirks are part of the validation history below.
+This fork brings LameDuke32 to the NBlood family of Build game ports,
+alongside NBlood, Rednukem, and PCExhumed.
 
-The migration is in progress; see the
-[roadmap](docs/lameduke/MODERNIZATION_ROADMAP.md). `lameduke32.exe` is
-playable on the shared frontend.
+## LameDuke32
 
-It includes the original attract demos and level flow, Rednukem-style menus
-with LameDuke's art and fonts, MACT input, the startup launcher, console and
-native saves. AudioLib handles sound and music. Classic and Polymost both
-support interpolated 3D rendering.
+LameDuke32 runs the December 30, 1994 prototype of Duke Nukem 3D on the
+shared Build engine. The prototype has its own levels, weapons, and
+effects, including animated lava, water reflections, and camera screens.
 
-Checkpoint 3 brings the prototype's renderer effects to Classic and
-Polymost: water reflection, dynamic lava and water rings, mirror and camera
-screens, heightmaps, 1994 parallax and per-view sprite appearance.
+![LameDuke32 in Classic mode on the first level](docs/lameduke/screenshot.png)
 
-## Build and play
+### Installing
 
-Install the MSYS2 MinGW-w64 x64 C/C++ toolchain. Build from the repository root in PowerShell.
+1. Download the `lameduke32_` archive for your platform from
+   [Releases](https://github.com/missingno7/LameDuke32/releases) and extract it
+   into a new folder.
+2. Keep the following files from the original December 30, 1994 release
+   together in one data folder. You can use the folder you already extracted
+   or copy the files next to LameDuke32.
 
-```powershell
-$env:PATH = 'C:\msys64\mingw64\bin;' + $env:PATH
-mingw32-make -j8 lameduke SHELL=cmd.exe HAVE_SH=0 CC=C:/msys64/mingw64/bin/gcc.exe CXX=C:/msys64/mingw64/bin/g++.exe
-.\lameduke32.exe
-```
+   * `GAME.CON`, `DEFS.CON`, and `MUSIC.CON`. The latter two are included by
+     `GAME.CON`.
+   * `PALETTE.DAT`, `LOOKUP.DAT`, `TABLES.DAT`, and
+     `TILES000.ART` through `TILES007.ART`.
+   * `L1.MAP` through `L8.MAP`, `M1.MAP` through `M7.MAP`,
+     `N1.MAP` through `N8.MAP`, `O1.MAP` through `O4.MAP`, and
+     `WAR1.MAP` and `WAR2.MAP`. Keep `L9.MAP` and `M8.MAP` to play or
+     edit the optional v4 boards.
+   * All original `.VOC` files except `COPTER.VOC` for sound effects.
+     For music, copy `BROWNEYE.MID`, `E2M1.MID`, `FASTWAY.MID`, and
+     `MISTACHE.MID`.
+   * `MYDEMO_0.DMO` through `MYDEMO_7.DMO` for the original attract demos.
+   * `USERDEFS.TMP` optionally imports the original high score table.
+     `SETUP.DAT` is optional legacy setup data.
 
-The PCExhumed-style launcher opens by default. Point it at the extracted
-December 30, 1994 LameDuke data folder containing `GAME.CON`,
-`TILES000.ART` and the other original files. The OpenGL build defaults to
-fullscreen Polymost at desktop resolution. The launcher also offers Classic,
-windowed modes, other resolutions, and sound and MIDI settings. Select
-**Start** to watch the original attract demos. Press **Esc**, choose
-**Begin a New Game**, and select an episode and skill.
+3. On Windows, run `lameduke32.exe`. Select the data folder in the launcher,
+   choose a video mode, and click **Start**. Use `--setup` to reopen the
+   launcher, or run `lameduke32.exe --data "D:\Games\LameDuke" --no-setup`
+   to start directly.
+4. On Linux, run `./lameduke32 --data /path/to/lameduke`.
+5. Press **Esc**, choose **Begin a New Game**, and select an episode and skill.
 
-Use `--setup` to reopen the launcher. To launch directly from a particular content folder, run `lameduke32.exe --data D:\Games\LameDuke --no-setup`. Use `--classic` or `--polymost` and `--windowed` or `--fullscreen` to override the saved choices for that run.
+Windows stores settings and saves in `%APPDATA%\lameduke32`. Linux uses
+`$XDG_CONFIG_HOME/lameduke32` or `~/.config/lameduke32`. The original game
+data is supplied separately. You can leave the DOS executables in the
+original archive.
 
-**Game Options** has video, sound, mouse, controller and keyboard pages.
-Use **Keyboard Setup → Configure Keys** to change the primary and secondary
-bindings. Both layouts can be restored there, or with `ld_keys_default` for
-modern keys and `ld_keys_classic` for prototype keys in the console.
+### Features
 
-Choose **Begin a New Game → User Map** to browse `.map` files in the data
-folder and profile. Pick a file and skill to start it.
+* The Windows launcher, in-game settings, and rebindable keyboard, mouse,
+  and controller controls.
+* Mouse aim, autorun, interpolated movement, and an uncapped 3D frame-rate
+  option. Set the frame-rate limit to 0 and turn off VSync for uncapped play.
+* Classic software rendering, Polymost OpenGL, and DEF texture replacements.
+  See the [replacement pack guide](docs/lameduke/CONTENT.md).
+* Native saves, quicksave, and level-entry autosaves. Play custom maps from
+  **Begin a New Game → User Map**.
+* LameMapster32 for map editing, including historical floor heightmaps.
+* Windows and Linux builds, with support for the v4 maps `L9.MAP` and
+  `M8.MAP`.
+
+### Accuracy
+
+Gameplay and demo determinism are checked against a reconstruction of the
+original executable. The [validation notes](docs/lameduke/VALIDATION.md)
+describe replay coverage and the comparison rules for the two renderers.
+
+### Controls
+
+Switch layouts or rebind keys under **Game Options → Keyboard Setup**.
 
 | Action | Modern (default) | Classic |
-| --- | --- | --- |
-| Move forward and back | W, S | Up, Down |
-| Turn | Left, Right | Left, Right |
-| Strafe | A, D or Alt + turn | Right Ctrl + turn |
-| Run | Shift | Shift |
-| Jump, crouch | Space, Left Ctrl | A, Z |
-| Fire, open or use | Right Ctrl, E | Left Ctrl, Space |
-| Weapon selection, overhead map, inventory | 1–6, Tab, I | 1–6, Tab, I |
+|---|---|---|
+| Move forward and back | W / S | Up / Down |
+| Turn | Left / Right | Left / Right |
+| Strafe | A / D or Alt + turn | Right Ctrl + turn |
+| Run / toggle autorun | Shift / Caps Lock | Shift / Caps Lock |
+| Jump / crouch | Space / Left Ctrl | A / Z |
+| Fire / use | Right Ctrl / E | Left Ctrl / Space |
+| Weapons / map / inventory | 1–6 / Tab / I | 1–6 / Tab / I |
+| Quicksave / quickload | F6 / F9 | F6 / F9 |
+| Toggle mouse aim | F7 | F7 |
+| Menu / console | Esc / backtick (grave accent) | Esc / backtick |
 
-Mouse aiming is on by default. Move the mouse to turn and look, left-click
-to fire and right-click to use. F7 toggles aiming in either layout. With
-aiming enabled, the view responds on each 3D frame and retains vertical aim
-while walking. Center View and hard landings return the view to level.
-With aiming off, vertical motion moves forward or backward and horizontal
-motion uses the original turn scaling. Use `in_aimmode 1` for hold-to-aim
-and `in_mouseflip` to change the pitch direction.
-Esc opens the menu, backtick opens the console, Alt+Enter toggles fullscreen
-and F12 takes a screenshot. Controller defaults include left-stick movement,
-right-stick view, right-trigger fire and Start for the menu.
-
-Debug is off by default. Use `--debug` at launch or `ld_debug 1` in the console
-to enable the original debug mode. The shipped `GAME.CON` separately enables
-god mode through the player actor's `strength 999` directive. Comment out that
-line in a private copy of the data if you want to play with normal damage.
-The original **High Scores** menu reads scores that the game saves in the
-profile's `USERDEFS.TMP`.
-
-Simulation, menus and 2D pages use a 30 Hz cadence. In live 3D play,
-`r_interpolate 1` (the default) blends between updates and `r_interpolate 0`
-uses the latest pose. `r_maxfps` caps the independent 3D frame rate
-(`0` is unlimited). `r_vsync` selects synchronization (`0` off, `1` on).
-Frame Rate Limit and VSync are also available under **Video**.
-
-The Windows profile lives in `%APPDATA%\lameduke32`. `lameduke32.cfg` stores
-game and launcher settings and input bindings. `lameduke32_cvars.cfg` stores
-console variables and aliases. The thumbnail-free save and restore lists
-show the episode, level and timestamp from each native `.lds` slot. Slots
-are numbered 0–7 in the menus, console and filenames, from `game0000.lds` through
-`game0007.lds`. Set `--userdir DIR` to use a separate writable profile.
-
-Run `recorddemo [NAME.dmo]` in the console before starting a new game on a
-shipped map with debug off. `stopdemo` writes the recording to the profile.
-Each native demo contains the fixed-update commands for one continuous level
-segment, using the original mouse command format. Opening a menu, pausing,
-changing view size, restoring, leaving the level or quitting ends the
-segment. Add `--no-debug` to the headless replay command below when playing
-back a new recording.
-
-For diagnostics, use `--map-view --data DIR L1.MAP` to explore a map and `--headless --data DIR --userdir PROFILE --demo FILE` to replay a recording without opening a game window.
+Mouse aim is on by default. Left-click fires and right-click uses doors
+and switches. The controller defaults use the left stick for movement,
+right stick to look, right trigger to fire, and Start for the menu.
+Alt+Enter toggles fullscreen and F12 saves a screenshot.
 
 ### LameMapster32
 
-Open a v5 board with `lamemapster32 --data DIR FILE.MAP`. In 3D mode, aim at a
-floor and press **Alt+G** to toggle groudraw. Ken's editor used **G**. Mapster32
-uses **G** for numeric texture entry. **Alt+V** opens the tile picker for the
-floor's height tile and **V** selects the surface texture. The choice of height
-tile and the groudraw flag can be edited independently.
+Run `lamemapster32 --data /path/to/lameduke L1.MAP` (use
+`lamemapster32.exe` on Windows). In 3D mode, aim at a floor and press
+**Alt+G** to toggle its historical heightmap and **Alt+V** to choose its
+height tile. Press **V** to choose the visible texture. See the
+[editing guide](docs/lameduke/CONTENT.md#historical-map-editing).
 
-**E** toggles the v5 texture un-expansion flag on the aimed floor or ceiling.
-Classic and Polymost apply it to flat textures. Groudraw uses its own fixed
-height grid and texture sampling, as in the December 1994 renderer. The 2D
-sector information and **F7** show **Bump-map number** for both surfaces. In
-F7, the flags row includes groudraw (hex value `2`). The 1994 renderer only
-draws floor groudraw. The editor preserves the ceiling fields in the map.
+### Building
 
-Alternate wall links follow the target wall when its index changes. Deleting
-that wall clears both fields to `-1`. A sector split inherits the original
-sector's heightmap fields on both sides. A join uses the first selected
-sector's attributes. The extras table keeps stable indices during geometry
-edits, and undo and redo restore the historical fields with the geometry.
+#### Windows MSYS2
 
-### Linux
+In the MSYS2 MinGW x64 shell, run these commands from the checkout.
 
-On Ubuntu, run these commands from the root of a Linux checkout.
+```sh
+pacman -S --needed git make mingw-w64-x86_64-toolchain
+make -j2 lameduke lamemapster32 SDLCONFIG= LTO=0 obj=obj/lameduke-ci
+```
+
+#### Linux
+
+On Ubuntu, run these commands from the checkout.
 
 ```sh
 sudo apt-get update
-sudo apt-get install build-essential pkg-config git python3 \
-    libsdl2-dev libgl-dev libasound2-dev libflac-dev libvpx-dev
-make -j"$(nproc)" lameduke lamemapster32
-./lameduke32 --data /path/to/lameduke --windowed --classic
-./lamemapster32 --data /path/to/lameduke L1.MAP
+sudo apt-get install build-essential pkg-config git python3 libsdl2-dev \
+    libgl-dev libasound2-dev libflac-dev libvpx-dev
+make -j2 lameduke lamemapster32 STARTUP_WINDOW=0 obj=obj/lameduke-ci
 ```
 
-The x86-64 build uses the shared C rasterizer. Install `nasm` for an x86
-build that uses assembly. Vorbis support is bundled. The Linux LameDuke
-targets use the shared build with the startup window disabled. The game
-accepts the same data, profile and video switches as on Windows. The
-Linux profile defaults to `$XDG_CONFIG_HOME/lameduke32` or
-`~/.config/lameduke32`.
+### Credits and license
 
-To link-check the other NBlood ports with their GTK startup windows, install
-`libgtk2.0-dev` and use a separate object directory.
+Thanks to the original LameDuke developers, Ken Silverman for Build, and
+the EDuke32, NBlood, Rednukem, PCExhumed, and LameDuke reconstruction
+contributors. See [AUTHORS.md](AUTHORS.md). The port code is distributed
+under the [GNU GPL version 2](package/common/gpl-2.0.txt) and the Build
+engine has its own [license](package/common/buildlic.txt). The release
+archive contains no original game data.
 
-```sh
-sudo apt-get install libgtk2.0-dev
-make -j"$(nproc)" duke3d rr exhumed blood obj=obj/linux-nblood
-```
+### Development
 
-WSL2 can build in a clone under the Linux home directory and read the
-original data through `/mnt/d`. See the [WSL replay, smoke and editor
-checks](tools/lameduke/README.md#linux-validation-from-windows) for validation.
-
-## DEF files and replacement packs
-
-LameDuke loads `lameduke.def` through the shared Build filesystem. Use
-`-def FILE` or `-h FILE` to select a different primary DEF. A profile can set
-`DefFile` under `[Setup]` in `lameduke32.cfg`. Repeat `-mh FILE` to add DEF
-modules in command-line order. DEFs can use `include` and `includedefault`.
-
-Use `-j DIR` to add a loose pack and `-g ARCHIVE` to mount a GRP or ZIP
-(including PK3/PK4). DEF includes and asset names resolve through Build's
-search paths, which prefer loose files over archives. Use a loose
-directory or ZIP for replacement images.
-The [generated fixture pack](tools/lameduke/fixtures/defpack/README.md)
-shows both the definitions and a capture command.
-
-The launcher's **Enable "autoload" folder** checkbox starts off and persists
-in the profile. It enables archives in `autoload/`, `autoload/lameduke/`,
-and `autoload/<archive-name>/` for explicitly mounted archives. These
-folders can live in the working directory, game data, profile or added
-search paths. Use `-noautoload` for a single launch. Headless replay accepts
-the explicit pack switches with autoload disabled.
-
-Polymost uses Build's `texture` and `tile` hightiles, palette variants and alpha
-cutoffs, detail and glow maps, skyboxes, MD2/MD3 models and voxels.
-Specular and normal map definitions are parsed by Build. Their material
-passes belong to Polymer. Define model frames against each final picnum
-drawn by the 1994 CON appearance and rotation code. In Classic, imported
-indexed tiles, palette remaps and KVX sprite replacements use the shared
-software paths.
-
-Tiles 49, 570 and 1408 keep their live ring or camera pixels. Tile 572
-keeps its indexed reflection mask. Texture and model replacements,
-voxel bindings and `tilefromtexture` leave those four IDs available to
-the renderer effects. Sectors with heightmaps derive geometry and color from their
-indexed tiles. A hightile leaves those samples intact. When deliberately
-editing the underlying ART, keep the first 4096 column-major samples in
-the geometry and color tiles as a 64×64 field. For parallax types 1 and 2,
-a hightile follows the legacy sky projection and a skybox uses Build's
-cube projection for that sky.
-
-## LameDuke validation
-
-The shared-engine game and editor live in [source/lameduke](source/lameduke).
-The opt-in [reconstructed oracle](tools/lameduke/oracle) supplies a separate
-test executable for exact canonical replay, ordered Classic presentation,
-Polymost appearance and live state comparisons. The corpus covers eight
-shipped demos, 75 additional recordings and all 29 playable v5 maps.
-Build and run the checks with the [validation tools](tools/lameduke/README.md).
-
-Original DOS differences caused by unwritten collision outputs have explicit
-native rules. Raw DOS comparisons retain every field. The
-[compatibility decisions](docs/lameduke/COMPATIBILITY.md) describe the narrow
-cosmetic classification and the original behaviors that the port preserves.
-See the [module architecture](docs/lameduke/ARCHITECTURE.md) for source
-ownership, and the [validation matrix](docs/lameduke/VALIDATION.md) for coverage.
-
-## Upstream ports
-
-The inherited NBlood, Rednukem and PCExhumed targets and documentation follow.
+See the [module architecture](docs/lameduke/ARCHITECTURE.md) and
+[validation tools](tools/lameduke/README.md) for the test oracle,
+replay checks, and developer commands.
 
 ## NBlood
 Blood port based on EDuke32.
