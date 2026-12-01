@@ -63,11 +63,9 @@ not define prototype collision, damage, timing or CON behavior.
 
 ## Evidence and validation boundary
 
-The final corpus has no remaining unexplained genuine port/reconstruction
-error: all 83 native debug/optimized recordings agree after typed-pointer
-normalization, all 29 maps load, and the five DOS differences have the causes
-and rules above. Raw reports and diagnostic proof are linked from
-[VALIDATION.md](VALIDATION.md).
+The validation matrix requires 83 equal native debug and release replays
+with typed state identities, plus the 29 playable v5 maps. DOS reports retain
+the five differences described above. See [validation](VALIDATION.md).
 
 The read-only reconstruction's `docs/BEHAVIOUR_OPEN.md` audits all these
 unwritten processinput homes, the incoming crane register, and hitscan's

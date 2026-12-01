@@ -1,17 +1,4 @@
-# Feedback for the LameDuke reconstruction
-
-This is the handoff document for `D:\Prog\lameduke_recon`. That repository has
-not been edited by the source-port work. Findings here distinguish source
-defects from original executable bugs and native-platform integration issues.
-The imported source hashes are recorded in [SOURCE.json](SOURCE.json).
-
-The five extended-demo cases have now been classified as original undefined
-behavior, not newly discovered reconstruction logic errors. LameDuke32 uses
-deterministic native guards/initialization instead of matching one executable's
-incidental memory. See [UNDEFINED_BEHAVIOR.md](UNDEFINED_BEHAVIOR.md) for each
-decision. This does not ask the matching reconstruction to initialize or guard
-its original paths, and its raw captures remain read-only and authoritative
-evidence of that executable.
+# Reconstruction evidence
 
 ## Version 4 ceiling doors
 
@@ -25,7 +12,7 @@ At game level setup, the port uses the version recorded by the shared loader
 to interpret v4 sector lotag 6 as tag 20. It sets tag 20's open-state bit when
 the authored ceiling and floor differ, following the original geometry test.
 The editor and shared writer preserve the authored tag. See [the level
-adapter](../../source/lameduke/src/engine_adapter.cpp) and [the December
+adapter](../../source/lameduke/src/engine_1994.cpp) and [the December
 sector operator](../../source/lameduke/src/sector.cpp).
 
 M8 has no sector lotag 6. The 13 Ken v4 boards contain 43 such sectors in
@@ -37,7 +24,7 @@ operation close the ceiling. DOOM1 sector 76 has a single portal to door
 lookup has the same dependency. Ken's demo game uses its own surrounding
 trigger and tag rules.
 
-## Findings requiring reconstruction review
+## Original executable findings
 
 ### R17 — settled can debris toggles sprite cstat bit 7 (original behavior)
 
@@ -284,7 +271,7 @@ was `push 0x80` in `moveexplosions+0x153`, the `SHELL` path's
 `ssp(i,0)`/`MOVE_ALONG` `movesprite` call. This is `walldist=128`; the argument
 bytes remain after the call and no write overlaps that slot before the load.
 The watch receipt is
-[`origin.json`](../../obj/lameduke/stack-compat/l3-work/l3-hitwall-home-read/origin.json).
+`obj/lameduke/stack-compat/l3-work/l3-hitwall-home-read/origin.json`.
 This producer is specific evidence for L3 cursor 71, not a general stack
 residue rule. Do not hardcode 128 for missed shots or add a broad cosmetic
 comparison exception. The port now applies a deterministic no-hit policy to
@@ -340,7 +327,7 @@ The native narrow return produced `EAX=0`, so it performed the extra sprite
 move. This caused the later demo-6 sprite-list, sector, hit, player and random
 state divergence.
 
-The native port now uses `ld_legacy_checkhitceiling` only at this impact
+The native port now uses `legacyCheckHitCeiling` only at this impact
 callsite. It calls the real function for its side effects, then models the
 original false-return producer for both early branches: `(sect*37)&0xffffff00`
 when `hitag==0`, or `(((sect*37)&0xffff0000)|(uint16_t)ceilingpicnum)&
@@ -439,7 +426,7 @@ baseline measured the unrelated predecessor word as 12,336; the same
 expression is 2,022 (zone 7), so it fails.
 
 The port now emulates this one original alias at the `pfacingframes` read via
-`ld_legacy_sprite_angle(-1)`, returning the current
+`legacySpriteAngle(-1)`, returning the current
 `extra[MAXEXTRAS-2].tag[0]` word. The layout is checked with compile-time
 `offsetof` assertions. Demo 0 then completed all 2,064 paired steps with no
 `hittype` differences; its first remaining difference is the known LASERSITE
@@ -466,7 +453,7 @@ effect absent. This is not a reconstruction logic defect or a reason to
 change its matching door routine.
 
 The native adapter now represents that one-record adjacency explicitly in
-`ld_legacy_wall(-1)`, used for the door routine's field reads and animation
+`legacyWall(-1)`, used for the door routine's field reads and animation
 addresses. Animation cells are copied with `memcpy`, retaining 32-bit values
 without unaligned `long *` dereferences. All five recordings then compare
 fully strict equal in debug and optimized builds, with no differing extents
@@ -493,7 +480,7 @@ two invalid-start routes reached the same class of failure. This was a native
 layout defect after the already-known first divergences, not an AudioLib
 mixer fault or a reconstruction logic correction.
 
-`ld_legacy_sector(-1)` now maps the view to the actual native last sprite plus
+`legacySector(-1)` now maps the view to the actual native last sprite plus
 one byte. It does not return a zero-filled substitute or modify the sector
 index. Geometry query reads use this view, and their sector-list walks use the
 existing `headspritesect[-1]` saved-keyboard-vector adapter. Valid sector
@@ -512,7 +499,7 @@ portal bounds directly. On x86 the raw `sector[-1]` happened to read
 `waloff` tail bytes, which gave wall pointer and count 65535 and therefore
 no iterations. On x64 it read key state, which gave 40010/3356 and walls
 from index −25526. Sprite 72's status diverged as a result. `cansee` now
-reads its current sector through `ld_legacy_sector`, the same original
+reads its current sector through `legacySector`, the same original
 sprite-tail alias, whose wall pointer and count are zero. Both architectures
 then return 1, which is the result x86 already produced. Evidence is in
 `obj/lameduke/lane-notes/windows-x64.txt`.
@@ -538,33 +525,3 @@ LameDuke32 now reads the `ps[16]` alias explicitly, little-endian. Any other
 negative owner, or a resulting player outside 0–16, selects no player: the
 `hbomb_on` write and the detonation test are skipped. In the original those
 cases would read beyond `ps`.
-
-## Port-only issues, not reconstruction defects
-
-The native port had to restore Watcom's global packed-record setting with
-explicit packing, replace mutable string literals with writable arrays, and
-translate register-ABI/self-modifying raster primitives into C. The raster
-shade/count/shift mistakes found during bootstrap belong to this port. They
-should not be attributed to the reconstruction.
-
-The bootstrap audio bridge also initially invoked the music-enabled game
-handler at 120 callbacks/second, even though DOS TaskMan chains it at the BIOS
-rate after the first song starts. The native bridge now models that cadence
-explicitly; the six-tick game handler remains unchanged. This was a native
-platform integration defect. The reference's TaskMan source already preserves
-the correct chaining behavior; see [COMPATIBILITY.md](COMPATIBILITY.md).
-
-The initial native interactive loop also called simulation and the stateful
-renderer as fast as the host could run, including zero-tic updates. Horizontal
-movement scaled with elapsed tics, while jumping, weapons and per-call sector
-logic ran too quickly. Live play now follows the later Duke/RR 30 Hz cadence
-with an audio-independent 120 Hz clock. This is native timing policy; the
-reconstruction's historical loop and recorded-demo ordering remain intact.
-
-
-The former native audio bootstrap also omitted authored VOC repeat blocks
-and could drop voice-steal callbacks. Those are port-only defects: the
-original ASS already implements the loops and callbacks. The native adapter
-now uses shared AudioLib with the original voice ordering and handle rules;
-[AUDIO.md](AUDIO.md) records the cause and the native presentation policy.
-No reconstruction audio source change is requested for these defects.

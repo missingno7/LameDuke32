@@ -1,12 +1,8 @@
 # Historical missed-ray stack evidence
 
-This document retains historical producer evidence and superseded exact-stack
-research. The native port uses deterministic rules for original undefined
-behavior, including the crane, missed pistol and invalid-start tracer cases.
-See [UNDEFINED_BEHAVIOR.md](UNDEFINED_BEHAVIOR.md) for the current decisions.
-Raw differential results remain strict. Descriptions below of what an exact
-stack emulator would require are historical findings, not the implementation
-roadmap or a requirement before shared native services.
+The native port uses the deterministic rules in [undefined behavior](UNDEFINED_BEHAVIOR.md).
+The tables below document the original DOS reads and producer writes used
+to diagnose strict comparison differences.
 
 ## Decision
 
@@ -265,7 +261,7 @@ constant 128 is `movesprite`'s `walldist` argument. No watched writes overlap
 the stack slot between that push and the `processinput` load, so the popped
 argument remains the residue consumed by the missed-hitwall path. The complete
 load/write receipt, including DMO/SETUP hashes and timestamps, is
-[`origin.json`](../../obj/lameduke/stack-compat/l3-work/l3-hitwall-home-read/origin.json).
+`obj/lameduke/stack-compat/l3-work/l3-hitwall-home-read/origin.json`.
 
 This proves one concrete producer chain and replaces “producer unknown” for
 this L3 sample. It does not prove that every missed pistol reads a shell

@@ -194,54 +194,21 @@ the geometry and color tiles as a 64×64 field. For parallax types 1 and 2,
 a hightile follows the legacy sky projection and a skybox uses Build's
 cube projection for that sky.
 
-## Reference implementation and validation history
+## LameDuke validation
 
-The gameplay validation milestone is complete for the recorded corpus. Debug
-and optimized native builds agree in all 83 recordings after audited pointer
-normalization, with no cosmetic mask in that cross-build check.
+The shared-engine game and editor live in [source/lameduke](source/lameduke).
+The opt-in [reconstructed oracle](tools/lameduke/oracle) supplies a separate
+test executable for exact canonical replay, ordered Classic presentation,
+Polymost appearance and live state comparisons. The corpus covers eight
+shipped demos, 75 additional recordings and all 29 playable v5 maps.
+Build and run the checks with the [validation tools](tools/lameduke/README.md).
 
-The validation corpus covers all 29 playable v5 maps, eight shipped demos and
-75 unique additional recordings. The shipped demos have exact input, frame
-and clock schedules: one is strict-equal to DOS and seven pass the documented
-hidden-LASERSITE cosmetic policy. Raw strict differences remain visible.
-
-The additional corpus has 52 strict-equal recordings, 18 cosmetic-only, and
-five intentional deviations caused by original undefined behavior. These
-cases use deterministic native rules rather than incidental stack contents
-or invalid addresses from one executable:
-
-| Recording | Original first unexplained cursor | Native rule |
-|---|---:|---|
-| `certcourse-N2` | 91 | Zero player translation while crane-carried |
-| `certflight-O1` | 460 | Omit laser markers whose starting sector is invalid |
-| `certL2-slime-gate` | 163 | Same invalid-start guard |
-| `certL3-DRONE1-2` | 71 | Define no-wall output; retain the prototype miss-spark gameplay |
-| `certnavL2` | 391 | Same invalid-start guard |
-
-[Undefined-behavior decisions](docs/lameduke/UNDEFINED_BEHAVIOR.md) document
-each cause, intentional change and later Duke3D reference. Deterministic
-original bugs and gameplay quirks remain. DOS comparison reports retain every
-changed field; no broader cosmetic exclusion or per-demo workaround is used.
-
-The standalone work established portable v5 world and CON state, native saves,
-and x86/x64 canonical equivalence. The shared-engine module then took over as
-the game target, followed by interactive play on the shared frontend and the
-checkpoint 3 renderer effects. The reconstruction lives in
-[`tools/lameduke/oracle`](tools/lameduke/oracle) as a test-only oracle.
-Build and run it using the [validation tools](tools/lameduke/README.md).
-Validation now covers ordered Classic
-presentation, Polymost appearance by draw identity, Classic framebuffer
-regressions and tick-exact native live input and state. DOS live observations
-are compared at gameplay milestones. See the [validation results](docs/lameduke/VALIDATION.md)
-and [modernization roadmap](docs/lameduke/MODERNIZATION_ROADMAP.md).
-
-See the [validation results](docs/lameduke/VALIDATION.md),
-[architecture and roadmap](docs/lameduke/ARCHITECTURE.md),
-[audio semantics](docs/lameduke/AUDIO.md), and
-[compatibility notes](docs/lameduke/COMPATIBILITY.md).
-Reconstruction findings and original-bug evidence are collected in
-[RECON_FEEDBACK.md](docs/lameduke/RECON_FEEDBACK.md); the separate reconstruction
-repository remains read-only.
+Original DOS differences caused by unwritten collision outputs have explicit
+native rules. Raw DOS comparisons retain every field. The
+[compatibility decisions](docs/lameduke/COMPATIBILITY.md) describe the narrow
+cosmetic classification and the original behaviors that the port preserves.
+See the [module architecture](docs/lameduke/ARCHITECTURE.md) for source
+ownership, and the [validation matrix](docs/lameduke/VALIDATION.md) for coverage.
 
 ## Upstream ports
 
@@ -344,4 +311,3 @@ See: https://wiki.eduke32.com/wiki/Main_Page
 
 ## Acknowledgments
   See AUTHORS.md
-
