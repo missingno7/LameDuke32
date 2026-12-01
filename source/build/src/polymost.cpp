@@ -3246,7 +3246,7 @@ void main() { gl_Position = gl_Vertex; }
     static char const fragmentShader[] = R"GLSL(#version 120
 uniform sampler2D s_scene, s_mask, s_index, s_palette;
 uniform vec2 u_origin, u_size;
-uniform float u_rowsPerPixel;
+uniform int u_frameHeight, u_maxRun;
 uniform bool u_writeMask;
 
 void main()
@@ -3267,22 +3267,24 @@ void main()
 
     // GL rows run bottom to top. Search towards the top of this column only.
     float index = 96.0;
-    for (float run = 1.0; (run - 1.0) * u_rowsPerPixel < 63.0; ++run)
+    for (int run = 0; run < u_maxRun; ++run)
     {
-        float edge = pixel.y + run;
+        float edge = pixel.y + float(run + 1);
         if (edge >= u_size.y)
             break;
         if (texture2D(s_mask, vec2(uv.x, edge / u_size.y)).r < 0.5)
         {
-            float sourceRow = edge + run - 1.0;
+            float sourceRow = edge + float(run);
             if (sourceRow < u_size.y)
             {
                 vec3 rgb = texture2D(s_scene, vec2(uv.x, sourceRow / u_size.y)).rgb;
-                vec3 cube = floor(min(rgb * 32.0, vec3(31.0)));
-                vec2 lookup = vec2((cube.r * 32.0 + cube.g + 0.5) / 1024.0, (cube.b + 0.5) / 32.0);
+                // Match the six-bit ART palette in the scene's eight-bit RGB.
+                vec3 cube = min(floor(rgb * (255.0 / 4.0) + 0.5), 63.0);
+                vec2 tile = vec2(mod(cube.b, 8.0), floor(cube.b / 8.0));
+                vec2 lookup = (tile * 64.0 + cube.rg + 0.5) / 512.0;
                 float sourceIndex = floor(texture2D(s_index, lookup).r * 255.0 + 0.5);
-                float distance = 1.0 + floor((run - 1.0) * u_rowsPerPixel);
-                index += max(0.0, mod(sourceIndex, 32.0) - floor(distance * 0.5));
+                int distance = 1 + run * 200 / u_frameHeight;
+                index += max(0.0, mod(sourceIndex, 32.0) - float(distance / 2));
             }
             break;
         }
@@ -3325,13 +3327,17 @@ void main()
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     }
 
-    // Map the rendered RGB scene back to the low five bits of the ART palette.
-    uint8_t lookup[32 * 32 * 32];
-    for (int b = 0; b < 32; ++b)
-        for (int r = 0; r < 32; ++r)
-            for (int g = 0; g < 32; ++g)
-                lookup[(b * 32 + r) * 32 + g] = paletteGetClosestColorUpToIndexNoCache(r * 8 + 4, g * 8 + 4, b * 8 + 4, 254);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 1024, 32, 0, GL_RED, GL_UNSIGNED_BYTE, lookup);
+    // Keep distinct DAC colors in distinct cells. A coarser cube can change
+    // the low bits of an exact palette color and amplify edges in the reflection.
+    // Lay out the 64 blue slices as an 8 by 8 grid of red/green planes.
+    std::vector<uint8_t> lookup(512 * 512);
+    for (int y = 0; y < 512; ++y)
+        for (int x = 0; x < 512; ++x)
+        {
+            int const blue = (y / 64) * 8 + x / 64;
+            lookup[y * 512 + x] = paletteGetClosestColorUpToIndexNoCache((x % 64) * 4, (y % 64) * 4, blue * 4, 254);
+        }
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, 512, 512, 0, GL_RED, GL_UNSIGNED_BYTE, lookup.data());
     return true;
 }
 
@@ -3369,7 +3375,8 @@ void polymost_applyWaterReflection()
                 glBindSampler(unit, 0);
         glUniform2f(glGetUniformLocation(waterProgram, "u_origin"), origin.x, origin.y);
         glUniform2f(glGetUniformLocation(waterProgram, "u_size"), size.x, size.y);
-        glUniform1f(glGetUniformLocation(waterProgram, "u_rowsPerPixel"), 200.f / ydim);
+        glUniform1i(glGetUniformLocation(waterProgram, "u_frameHeight"), ydim);
+        glUniform1i(glGetUniformLocation(waterProgram, "u_maxRun"), (63 * ydim + 199) / 200);
         GLint const writeMask = glGetUniformLocation(waterProgram, "u_writeMask");
 
         glBindTexture(GL_TEXTURE_2D, waterTextures[0]);
