@@ -1,4 +1,5 @@
 #include "game_engine.h"
+#include "buildv5.h"
 #include "clip.h"
 
 namespace lameduke
@@ -221,10 +222,41 @@ static bool readV5Sidecars(const char *name, bool renderOnly = false)
     return ok;
 }
 
+static void installV4Sidecars(v5board_t const &board)
+{
+    for (int i = 0; i < numsectors; ++i)
+    {
+        auto const &s = board.sectors[i];
+        sectorHeights[i][0] = s.ceilingheinum;
+        sectorHeights[i][1] = s.floorheinum;
+        sectorHeightFlags[i] = s.ceilingheightmap | (s.floorheightmap << 1);
+
+        auto &sec = sector[i];
+        if (sec.lotag == 6)
+        {
+            // Ken's v4 tag 6 checks the sector planes for the door state.
+            // December's tag 20 represents that state with the high bit.
+            sec.lotag = 20;
+            if (sec.ceilingz != sec.floorz)
+                sec.lotag |= 0x8000;
+        }
+    }
+    for (int i = 0; i < numwalls; ++i)
+    {
+        wallLinks[i][0] = board.walls[i].nextsector;
+        wallLinks[i][1] = board.walls[i].nextwall;
+    }
+    // The game uses v5 extras indices. V4's pointer words have no runtime
+    // meaning and there is no extras block.
+    for (int i = 0; i < Numsprites; ++i)
+        sprite[i].extra = -1;
+    numextras = 0;
+}
+
 int loadMapForView(const char *name, vec3_t *pos, int16_t *angle, int16_t *sect)
 {
     int const result = engineLoadBoardV5V6(name, 0, pos, angle, sect);
-    if (result < 0 || enginecompatibilitymode != ENGINE_19941230)
+    if (result < 0 || enginecompatibilitymode != ENGINE_19941230 || g_loadedMapVersion == 4)
         return result;
     std::fill_n(sectorheightmaptile, MAXSECTORS, -1);
     if (g_loadedMapVersion == 5 && (numsectors > LD_MAXSECTORS || !readV5Sidecars(name, true)))
@@ -244,17 +276,23 @@ int loadboard(const char *name, int32_t *x, int32_t *y, int32_t *z, int16_t *ang
         pathsearchmode = 1;
     }
     vec3_t pos{};
-    int const result = engineLoadBoardV5V6(name, 0, &pos, ang, sect);
-    bool const loaded = result == 0 && numsectors <= LD_MAXSECTORS && numwalls <= LD_MAXWALLS && readV5Sidecars(name);
+    v5board_t v4Board;
+    int const result = engineLoadBoardV5V6(name, 0, &pos, ang, sect, &v4Board, true);
+    bool const v4 = v4Board.loaded && v4Board.version == 4;
+    bool const loaded = result == 0 && numsectors <= LD_MAXSECTORS && numwalls <= LD_MAXWALLS
+                        && (v4 ? (unsigned)*sect < (unsigned)numsectors : readV5Sidecars(name));
     pathsearchmode = previousSearchMode;
     if (!loaded)
         return -1;
+    if (v4)
+        installV4Sidecars(v4Board);
     if (useUserMap)
         LOG_F(INFO, "Loaded user map %s", name);
 #ifdef YAX_ENABLE
-    // The v5/v6 loader does not initialize TROR links. Moving sectors call
+    // Without a sidecar, the v5 loader does not initialize TROR links. Moving sectors call
     // shared dragpoint(), which follows those links even on flat boards.
-    yax_update(1);
+    if (!v4)
+        yax_update(1);
 #endif
     detachedTailTouched = false;
     *x = pos.x; *y = pos.y; *z = pos.z;

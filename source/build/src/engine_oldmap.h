@@ -1,6 +1,43 @@
 /* For single inclusion into engine.c only! */
 
 #pragma pack(push,1)
+struct sectortypev4
+{
+    uint16_t wallptr, wallnum;
+    uint8_t ceilingstat, ceilingxpanning, ceilingypanning;
+    int8_t ceilingshade;
+    int32_t ceilingz;
+    int16_t ceilingpicnum, ceilingheinum;
+    uint8_t floorstat, floorxpanning, floorypanning;
+    int8_t floorshade;
+    int32_t floorz;
+    int16_t floorpicnum, floorheinum;
+    int16_t lotag, hitag; // Low and high halves of the original 32-bit tag.
+};
+struct walltypev4
+{
+    int32_t x, y;
+    int16_t point2;
+    uint8_t cstat;
+    int8_t shade;
+    uint8_t xrepeat, yrepeat, xpanning, ypanning;
+    int16_t picnum, overpicnum;
+    int16_t nextsector1, nextwall1;
+    int16_t nextsector2, nextwall2;
+    int16_t lotag, hitag;
+};
+struct spritetypev4
+{
+    int32_t x, y, z;
+    uint8_t cstat;
+    int8_t shade;
+    uint8_t xrepeat, yrepeat;
+    int16_t picnum, ang, xvel, yvel, zvel, owner;
+    int16_t sectnum, statnum;
+    int16_t lotag, hitag;
+    uint32_t extra; // Serialized DOS pointer, retained as an opaque word.
+};
+
 struct sectortypev5
 {
     uint16_t wallptr, wallnum;
@@ -79,6 +116,8 @@ struct spritetypev6
 };
 #pragma pack(pop)
 
+static_assert(sizeof(sectortypev4) == 32 && sizeof(walltypev4) == 32 && sizeof(spritetypev4) == 40, "v4 disk layout");
+
 static int16_t sectorofwallv5(int16_t theline)
 {
     int16_t i, startwall, endwall, sucksect;
@@ -123,7 +162,7 @@ static void convertv5sectv6(struct sectortypev5 *from, struct sectortypev6 *to)
     to->extra = from->extra;
 }
 
-static void convertv5wallv6(struct walltypev5 *from, struct walltypev6 *to, int32_t i)
+static void convertv5wallv6(struct walltypev5 *from, struct walltypev6 *to, char floorpal)
 {
     to->x = from->x;
     to->y = from->y;
@@ -133,7 +172,7 @@ static void convertv5wallv6(struct walltypev5 *from, struct walltypev6 *to, int3
     to->picnum = from->picnum;
     to->overpicnum = from->overpicnum;
     to->shade = from->shade;
-    to->pal = sector[sectorofwallv5((int16_t)i)].floorpal;
+    to->pal = floorpal;
     to->cstat = from->cstat;
     to->xrepeat = from->xrepeat;
     to->yrepeat = from->yrepeat;

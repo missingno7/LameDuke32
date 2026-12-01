@@ -44,8 +44,9 @@ int32_t loadEditorBoard(const char *name, char fromwhere, vec3_t *where, int16_t
 }
 
 int32_t saveEditorBoard(const char *name, const vec3_t *where, int16_t angle, int16_t sect,
-                        const v5board_t &board, char *error, size_t errorSize)
+                        const v5board_t &board, char *error, size_t errorSize, int version)
 {
+    auto const writer = (version ? version : board.version) == 4 ? engineSaveBoardV4 : engineSaveBoardV5;
     char destination[BMAX_PATH], temp[BMAX_PATH];
     char *filename;
     auto const length = GetFullPathNameA(name, sizeof(destination), destination, &filename);
@@ -57,16 +58,16 @@ int32_t saveEditorBoard(const char *name, const vec3_t *where, int16_t angle, in
     std::string const directory(destination, filename - destination);
     if (!GetTempFileNameA(directory.c_str(), "m32", 0, temp))
     {
-        Bsnprintf(error, errorSize, "Could not create temporary v5 output for %s.", name);
+        Bsnprintf(error, errorSize, "Could not create temporary map output for %s.", name);
         return -1;
     }
 
-    int const result = engineSaveBoardV5(temp, where, angle, sect, board, error, errorSize);
+    int const result = writer(temp, where, angle, sect, board, error, errorSize);
     if (result == 0)
     {
         if (MoveFileExA(temp, destination, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
             return 0;
-        Bsnprintf(error, errorSize, "Could not replace v5 map %s (Windows error %lu).", name, GetLastError());
+        Bsnprintf(error, errorSize, "Could not replace map %s (Windows error %lu).", name, GetLastError());
     }
     DeleteFileA(temp);
     return -1;

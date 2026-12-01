@@ -86,7 +86,7 @@ static int32_t LoadV5Board(const char *name, char flags, vec3_t *where, int16_t 
     if (result != 0)
     {
         // A missing file or a different format leaves the current board intact.
-        // A failed v5 parse can partially replace the live Build arrays.
+        // A failed historical parse can partially replace the live Build arrays.
         invalidV5Board |= candidate.loaded;
         return -1;
     }
@@ -100,12 +100,12 @@ static bool PrepareV5Fields()
 {
     if (newnumwalls >= 0 || joinsector[0] >= 0 || circlewall >= 0)
     {
-        message("Finish the current geometry edit before changing v5 historical fields.");
+        message("Finish the current geometry edit before changing historical fields.");
         return false;
     }
     if (invalidV5Board)
     {
-        message("V5 board data is incomplete after a failed load.");
+        message("Historical board data is incomplete after a failed load.");
         return false;
     }
     return true;
@@ -115,7 +115,7 @@ static bool V5TopologyAllowed()
 {
     if (!invalidV5Board)
         return true;
-    message("V5 board data is incomplete after a failed load.");
+    message("Historical board data is incomplete after a failed load.");
     return false;
 }
 
@@ -123,12 +123,29 @@ static int32_t SaveV5Board(const char *name, const vec3_t *where, int16_t angle,
 {
     char error[512];
     if (invalidV5Board)
-        Bstrncpyz(error, "V5 board data is incomplete after a failed load.", sizeof(error));
+        Bstrncpyz(error, "Historical board data is incomplete after a failed load.", sizeof(error));
     else if (lameduke::saveEditorBoard(name, where, angle, sect, v5board, error, sizeof(error)) == 0)
         return 0;
 
     message("%s", error);
     return -1;
+}
+
+static int osdcmd_savemapversion(osdcmdptr_t cmd)
+{
+    if (cmd->numparms != 2 || (Bstrcmp(cmd->parms[0], "4") && Bstrcmp(cmd->parms[0], "5")))
+        return OSDCMD_SHOWHELP;
+    if (!PrepareV5Fields())
+        return OSDCMD_OK;
+
+    int const version = cmd->parms[0][0] - '0';
+    auto const name = GetSaveBoardFilename(cmd->parms[1]);
+    char error[512];
+    if (lameduke::saveEditorBoard(name, &startpos, startang, startsectnum, v5board, error, sizeof(error), version) == 0)
+        OSD_Printf("Saved v%d board to %s.\n", version, name);
+    else
+        OSD_Printf("%s\n", error);
+    return OSDCMD_OK;
 }
 
 static int32_t floor_over_floor;
@@ -9197,6 +9214,7 @@ static int32_t registerosdcommands(void)
     OSD_RegisterFunction("m32_clipping","m32_clipping: toggles clipping mode", osdcmd_noclip);
 
     OSD_RegisterFunction("ld_editor_smoke", "ld_editor_smoke [playtest]: capture 3D and 2D views and exit", osdcmd_editor_smoke);
+    OSD_RegisterFunction("savemapversion", "savemapversion <4|5> <filename>: save a copy in the chosen map format", osdcmd_savemapversion);
     OSD_RegisterFunction("quit","quit: exits the editor immediately", osdcmd_quit);
     OSD_RegisterFunction("exit","exit: exits the editor immediately", osdcmd_quit);
 

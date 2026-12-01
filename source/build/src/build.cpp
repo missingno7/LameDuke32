@@ -1856,6 +1856,8 @@ static int32_t backup_highlighted_map(mapinfofull_t *mapinfo)
         mapinfo->v5->sectors.resize(highlightsectorcnt);
         mapinfo->v5->walls.resize(tmpnumwalls);
         mapinfo->v5->tail = v5->tail;
+        mapinfo->v5->version = v5->version;
+        mapinfo->v5->v4SpriteExtras = v5->v4SpriteExtras;
     }
 
     // allocate temp storage
@@ -2013,6 +2015,10 @@ static void mapinfofull_free(mapinfofull_t *mapinfo)
 
 static int editorWallLimit()
 {
+    auto const *board = editorV5Data();
+    if (board && board->version == 4)
+        return V4_MAXWALLS;
+
     return engineUsesEarlyCompatibility() ? V5_MAXWALLS : MAXWALLS;
 }
 
@@ -2088,13 +2094,29 @@ static int32_t restore_highlighted_map(mapinfofull_t *mapinfo, int32_t forreal, 
     int32_t i, j, onumsectors=numsectors, newnumsectors, newnumwalls;
     auto *const v5 = editorV5Data();
     auto *const copy = mapinfo->v5;
+    bool const import = v5 && copy && !sameBoard;
+    bool const importV4 = import && v5->version == 4 && copy->version == 4;
+    if (import && v5->version != copy->version)
+    {
+        // A v4 sprite pointer index and a v5 extras record index carry
+        // different data. Do not copy one into the other's namespace.
+        bool const hasSpriteExtras = mapinfo->numsprites &&
+            std::any_of(mapinfo->sprite, mapinfo->sprite + mapinfo->numsprites,
+                        [](uspritetype const &s) { return s.extra != -1; });
+        if (v5ExtraCount(*copy) || hasSpriteExtras)
+        {
+            mapinfofull_free(mapinfo);
+            return -1;
+        }
+    }
 
     if (numsectors+mapinfo->numsectors>editorSectorLimit() || numwalls+mapinfo->numwalls>editorWallLimit()
 #ifdef YAX_ENABLE
             || numyaxbunches+mapinfo->numyaxbunches > YAX_MAXBUNCHES
 #endif
             || Numsprites+mapinfo->numsprites>(engineUsesEarlyCompatibility() ? V5_MAXSPRITES : MAXSPRITES)
-            || (v5 && copy && !sameBoard && v5ExtraCount(*v5)+v5ExtraCount(*copy) > V5_MAXEXTRAS))
+            || (import && v5ExtraCount(*v5)+v5ExtraCount(*copy) > V5_MAXEXTRAS)
+            || (importV4 && v5->v4SpriteExtras.size()+copy->v4SpriteExtras.size() > INT16_MAX+1u))
     {
         mapinfofull_free(mapinfo);
         return -1;
@@ -2106,9 +2128,12 @@ static int32_t restore_highlighted_map(mapinfofull_t *mapinfo, int32_t forreal, 
     newnumsectors = numsectors + mapinfo->numsectors;
     newnumwalls = numwalls + mapinfo->numwalls;
 
+    int const v4ExtraOffset = importV4 ? v5->v4SpriteExtras.size() : 0;
     if (v5 && copy)
     {
-        if (!sameBoard)
+        if (importV4)
+            v5->v4SpriteExtras.insert(v5->v4SpriteExtras.end(), copy->v4SpriteExtras.begin(), copy->v4SpriteExtras.end());
+        else if (import && v5->version == copy->version)
             v5ImportExtras(*v5, *copy, *mapinfo);
         v5->sectors.insert(v5->sectors.end(), copy->sectors.begin(), copy->sectors.end());
         for (auto link : copy->walls)
@@ -2196,6 +2221,8 @@ static int32_t restore_highlighted_map(mapinfofull_t *mapinfo, int32_t forreal, 
         Bassert(j >= 0);
         Bmemcpy(&sprite[j], srcspr, sizeof(spritetype));
         sprite[j].sectnum = sect;
+        if (importV4 && srcspr->extra >= 0)
+            sprite[j].extra += v4ExtraOffset;
     }
 
     mapinfofull_free(mapinfo);

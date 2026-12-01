@@ -72,7 +72,8 @@ int osdcmd_warp(osdcmdptr_t command)
         OSD_Printf("^10Map %s is missing.\n", board);
         return OSDCMD_OK;
     }
-    bool const valid = !kread_and_test(file, version, sizeof(version)) && ld_v5_read_i32(version) == 5;
+    int const boardVersion = kread_and_test(file, version, sizeof(version)) ? 0 : ld_v5_read_i32(version);
+    bool const valid = boardVersion == 4 || boardVersion == 5;
     kclose(file);
     if (!valid)
     {

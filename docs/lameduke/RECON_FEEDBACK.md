@@ -13,6 +13,30 @@ decision. This does not ask the matching reconstruction to initialize or guard
 its original paths, and its raw captures remain read-only and authoritative
 evidence of that executable.
 
+## Version 4 ceiling doors
+
+Ken's `buildold_12_30_94/GAME.C` documents sector lotag 6 as a normal door.
+Its sector operator raises a closed door's ceiling and lowers an open one
+to the floor. L9 sector 87 has the same sealed-ceiling geometry as L9's
+tag-20 doors. The December game implements that operation as tag 20, and
+the 29 shipped v5 maps contain no tag-6 sectors.
+
+At game level setup, the port uses the version recorded by the shared loader
+to interpret v4 sector lotag 6 as tag 20. It sets tag 20's open-state bit when
+the authored ceiling and floor differ, following the original geometry test.
+The editor and shared writer preserve the authored tag. See [the level
+adapter](../../source/lameduke/src/engine_adapter.cpp) and [the December
+sector operator](../../source/lameduke/src/sector.cpp).
+
+M8 has no sector lotag 6. The 13 Ken v4 boards contain 43 such sectors in
+seven maps. All 35 closed doors have a neighboring ceiling they can raise to.
+Eight doors start open, including NUKELAND sector 187, whose neighboring
+ceilings are level with its own. Seeding the open bit makes its first
+operation close the ceiling. DOOM1 sector 76 has a single portal to door
+75, which must be raised before 76 can reopen. Ken's original ceiling
+lookup has the same dependency. Ken's demo game uses its own surrounding
+trigger and tag rules.
+
 ## Findings requiring reconstruction review
 
 ### R17 — settled can debris toggles sprite cstat bit 7 (original behavior)

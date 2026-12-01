@@ -7,6 +7,7 @@
 
 enum : int
 {
+    V4_MAXWALLS = 4096,
     V5_MAXSECTORS = 1024,
     V5_MAXWALLS = 8192,
     V5_MAXSPRITES = 4096,
@@ -41,10 +42,15 @@ struct v5board_t
 
     std::vector<sector_t> sectors;
     std::vector<wall_t> walls;
-    // The full LameDuke extras block, including its count and any following bytes.
+    // The full v5 extras block and trailer. V4 has an implicit zero count
+    // here, followed by any bytes after its last sprite.
     std::vector<uint8_t> tail{0, 0};
+    // Nonzero v4 DOS pointer words. In the editor, sprite.extra indexes this
+    // table so the value follows the sprite through copies and undo.
+    std::vector<uint32_t> v4SpriteExtras;
 
     bool loaded = false;
+    int version = 5;
     vec3_t start{};
     int16_t ang = 0, sect = -1;
     int16_t loadedAng = 0, loadedSect = -1;

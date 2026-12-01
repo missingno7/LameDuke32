@@ -11615,7 +11615,8 @@ static int32_t engineFinishLoadBoard(const vec3_t* dapos, int16_t* dacursectnum,
     {
         int32_t removeit = 0;
 
-        if ((sprite[i].cstat & CSTAT_SPRITE_ALIGNMENT) == CSTAT_SPRITE_ALIGNMENT_SLOPE && (sprite[i].xoffset|sprite[i].yoffset) == 0)
+        if (mapversion != 4 && (sprite[i].cstat & CSTAT_SPRITE_ALIGNMENT) == CSTAT_SPRITE_ALIGNMENT_SLOPE
+            && (sprite[i].xoffset|sprite[i].yoffset) == 0)
             sprite[i].cstat &= ~CSTAT_SPRITE_ALIGNMENT_SLOPE;
 
         if (sprite[i].statnum == MAXSTATUS)
@@ -11995,18 +11996,58 @@ skip_reading_mapbin:
 
 
 //
-// loadboardv5/6
+// Historical board formats.
 //
 #include "engine_oldmap.h"
 #include "buildv5.h"
 
+// Normalize the v4 record layouts to their v5 equivalents before byte swapping.
+// Both versions use the same tag halves, alternate links and heightmap fields.
+static sectortypev5 v4ToV5(sectortypev4 const &s)
+{
+    return {s.wallptr, s.wallnum, s.ceilingpicnum, s.floorpicnum, s.ceilingheinum, s.floorheinum,
+            s.ceilingz, s.floorz, s.ceilingshade, s.floorshade, char(s.ceilingxpanning), char(s.floorxpanning),
+            char(s.ceilingypanning), char(s.floorypanning), char(s.ceilingstat), char(s.floorstat),
+            0, 0, 0, s.lotag, s.hitag, -1};
+}
+
+static walltypev5 v4ToV5(walltypev4 const &w)
+{
+    return {w.x, w.y, w.point2, w.picnum, w.overpicnum, w.shade, int16_t(B_LITTLE16(w.cstat)),
+            char(w.xrepeat), char(w.yrepeat), char(w.xpanning), char(w.ypanning),
+            w.nextsector1, w.nextwall1, w.nextsector2, w.nextwall2, w.lotag, w.hitag, -1};
+}
+
+static spritetypev5 v4ToV5(spritetypev4 const &s)
+{
+    return {s.x, s.y, s.z, char(s.cstat), s.shade, char(s.xrepeat), char(s.yrepeat), s.picnum, s.ang,
+            s.xvel, s.yvel, s.zvel, s.owner, s.sectnum, s.statnum, s.lotag, s.hitag, -1};
+}
+
+static bool validV4WallLoops()
+{
+    uint8_t seen[V4_MAXWALLS] = {};
+    for (int i = 0; i < numsectors; ++i)
+    {
+        int const first = sector[i].wallptr, end = first + sector[i].wallnum;
+        for (int j = first; j < end; ++j)
+        {
+            int const next = wall[j].point2;
+            if (next < first || next >= end || seen[next]++)
+                return false;
+        }
+    }
+    return std::all_of(seen, seen + numwalls, [](uint8_t value) { return value == 1; });
+}
+
 // Powerslave uses v6
-// Witchaven 1 and TekWar and LameDuke use v5
+// Witchaven 1 and TekWar use v5. LameDuke uses v4 and v5.
 int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos, int16_t *daang, int16_t *dacursectnum,
-                            v5board_t *v5board)
+                            v5board_t *v5board, bool captureV4Only)
 {
     Bassert(!v5board || enginecompatibilitymode == ENGINE_19941230);
     buildvfs_kfd fil;
+    bool v4 = false;
 
     if ((fil = kopen4load(filename, fromwhere)) == buildvfs_kfd_invalid)
     {
@@ -12019,7 +12060,10 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
 
     mapversion = B_LITTLE32(mapversion);
 
-    if (mapversion != 5L && (mapversion != 6L || v5board))
+    v4 = mapversion == 4 && enginecompatibilitymode == ENGINE_19941230;
+    if (captureV4Only && !v4)
+        v5board = nullptr;
+    if (!v4 && mapversion != 5L && (mapversion != 6L || v5board))
     {
         kclose(fil);
         return -2;
@@ -12029,6 +12073,7 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
     {
         *v5board = {};
         v5board->loaded = true;
+        v5board->version = mapversion;
     }
     if (enginePrepareLoadBoard(fil, dapos, daang, dacursectnum, v5board ? &v5board->ang : nullptr))
         goto error;
@@ -12038,7 +12083,12 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
 
     numsectors = B_LITTLE16(numsectors);
 
-    if ((unsigned)numsectors > MAXSECTORS)
+    int16_t numsprites, v4WallCount, v4SpriteCount;
+    if (v4 && (kread_and_test(fil, &v4WallCount, sizeof(v4WallCount)) ||
+               kread_and_test(fil, &v4SpriteCount, sizeof(v4SpriteCount))))
+        goto error;
+
+    if ((unsigned)numsectors > (v4 ? V5_MAXSECTORS : MAXSECTORS))
     {
     error:
         numsectors = 0;
@@ -12046,6 +12096,9 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
         kclose(fil);
         return -1;
     }
+
+    if (v4)
+        std::fill_n(sectorheightmaptile, MAXSECTORS, -1);
 
     if (v5board)
     {
@@ -12057,6 +12110,7 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
 
     switch (mapversion)
     {
+        case 4:
         case 5:
         {
             struct sectortypev5 v5sect;
@@ -12064,7 +12118,14 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
 
             for (int i = 0; i < numsectors; i++)
             {
-                if (kread_and_test(fil, &v5sect, sizeof(struct sectortypev5)))
+                if (v4)
+                {
+                    sectortypev4 record;
+                    if (kread_and_test(fil, &record, sizeof(record)))
+                        goto error;
+                    v5sect = v4ToV5(record);
+                }
+                else if (kread_and_test(fil, &v5sect, sizeof(v5sect)))
                     goto error;
 
                 v5sect.wallptr       = B_LITTLE16(v5sect.wallptr);
@@ -12079,12 +12140,18 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
                 v5sect.hitag         = B_LITTLE16(v5sect.hitag);
                 v5sect.extra         = B_LITTLE16(v5sect.extra);
 
+                if (v4 && ((unsigned)v5sect.ceilingpicnum >= V5_MAXTILES
+                           || (unsigned)v5sect.floorpicnum >= V5_MAXTILES))
+                    goto error;
                 convertv5sectv6(&v5sect, &v6sect);
-                if (v5board)
+                if (v4 || v5board)
                 {
                     uint8_t const ceilingHeight = v5sect.ceilingstat & 2;
                     uint8_t const floorHeight = v5sect.floorstat & 2;
-                    v5board->sectors[i] = {v5sect.ceilingheinum, v5sect.floorheinum, ceilingHeight, floorHeight};
+                    if (v5board)
+                        v5board->sectors[i] = {v5sect.ceilingheinum, v5sect.floorheinum, ceilingHeight, floorHeight};
+                    if (v4 && floorHeight && (unsigned)v5sect.floorheinum < V5_MAXTILES)
+                        sectorheightmaptile[i] = v5sect.floorheinum;
                     // The modern converter scales heinum when the slope bit is set.
                     // Keep the historical flag and tile exclusively in the sidecar.
                     v6sect.ceilingstat = uint8_t(v5sect.ceilingstat) & ~2u;
@@ -12092,6 +12159,11 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
                     v6sect.ceilingheinum = v6sect.floorheinum = 0;
                 }
                 convertv6sectv7(&v6sect, &sector[i]);
+                if (v4)
+                {
+                    sector[i].ceilingstat = uint8_t(v6sect.ceilingstat);
+                    sector[i].floorstat = uint8_t(v6sect.floorstat);
+                }
             }
             break;
         }
@@ -12123,12 +12195,14 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
         }
     }
 
-    if (kread_and_test(fil, &numwalls, sizeof(int16_t)))
+    if (v4)
+        numwalls = v4WallCount;
+    else if (kread_and_test(fil, &numwalls, sizeof(int16_t)))
         goto error;
 
     numwalls = B_LITTLE16(numwalls);
 
-    if ((unsigned)numwalls > MAXWALLS)
+    if ((unsigned)numwalls > (v4 ? V4_MAXWALLS : MAXWALLS))
         goto error;
 
     for (int i = 0; i < numsectors; i++)
@@ -12142,6 +12216,7 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
 
     switch (mapversion)
     {
+        case 4:
         case 5:
         {
             struct walltypev5 v5wall;
@@ -12149,7 +12224,14 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
 
             for (int i = 0; i < numwalls; i++)
             {
-                if (kread_and_test(fil, &v5wall, sizeof(struct walltypev5)))
+                if (v4)
+                {
+                    walltypev4 record;
+                    if (kread_and_test(fil, &record, sizeof(record)))
+                        goto error;
+                    v5wall = v4ToV5(record);
+                }
+                else if (kread_and_test(fil, &v5wall, sizeof(v5wall)))
                     goto error;
 
                 v5wall.x           = B_LITTLE32(v5wall.x);
@@ -12166,7 +12248,13 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
                 v5wall.hitag       = B_LITTLE16(v5wall.hitag);
                 v5wall.extra       = B_LITTLE16(v5wall.extra);
 
-                convertv5wallv6(&v5wall, &v6wall, i);
+                if (v4 && (v5wall.nextwall1 < -1 || v5wall.nextwall1 >= numwalls
+                           || v5wall.nextsector1 < -1 || v5wall.nextsector1 >= numsectors
+                           || ((v5wall.nextwall1 < 0) != (v5wall.nextsector1 < 0))
+                           || (unsigned)v5wall.picnum >= V5_MAXTILES
+                           || v5wall.overpicnum < -1 || v5wall.overpicnum >= V5_MAXTILES))
+                    goto error;
+                convertv5wallv6(&v5wall, &v6wall, v4 ? 0 : sector[sectorofwallv5(i)].floorpal);
                 convertv6wallv7(&v6wall, &wall[i]);
                 if (v5board)
                     v5board->walls[i] = {v5wall.nextsector2, v5wall.nextwall2};
@@ -12201,9 +12289,12 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
         }
     }
 
-    int16_t numsprites;
+    if (v4 && !validV4WallLoops())
+        goto error;
 
-    if (kread_and_test(fil, &numsprites, sizeof(int16_t)))
+    if (v4)
+        numsprites = v4SpriteCount;
+    else if (kread_and_test(fil, &numsprites, sizeof(int16_t)))
         goto error;
 
     numsprites = B_LITTLE16(numsprites);
@@ -12213,6 +12304,7 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
 
     switch (mapversion)
     {
+        case 4:
         case 5:
         {
             struct spritetypev5 v5spr;
@@ -12220,7 +12312,16 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
 
             for (int i = 0; i < numsprites; i++)
             {
-                if (kread_and_test(fil, &v5spr, sizeof(struct spritetypev5)))
+                uint32_t v4Extra = 0;
+                if (v4)
+                {
+                    spritetypev4 record;
+                    if (kread_and_test(fil, &record, sizeof(record)))
+                        goto error;
+                    v5spr = v4ToV5(record);
+                    v4Extra = B_LITTLE32(record.extra);
+                }
+                else if (kread_and_test(fil, &v5spr, sizeof(v5spr)))
                     goto error;
 
                 v5spr.x       = B_LITTLE32(v5spr.x);
@@ -12238,7 +12339,16 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
                 v5spr.hitag   = B_LITTLE16(v5spr.hitag);
                 v5spr.extra   = B_LITTLE16(v5spr.extra);
 
+                if (v4 && ((unsigned)v5spr.sectnum >= (unsigned)numsectors || (unsigned)v5spr.picnum >= V5_MAXTILES))
+                    goto error;
+                if (v5board && v4Extra)
+                {
+                    v5spr.extra = v5board->v4SpriteExtras.size();
+                    v5board->v4SpriteExtras.push_back(v4Extra);
+                }
                 convertv5sprv6(&v5spr, &v6spr);
+                if (v4)
+                    v6spr.cstat = uint8_t(v5spr.cstat);
                 convertv6sprv7(&v6spr, &sprite[i]);
                 check_sprite(i);
             }
@@ -12283,8 +12393,9 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
     {
         if (pos < 0 || len < pos)
             goto error;
-        v5board->tail.resize(len - pos);
-        if (len != pos && kread_and_test(fil, v5board->tail.data(), len - pos))
+        size_t const offset = v4 ? 2 : 0;
+        v5board->tail.resize(offset + len - pos);
+        if (len != pos && kread_and_test(fil, v5board->tail.data() + offset, len - pos))
             goto error;
     }
     else if (pos != len)
@@ -12309,7 +12420,7 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
     g_loadedMapVersion = mapversion;
 
 #ifdef YAX_ENABLE
-    if (v5board)
+    if (v4 || v5board)
         yax_update(1);
 #endif
     int const result = engineFinishLoadBoard(dapos, dacursectnum, numsprites, 0);
@@ -12319,17 +12430,20 @@ int32_t engineLoadBoardV5V6(const char *filename, char fromwhere, vec3_t *dapos,
 }
 
 
-static bool validateBoardV5(v5board_t const &board, int16_t startSector, char *error, size_t errorSize)
+static bool validateEarlyBoard(v5board_t const &board, int version, int16_t startSector, char *error, size_t errorSize)
 {
+    bool const v4 = version == 4;
+    int const wallLimit = v4 ? V4_MAXWALLS : V5_MAXWALLS;
+    unsigned const sectorStatMask = v4 ? 0xfdu : V5_SECTOR_STAT_MASK;
     auto const invalid = [&](char const *object, int index, char const *field, int value) {
-        Bsnprintf(error, errorSize, "V5 cannot store %s[%d].%s = %d.", object, index, field, value);
+        Bsnprintf(error, errorSize, "V%d cannot store %s[%d].%s = %d.", version, object, index, field, value);
         return false;
     };
 
     if ((unsigned)numsectors > V5_MAXSECTORS)
         return invalid("board", 0, "numsectors (limit 1024)", numsectors);
-    if ((unsigned)numwalls > V5_MAXWALLS)
-        return invalid("board", 0, "numwalls (limit 8192)", numwalls);
+    if ((unsigned)numwalls > (unsigned)wallLimit)
+        return invalid("board", 0, v4 ? "numwalls (limit 4096)" : "numwalls (limit 8192)", numwalls);
     if ((unsigned)Numsprites > V5_MAXSPRITES)
         return invalid("board", 0, "numsprites (limit 4096)", Numsprites);
     if (startSector < -1 || startSector >= numsectors)
@@ -12339,6 +12453,11 @@ static bool validateBoardV5(v5board_t const &board, int16_t startSector, char *e
         return invalid("board", 0, "historical sector count", (int)board.sectors.size());
     if (board.walls.size() != (size_t)numwalls)
         return invalid("board", 0, "historical wall count", (int)board.walls.size());
+    if (version != board.version && (board.tail.size() != 2 || board.tail[0] || board.tail[1]))
+    {
+        Bsnprintf(error, errorSize, "V%d conversion cannot store the board's extras block or trailer.", version);
+        return false;
+    }
 
     for (int i = 0; i < numsectors; ++i)
     {
@@ -12346,13 +12465,20 @@ static bool validateBoardV5(v5board_t const &board, int16_t startSector, char *e
 #define V5_CHECK(object, field, valid) if (!(valid)) return invalid(object, i, #field, s.field)
         V5_CHECK("sector", wallptr, s.wallptr >= 0 && s.wallptr <= numwalls);
         V5_CHECK("sector", wallnum, s.wallnum >= 0 && s.wallnum <= numwalls - s.wallptr);
-        V5_CHECK("sector", ceilingstat, !(s.ceilingstat & ~V5_SECTOR_STAT_MASK));
-        V5_CHECK("sector", floorstat, !(s.floorstat & ~V5_SECTOR_STAT_MASK));
+        V5_CHECK("sector", ceilingstat, !(s.ceilingstat & ~sectorStatMask));
+        V5_CHECK("sector", floorstat, !(s.floorstat & ~sectorStatMask));
         V5_CHECK("sector", ceilingheinum, s.ceilingheinum == 0);
         V5_CHECK("sector", floorheinum, s.floorheinum == 0);
         V5_CHECK("sector", ceilingpicnum, (unsigned)s.ceilingpicnum < V5_MAXTILES);
         V5_CHECK("sector", floorpicnum, (unsigned)s.floorpicnum < V5_MAXTILES);
         V5_CHECK("sector", fogpal, s.fogpal == 0);
+        if (v4)
+        {
+            V5_CHECK("sector", ceilingpal, s.ceilingpal == 0);
+            V5_CHECK("sector", floorpal, s.floorpal == 0);
+            V5_CHECK("sector", visibility, s.visibility == 0);
+            V5_CHECK("sector", extra, s.extra == -1);
+        }
 #ifdef NEW_MAP_FORMAT
         V5_CHECK("sector", ceilingbunch, s.ceilingbunch == -1);
         V5_CHECK("sector", floorbunch, s.floorbunch == -1);
@@ -12370,10 +12496,15 @@ static bool validateBoardV5(v5board_t const &board, int16_t startSector, char *e
         V5_CHECK("wall", point2, (unsigned)s.point2 < (unsigned)numwalls);
         V5_CHECK("wall", nextwall, s.nextwall >= -1 && s.nextwall < numwalls);
         V5_CHECK("wall", nextsector, s.nextsector >= -1 && s.nextsector < numsectors);
-        V5_CHECK("wall", cstat, !(s.cstat & ~V5_WALL_CSTAT_MASK));
+        V5_CHECK("wall", cstat, !(s.cstat & ~(v4 ? 0xffu : V5_WALL_CSTAT_MASK)));
         V5_CHECK("wall", picnum, (unsigned)s.picnum < V5_MAXTILES);
         V5_CHECK("wall", overpicnum, s.overpicnum >= -1 && s.overpicnum < V5_MAXTILES);
         V5_CHECK("wall", pal, s.pal == 0);
+        if (v4)
+        {
+            V5_CHECK("wall", nextwall, (s.nextwall < 0) == (s.nextsector < 0));
+            V5_CHECK("wall", extra, s.extra == -1);
+        }
 #ifdef NEW_MAP_FORMAT
         V5_CHECK("wall", blend, s.blend == 0);
         V5_CHECK("wall", upwall, s.upwall == -1);
@@ -12394,6 +12525,12 @@ static bool validateBoardV5(v5board_t const &board, int16_t startSector, char *e
         }
     }
 
+    if (v4 && !validV4WallLoops())
+    {
+        Bsnprintf(error, errorSize, "V4 requires closed wall loops within each sector.");
+        return false;
+    }
+
     int count = 0;
     for (int i = 0; i < MAXSPRITES; ++i)
     {
@@ -12405,31 +12542,34 @@ static bool validateBoardV5(v5board_t const &board, int16_t startSector, char *e
             return invalid("sprite", i, "index", i);
         V5_CHECK("sprite", statnum, (unsigned)s.statnum < MAXSTATUS);
         V5_CHECK("sprite", sectnum, (unsigned)s.sectnum < (unsigned)numsectors);
-        V5_CHECK("sprite", cstat, v5SpriteCstatValid(s.cstat));
+        V5_CHECK("sprite", cstat, v4 ? !(s.cstat & ~0xffu) : v5SpriteCstatValid(s.cstat));
         V5_CHECK("sprite", picnum, (unsigned)s.picnum < V5_MAXTILES);
         V5_CHECK("sprite", pal, s.pal == 0);
         V5_CHECK("sprite", clipdist, s.clipdist == 32);
         V5_CHECK("sprite", xoffset, s.xoffset == 0);
         V5_CHECK("sprite", yoffset, s.yoffset == 0);
         V5_CHECK("sprite", blend, s.blend == 0);
+        if (v4 || board.version == 4)
+            V5_CHECK("sprite", extra, s.extra == -1 || (v4 && board.version == 4
+                     && (unsigned)s.extra < board.v4SpriteExtras.size()));
     }
 #undef V5_CHECK
     return count == Numsprites || invalid("board", 0, "numsprites (active slot count differs)", Numsprites);
 }
 
-// Save the original v5 record layout, including fields without a modern Build equivalent.
-int32_t engineSaveBoardV5(const char *filename, const vec3_t *dapos, int16_t daang, int16_t dacursectnum,
-                          const v5board_t &v5board, char *error, size_t errorSize)
+static int32_t saveEarlyBoard(const char *filename, const vec3_t *dapos, int16_t daang, int16_t dacursectnum,
+                              const v5board_t &v5board, int version, char *error, size_t errorSize)
 {
     Bassert(enginecompatibilitymode == ENGINE_19941230);
 
-    if (!validateBoardV5(v5board, dacursectnum, error, errorSize))
+    if (!validateEarlyBoard(v5board, version, dacursectnum, error, errorSize))
         return -1;
 
+    bool const v4 = version == 4;
     auto const fil = buildvfs_open_write(filename);
     if (fil == buildvfs_fd_invalid)
     {
-        Bsnprintf(error, errorSize, "Could not open v5 output %s: %s.", filename, strerror(errno));
+        Bsnprintf(error, errorSize, "Could not open v%d output %s: %s.", version, filename, strerror(errno));
         return -1;
     }
 
@@ -12442,13 +12582,18 @@ int32_t engineSaveBoardV5(const char *filename, const vec3_t *dapos, int16_t daa
         daang = v5board.ang;
     if (dacursectnum == v5board.loadedSect && dapos->x == v5board.start.x && dapos->y == v5board.start.y)
         dacursectnum = v5board.sect;
-    writeRecord(B_LITTLE32(5));
+    writeRecord(B_LITTLE32(version));
     writeRecord(B_LITTLE32(dapos->x));
     writeRecord(B_LITTLE32(dapos->y));
     writeRecord(B_LITTLE32(dapos->z));
     writeRecord(B_LITTLE16(daang));
     writeRecord(B_LITTLE16(dacursectnum));
     writeRecord(B_LITTLE16(numsectors));
+    if (v4)
+    {
+        writeRecord(B_LITTLE16(numwalls));
+        writeRecord(B_LITTLE16(int16_t(Numsprites)));
+    }
 
     for (int i = 0; i < numsectors; ++i)
     {
@@ -12464,10 +12609,24 @@ int32_t engineSaveBoardV5(const char *filename, const vec3_t *dapos, int16_t daa
             char(s.ceilingpal), char(s.floorpal), char(s.visibility),
             B_LITTLE16(s.lotag), B_LITTLE16(s.hitag), B_LITTLE16(s.extra)
         };
-        writeRecord(record);
+        if (v4)
+        {
+            sectortypev4 const old = {
+                record.wallptr, record.wallnum, uint8_t(record.ceilingstat),
+                uint8_t(record.ceilingxpanning), uint8_t(record.ceilingypanning), record.ceilingshade,
+                record.ceilingz, record.ceilingpicnum, record.ceilingheinum,
+                uint8_t(record.floorstat), uint8_t(record.floorxpanning), uint8_t(record.floorypanning),
+                record.floorshade, record.floorz, record.floorpicnum, record.floorheinum,
+                record.lotag, record.hitag
+            };
+            writeRecord(old);
+        }
+        else
+            writeRecord(record);
     }
 
-    writeRecord(B_LITTLE16(numwalls));
+    if (!v4)
+        writeRecord(B_LITTLE16(numwalls));
     for (int i = 0; i < numwalls; ++i)
     {
         auto const &w = wall[i];
@@ -12479,10 +12638,22 @@ int32_t engineSaveBoardV5(const char *filename, const vec3_t *dapos, int16_t daa
             B_LITTLE16(v5.nextsector), B_LITTLE16(v5.nextwall),
             B_LITTLE16(w.lotag), B_LITTLE16(w.hitag), B_LITTLE16(w.extra)
         };
-        writeRecord(record);
+        if (v4)
+        {
+            walltypev4 const old = {
+                record.x, record.y, record.point2, uint8_t(w.cstat), record.shade,
+                uint8_t(record.xrepeat), uint8_t(record.yrepeat), uint8_t(record.xpanning), uint8_t(record.ypanning),
+                record.picnum, record.overpicnum, record.nextsector1, record.nextwall1,
+                record.nextsector2, record.nextwall2, record.lotag, record.hitag
+            };
+            writeRecord(old);
+        }
+        else
+            writeRecord(record);
     }
 
-    writeRecord(B_LITTLE16(int16_t(Numsprites)));
+    if (!v4)
+        writeRecord(B_LITTLE16(int16_t(Numsprites)));
     for (int i = 0; i < MAXSPRITES; ++i)
     {
         auto const &s = sprite[i];
@@ -12494,10 +12665,26 @@ int32_t engineSaveBoardV5(const char *filename, const vec3_t *dapos, int16_t daa
             B_LITTLE16(s.owner), B_LITTLE16(s.sectnum), B_LITTLE16(s.statnum),
             B_LITTLE16(s.lotag), B_LITTLE16(s.hitag), B_LITTLE16(s.extra)
         };
-        writeRecord(record);
+        if (v4)
+        {
+            uint32_t const extra = s.extra < 0 ? 0 : v5board.v4SpriteExtras[s.extra];
+            spritetypev4 const old = {
+                record.x, record.y, record.z, uint8_t(record.cstat), record.shade,
+                uint8_t(record.xrepeat), uint8_t(record.yrepeat), record.picnum, record.ang,
+                record.xvel, record.yvel, record.zvel, record.owner, record.sectnum, record.statnum,
+                record.lotag, record.hitag, B_LITTLE32(extra)
+            };
+            writeRecord(old);
+        }
+        else
+            writeRecord(record);
     }
-    if (!v5board.tail.empty())
-        ok = ok && buildvfs_write(fil, v5board.tail.data(), v5board.tail.size()) == (int64_t)v5board.tail.size();
+    size_t const tailOffset = v4 ? 2 : 0;
+    if (v5board.tail.size() > tailOffset)
+    {
+        auto const tailSize = v5board.tail.size() - tailOffset;
+        ok = ok && buildvfs_write(fil, v5board.tail.data() + tailOffset, tailSize) == (int64_t)tailSize;
+    }
 
     int const closeResult = buildvfs_close(fil);
 #ifdef USE_PHYSFS
@@ -12507,10 +12694,22 @@ int32_t engineSaveBoardV5(const char *filename, const vec3_t *dapos, int16_t daa
 #endif
     if (!ok)
     {
-        Bsnprintf(error, errorSize, "Could not write v5 output %s.", filename);
+        Bsnprintf(error, errorSize, "Could not write v%d output %s.", version, filename);
         return -1;
     }
     return 0;
+}
+
+int32_t engineSaveBoardV4(const char *filename, const vec3_t *dapos, int16_t daang, int16_t dacursectnum,
+                          const v5board_t &board, char *error, size_t errorSize)
+{
+    return saveEarlyBoard(filename, dapos, daang, dacursectnum, board, 4, error, errorSize);
+}
+
+int32_t engineSaveBoardV5(const char *filename, const vec3_t *dapos, int16_t daang, int16_t dacursectnum,
+                          const v5board_t &board, char *error, size_t errorSize)
+{
+    return saveEarlyBoard(filename, dapos, daang, dacursectnum, board, 5, error, errorSize);
 }
 
 
